@@ -345,7 +345,7 @@ function LocalFileLink({ filePath, name, children, message }: { filePath: string
         type="button"
         onClick={preview.html ? preview.show : () => void save.save()}
         disabled={!preview.html && save.state === "saving"}
-        title={preview.html ? t("html.preview", { name: name ?? fileName(filePath) }) : "Save a copy"}
+        title={preview.kind === "pdf" ? t("pdf.preview", { name: name ?? fileName(filePath) }) : preview.html ? t("html.preview", { name: name ?? fileName(filePath) }) : "Save a copy"}
         className="inline-flex items-center gap-1 break-words text-start text-accent underline decoration-accent/40 hover:decoration-accent disabled:cursor-wait"
       >
         {children}

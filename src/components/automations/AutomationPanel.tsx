@@ -117,6 +117,13 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
             <p className="mt-1 text-small text-ink-secondary">{automation.github.repo}{automation.github.branch ? ` (${automation.github.branch})` : ""}</p>
           </section>
         )}
+        {automation.probe && (
+          <section className="rounded-xl border border-hairline/45 bg-inset/50 p-3.5">
+            <h3 className="text-small font-medium text-ink">{t("routines.probe.label")}</h3>
+            <p className="mt-1 truncate text-small text-ink-secondary">{automation.probe.url}</p>
+            {automation.probe.selector && <p className="mt-0.5 truncate font-mono text-caption text-ink-tertiary">{automation.probe.selector}</p>}
+          </section>
+        )}
 
         {name && instructions && <p data-testid="automation-instructions" className="whitespace-pre-wrap break-words text-small leading-relaxed text-ink">{instructions}</p>}
 

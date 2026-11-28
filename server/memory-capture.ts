@@ -2,6 +2,7 @@
 // lines as the person's, other people's and other bots' under narrower
 // rules (the background review Hermes Agent runs in group threads, MIT).
 import { factIdentity, foldForMatch, isMemoryDate, notebookIdentities } from "./memory-entries.ts";
+import type { TaintKind } from "./memory-trust.ts";
 
 export type CandidateKind = "preference" | "fact" | "decision" | "outcome";
 export const CANDIDATE_KINDS: readonly CandidateKind[] = ["preference", "fact", "decision", "outcome"];
@@ -18,6 +19,8 @@ export interface Candidate {
   from?: number;
   /** The words said to the bot that the item rests on, quoted exactly. */
   evidence?: string;
+  /** Present when captured from a tainted turn without person confirmation: kept out of always-loaded memory. */
+  lowTrustMark?: string;
 }
 
 export function topicFileName(raw: unknown): string | null {
@@ -47,6 +50,10 @@ export interface CaptureTurn {
   owner?: boolean;
   turnId?: string;
   room?: RoomLine[];
+  /** Untrusted input sources read during this turn; unconfirmed facts stay low-trust and out of MEMORY.md. */
+  taintSources?: TaintKind[];
+  /** The person's own typed messages in this thread, used to verify facts from tainted turns. */
+  personMessages?: string[];
 }
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

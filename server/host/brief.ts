@@ -97,6 +97,8 @@ export interface BriefDeps {
   items(key: string): { mail: EmailHeader[]; prep: Array<{ key: string; event: CalendarEvent }> } | null;
   /** What the bot's last nightly dream noticed across its chats, while fresh. AI text: shown as plain text only. */
   ideas?(botId: string): { ideas: string[]; conversations: number };
+  /** Open, due-today and overdue commitments for today's brief. */
+  commitments?(today: string): BriefRow[];
   /** A meeting prep card was posted. */
   prepped?(): void;
   morning?: MorningDeps;
@@ -288,11 +290,12 @@ export function createBrief(deps: BriefDeps) {
     });
     const dreamt = deps.ideas?.(chiefBot.id);
     const ideas = (dreamt?.ideas ?? []).map((idea): BriefRow => ({ text: idea, note: w.noticedAcross(dreamt!.conversations) }));
+    const commitments = deps.commitments?.(day) ?? [];
     return {
       now: at, ...(zone ? { timeZone: zone } : {}), ...(language ? { language } : {}), intro: state.introducedOn === undefined || state.introducedOn === day,
       ...(state.morningLine?.day === day ? { overnight: state.morningLine.text } : {}),
       needs: [...troubleRows, ...failed, ...clashRows, ...needsYouRows(w), ...unfencedRows],
-      meetings, emails, ...(waiting !== undefined ? { waiting } : {}), routines: done, ...(ideas.length ? { ideas } : {}),
+      meetings, emails, ...(waiting !== undefined ? { waiting } : {}), routines: done, ...(commitments.length ? { commitments } : {}), ...(ideas.length ? { ideas } : {}),
     };
   }
 
@@ -308,14 +311,18 @@ export function createBrief(deps: BriefDeps) {
     if (!missing.length) return;
     const session = deps.session();
     if (!session) return;
-    for (const row of missing.slice(0, 12)) {
-      try {
-        const header = await session.message(row.messageId);
-        if (header) headers.set(row.messageId, header);
-        else state.important = state.important.filter((one) => one.messageId !== row.messageId);
-      } catch {
-        return;
+    try {
+      for (const row of missing.slice(0, 12)) {
+        try {
+          const header = await session.message(row.messageId);
+          if (header) headers.set(row.messageId, header);
+          else state.important = state.important.filter((one) => one.messageId !== row.messageId);
+        } catch {
+          return;
+        }
       }
+    } finally {
+      await session.close?.().catch(() => {});
     }
   }
 
@@ -337,7 +344,7 @@ export function createBrief(deps: BriefDeps) {
       const threadId = existing?.card.threadId ?? home(bot);
       if (!threadId) return null;
       const needsPerson = built.needs.length > 0 || built.emails.length > 0;
-      const worth = needsPerson || (built.meetings?.length ?? 0) > 0 || (built.ideas?.length ?? 0) > 0 || Boolean(built.overnight);
+      const worth = needsPerson || (built.meetings?.length ?? 0) > 0 || (built.commitments?.length ?? 0) > 0 || (built.ideas?.length ?? 0) > 0 || Boolean(built.overnight);
       if (!existing && !(options.create ? worth : needsPerson)) return null;
       if (deps.threadBusy(bot.id, threadId)) {
         dirty = true;

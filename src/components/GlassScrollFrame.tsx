@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode, type RefObject } from "react";
 
 import { cn } from "@/lib/cn";
 
@@ -100,23 +100,36 @@ export function GlassBar({ edge, fade, className, children, ...rest }: HTMLAttri
   );
 }
 
-export function GlassScroller({ className, children, ...rest }: HTMLAttributes<HTMLDivElement> & { children: ReactNode }) {
+export function GlassScroller({
+  className,
+  children,
+  scrollerRef,
+  overlay,
+  ...rest
+}: HTMLAttributes<HTMLDivElement> & {
+  children: ReactNode;
+  scrollerRef?: RefObject<HTMLDivElement | null>;
+  overlay?: ReactNode;
+}) {
   const fade = useContext(FadeFrame);
   const frame = useRef<HTMLDivElement>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const internalList = useRef<HTMLDivElement>(null);
+  const list = scrollerRef ?? internalList;
   useLayoutEffect(() => {
     if (!fade || !frame.current || !list.current) return;
     return watchScrollFade(list.current, frame.current);
-  }, [fade]);
+  }, [fade, list]);
   if (!fade) {
     return (
-      <div className={cn("glass-scroller h-full overflow-y-auto", className)} {...rest}>
+      <div ref={list} className={cn("glass-scroller h-full overflow-y-auto", className)} {...rest}>
+        {overlay}
         <div className="glass-scroller-content">{children}</div>
       </div>
     );
   }
   return (
     <div ref={frame} data-scroll-fade-frame="" className="group/fade relative min-h-0 flex-1">
+      {overlay}
       <div ref={list} className={cn("h-full overflow-y-auto", className)} {...rest}>
         <div>{children}</div>
       </div>

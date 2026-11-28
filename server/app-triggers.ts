@@ -742,8 +742,8 @@ export class AppTriggerManager {
     const service = this.options.service();
     if (service.available) return;
     throw new AppTriggerError(service.reason === "self-hosted"
-      ? "App events need SuperBot's connected apps. This server uses its own Composio key, so it cannot watch apps yet: use a schedule that checks the app, or a webhook."
-      : "Connected apps are not set up here, so app events are unavailable.", 409);
+      ? "Connect a mailbox under Connected apps (Email) to watch for new mail here. For other Composio apps with your own key, use a schedule or a webhook."
+      : "Connect a mailbox under Connected apps (Email) to watch for new mail here.", 409);
   }
 
   private assertWritable(): void {

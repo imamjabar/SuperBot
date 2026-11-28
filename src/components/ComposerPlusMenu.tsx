@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AudioLines, Check, GraduationCap, ListChecks, Paperclip, Phone, Plus, Target, X } from "lucide-react";
+import { AudioLines, Camera, Check, GraduationCap, Image, ListChecks, Paperclip, Phone, Plus, Target, X } from "lucide-react";
 import { approvalModeFor } from "../../shared/approval-mode";
 import {
   approvalModeOptions,
@@ -18,6 +18,7 @@ import { isLiveCallRunning, useLiveMedia } from "@/lib/live-call-media";
 import { useStore } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { TOUCH_DEVICE, useMediaQuery } from "@/lib/use-media-query";
 import { useDesktopCapabilities } from "./DesktopCapabilities";
 import { liveLineHeldElsewhere } from "./LiveCallBar";
 import { useMenuMotion } from "./MenuMotion";
@@ -168,8 +169,10 @@ export function ApprovalChip({ choice, quiet = false }: { choice: ApprovalChoice
  * holds what its narrow composer has no room for: the thread's approval level, the call mode and where the bot works,
  * each running the handler its Advanced button runs. With attaching the only choice, the + opens the file picker.
  */
-export function ComposerPlusMenu({ onAttach, goal, teach, approval, callBotId, extraItems = [], circle = false }: {
+export function ComposerPlusMenu({ onAttach, onAttachPhotos, onAttachCamera, goal, teach, approval, callBotId, extraItems = [], circle = false }: {
   onAttach: () => void;
+  onAttachPhotos?: () => void;
+  onAttachCamera?: () => void;
   /** Starts a /learn draft in the field, where the composer offers /learn. */
   teach?: () => void;
   /** Entries a phone composer moves here from its hidden buttons, such as where the bot works. */
@@ -193,7 +196,10 @@ export function ComposerPlusMenu({ onAttach, goal, teach, approval, callBotId, e
   const lineHeldElsewhere = callMode === "live" && liveLineHeldElsewhere(media, state.liveCall);
   const calling = callBotId !== undefined && (onCall === callBotId || isLiveCallRunning(media.phase) || lineHeldElsewhere);
   const simple = !useAdvancedMode();
+  const touch = useMediaQuery(TOUCH_DEVICE);
   const items: SidebarMenuItem[] = [
+    ...(touch && onAttachPhotos ? [{ key: "photos", label: t("composer.attachPhotos"), icon: <Image size={16} />, onSelect: onAttachPhotos } satisfies SidebarMenuItem] : []),
+    ...(touch && onAttachCamera ? [{ key: "camera", label: t("composer.attachCamera"), icon: <Camera size={16} />, onSelect: onAttachCamera } satisfies SidebarMenuItem] : []),
     { key: "attach", label: t("composer.attachFiles"), icon: <Paperclip size={16} />, onSelect: onAttach },
     ...(goal ? [{
       key: "goal",

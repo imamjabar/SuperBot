@@ -39,7 +39,7 @@ const isoDate = (value: unknown) => {
   return date && !Number.isNaN(date.getTime()) ? date.toISOString() : null;
 };
 
-function failure(error: unknown): EmailError {
+export function imapFailure(error: unknown): EmailError {
   if (error instanceof EmailError) return error;
   const known = error as { authenticationFailed?: boolean; mailboxMissing?: boolean; tlsFailed?: boolean; code?: string; message?: string; responseCode?: number };
   if (known?.authenticationFailed || known?.code === "EAUTH") return new EmailError("password", "The mail server did not accept this address and password.");
@@ -53,7 +53,11 @@ function failure(error: unknown): EmailError {
   return new EmailError("server", `The mail server said no${known?.responseCode ? ` (${known.responseCode})` : ""}.`);
 }
 
-async function imapSession<T>(account: Pick<EmailAccount, "username" | "password" | "imap">, guard: EmailGuard, run: (client: import("imapflow").ImapFlow) => Promise<T>): Promise<T> {
+export async function openImapClient(
+  account: Pick<EmailAccount, "username" | "password" | "imap">,
+  guard: EmailGuard,
+  options?: { autoIdle?: boolean; socketTimeout?: number },
+): Promise<import("imapflow").ImapFlow> {
   const { ImapFlow } = await import("imapflow");
   const at = await guard(account.imap);
   const client = new ImapFlow({
@@ -63,15 +67,29 @@ async function imapSession<T>(account: Pick<EmailAccount, "username" | "password
     ...(account.imap.secure ? {} : { doSTARTTLS: true }),
     auth: { user: account.username, pass: account.password },
     tls: { ...TLS, ...(at.servername ? { servername: at.servername } : {}) },
-    logger: false, disableAutoIdle: true, connectionTimeout: CONNECT_MS, greetingTimeout: CONNECT_MS, socketTimeout: COMMAND_MS,
+    logger: false,
+    disableAutoIdle: options?.autoIdle !== true,
+    connectionTimeout: CONNECT_MS,
+    greetingTimeout: CONNECT_MS,
+    socketTimeout: options?.socketTimeout ?? COMMAND_MS,
   } as ConstructorParameters<typeof ImapFlow>[0]);
   // A dropped connection reports here too; the call's own promise carries the failure.
   client.on("error", () => {});
   try {
     await client.connect();
+    return client;
+  } catch (error) {
+    client.close();
+    throw imapFailure(error);
+  }
+}
+
+async function imapSession<T>(account: Pick<EmailAccount, "username" | "password" | "imap">, guard: EmailGuard, run: (client: import("imapflow").ImapFlow) => Promise<T>): Promise<T> {
+  const client = await openImapClient(account, guard);
+  try {
     return await run(client);
   } catch (error) {
-    throw failure(error);
+    throw imapFailure(error);
   } finally {
     await client.logout().catch(() => client.close());
   }
@@ -115,7 +133,7 @@ export async function testMailbox(account: Pick<EmailAccount, "username" | "pass
 /** Whether this server sends with this password; nothing is sent. */
 export async function testSending(account: Pick<EmailAccount, "username" | "password">, server: EmailServer, guard: EmailGuard): Promise<void> {
   const transport = await smtpTransport(account, server, guard);
-  try { await transport.verify(); } catch (error) { throw failure(error); } finally { transport.close(); }
+  try { await transport.verify(); } catch (error) { throw imapFailure(error); } finally { transport.close(); }
 }
 
 async function smtpTransport(account: Pick<EmailAccount, "username" | "password">, server: EmailServer, guard: EmailGuard) {
@@ -251,7 +269,7 @@ export async function sendMessage(account: EmailAccount, guard: EmailGuard, inpu
   const raw = await composed.build();
   const transport = await smtpTransport(account, account.smtp, guard);
   let sent: { accepted?: unknown[]; rejected?: unknown[]; messageId?: string };
-  try { sent = await transport.sendMail({ envelope, raw }); } catch (error) { throw failure(error); } finally { transport.close(); }
+  try { sent = await transport.sendMail({ envelope, raw }); } catch (error) { throw imapFailure(error); } finally { transport.close(); }
   const text = (list: unknown[] | undefined) => (list ?? []).map((entry) => (typeof entry === "string" ? entry : (entry as Address).address ?? "")).filter(Boolean);
   let filed = false;
   try {
@@ -263,6 +281,56 @@ export async function sendMessage(account: EmailAccount, guard: EmailGuard, inpu
     });
   } catch {}
   return { messageId: composed.messageId(), accepted: text(sent.accepted), rejected: text(sent.rejected), filed };
+}
+
+export interface DraftInput {
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject: string;
+  text: string;
+  inReplyTo?: string;
+  references?: string;
+}
+
+export function findDraftsMailbox(boxes: ReadonlyArray<{ path: string; name?: string; specialUse?: string }>): string | null {
+  const byRole = boxes.find((box) => box.specialUse?.toLowerCase() === "\\drafts");
+  if (byRole) return byRole.path;
+  const byName = boxes.find((box) => {
+    const leaf = (box.name ?? box.path.split(/[/.]/u).at(-1) ?? box.path).trim().toLowerCase();
+    return leaf === "drafts" || box.path.trim().toLowerCase() === "drafts";
+  });
+  return byName ? byName.path : null;
+}
+
+export async function saveDraft(
+  account: EmailAccount,
+  guard: EmailGuard,
+  input: DraftInput,
+  openClient: (acc: Pick<EmailAccount, "username" | "password" | "imap">, g: EmailGuard) => Promise<Pick<import("imapflow").ImapFlow, "list" | "append" | "logout" | "close">> = openImapClient,
+): Promise<{ messageId: string; mailbox: string }> {
+  const { default: MailComposer } = await import("nodemailer/lib/mail-composer");
+  const composed = new MailComposer({
+    from: account.address,
+    to: input.to,
+    ...(input.cc?.length ? { cc: input.cc } : {}),
+    ...(input.bcc?.length ? { bcc: input.bcc } : {}),
+    subject: input.subject,
+    text: input.text,
+    ...(input.inReplyTo ? { inReplyTo: input.inReplyTo, references: input.references ?? input.inReplyTo } : input.references ? { references: input.references } : {}),
+  }).compile();
+  const raw = await composed.build();
+  const client = await openClient(account, guard);
+  try {
+    const mailbox = findDraftsMailbox(await client.list());
+    if (!mailbox) throw new EmailError("not-found", "No Drafts mailbox was found for this account.");
+    await client.append(mailbox, raw, ["\\Draft", "\\Seen"]);
+    return { messageId: composed.messageId(), mailbox };
+  } catch (error) {
+    throw imapFailure(error);
+  } finally {
+    await client.logout().catch(() => client.close());
+  }
 }
 
 /** An address literal for the connection, keeping the name for the certificate. */

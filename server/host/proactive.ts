@@ -13,16 +13,21 @@ import type { Notification } from "../../shared/notification.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { writeFileAtomic } from "../atomic.ts";
 import type { AppConfig } from "../config.ts";
-import { createConnectedReads, READ_APPS, type ReadApp } from "../connected-reads.ts";
+import { createConnectedReads, READ_APPS, SourceError, type ConnectedReads, type ReadApp, type ReadSession } from "../connected-reads.ts";
 import { evaluateConnectorTools } from "../connector-verdict.ts";
 import type { DecisionRow } from "../decision-log.ts";
 import type { ProviderAdapter } from "../contracts.ts";
+import type { EmailGuard } from "../email/client.ts";
+import { emailAccess, emailAllowedFor } from "../email/host.ts";
+import { createEmailReadSession } from "../email/reads.ts";
+import type { EmailAccount } from "../email/store.ts";
 import { createReadAndDraft, type ReadAndDraftDeps } from "../read-and-draft.ts";
 import type { Routine, RoutineChecks, RoutineManager, RoutineRun } from "../routines.ts";
 import type { BotRecord, Store } from "../store.ts";
 import { deciderEnabled, type Decider } from "../decider/index.ts";
 import type { Extractor } from "../extractor/index.ts";
 import { createBrief, type BriefDeps, type MorningDeps } from "./brief.ts";
+import { briefCommitmentsForBots } from "../memory-commitments.ts";
 import { WATCH_EVERY_MINUTES, WATCH_INSTRUCTIONS, WATCH_NAME } from "./default-watch.ts";
 import { createHelperSuggestion } from "./helper-suggestion.ts";
 import { createInboxTriage } from "./inbox-triage.ts";
@@ -88,11 +93,20 @@ export interface ProactiveDeps {
   /** A new Cloud's first look, confined like a read-and-draft run. */
   look?: ReadAndDraftDeps["look"];
   morning?: MorningDeps;
+  /** Built-in Email connector, used when Composio Gmail is not available. */
+  email?: {
+    store: { list(): readonly EmailAccount[] };
+    guard: EmailGuard;
+    session?: (account: EmailAccount) => ReadSession;
+  };
 }
 
 export function createProactive(deps: ProactiveDeps) {
   const { store, cfg, composio } = deps;
-  const reads = createConnectedReads({
+  const builtInAccount = (): EmailAccount | null => deps.email?.store.list()[0] ?? null;
+  let chosenMailSource: "composio" | "email" | "none" | undefined;
+
+  const composioReads = createConnectedReads({
     connected: async () => {
       if (!composio.configured(cfg)) return null;
       const services = await composio.connectedServices(cfg);
@@ -101,10 +115,93 @@ export function createProactive(deps: ProactiveDeps) {
     relay: (payload, session, signal) => composio.relayMcp(cfg, payload as never, session, undefined, signal),
   });
 
+  const openBuiltInSession = (account: EmailAccount): ReadSession =>
+    deps.email?.session ? deps.email.session(account) : createEmailReadSession({ account: () => account, guard: deps.email!.guard });
+
+  const reads: ConnectedReads = {
+    async connected() {
+      const composioApps = composio.configured(cfg) ? await composioReads.connected() : null;
+      const builtIn = builtInAccount();
+      if (!composioApps && !builtIn) {
+        chosenMailSource = "none";
+        return null;
+      }
+      const useComposioMail = composioApps?.gmail === true;
+      chosenMailSource = useComposioMail ? "composio" : builtIn ? "email" : "none";
+      return {
+        gmail: useComposioMail || Boolean(builtIn),
+        googlecalendar: composioApps?.googlecalendar === true,
+        github: composioApps?.github === true,
+      };
+    },
+    session(): ReadSession {
+      let composioSession: ReadSession | null = null;
+      let builtInSession: ReadSession | null = null;
+      let mailSource: Promise<"composio" | "email" | "none"> | null = null;
+
+      const getComposio = (): ReadSession => (composioSession ??= composioReads.session());
+      const resolveMailSource = (): Promise<"composio" | "email" | "none"> => {
+        if (mailSource) return mailSource;
+        mailSource = (async () => {
+          if (chosenMailSource === "composio") return "composio";
+          if (chosenMailSource === "email") return builtInAccount() ? "email" : "none";
+          if (composio.configured(cfg)) {
+            const services = await composio.connectedServices(cfg).catch(() => null);
+            if (services?.gmail?.connected === true) return "composio";
+          }
+          return builtInAccount() ? "email" : composio.configured(cfg) ? "composio" : "none";
+        })();
+        return mailSource;
+      };
+      const getMailSession = async (): Promise<ReadSession> => {
+        const source = await resolveMailSource();
+        if (source === "composio") return getComposio();
+        if (source === "email") {
+          const account = builtInAccount();
+          if (!account) throw new SourceError("gmail", "not connected");
+          return (builtInSession ??= openBuiltInSession(account));
+        }
+        throw new SourceError("gmail", "not connected");
+      };
+
+      return {
+        async events(fromMs, toMs) {
+          if (!composio.configured(cfg)) throw new SourceError("googlecalendar", "not connected");
+          return getComposio().events(fromMs, toMs);
+        },
+        async commits(repo, branch) {
+          if (!composio.configured(cfg)) throw new SourceError("github", "not connected");
+          return getComposio().commits(repo, branch);
+        },
+        async emails(sinceMs, limit) {
+          return (await getMailSession()).emails(sinceMs, limit);
+        },
+        async message(id) {
+          return (await getMailSession()).message(id);
+        },
+        async thread(threadId) {
+          return (await getMailSession()).thread(threadId);
+        },
+        async address() {
+          return (await getMailSession()).address();
+        },
+        async close() {
+          await builtInSession?.close?.();
+          await composioSession?.close?.();
+        },
+      };
+    },
+  };
+
   /** Connected apps are on for this bot, and its own app switches and tool grants let it read this app. */
   function mayRead(botId: string, app: ReadApp): boolean {
     const bot = store.bot(botId);
-    if (!bot || bot.composio === false || !composio.configured(cfg)) return false;
+    if (!bot) return false;
+    if (app === "gmail") {
+      const useBuiltIn = chosenMailSource === "email" || (!composio.configured(cfg) && Boolean(builtInAccount()));
+      if (useBuiltIn) return emailAllowedFor(bot) && emailAccess(bot, "EMAIL_LIST_MESSAGES").ok;
+    }
+    if (bot.composio === false || !composio.configured(cfg)) return false;
     const slug = READ_SLUG[app];
     return connectorAccessDecision(bot.connectorScopes, [{ slug }], [...READ_APPS]).ok && evaluateConnectorTools([slug], bot.connectorTools, [...READ_APPS]).allowed;
   }
@@ -124,12 +221,13 @@ export function createProactive(deps: ProactiveDeps) {
     store, dataDir: deps.dataDir, hosted: deps.team, watching, mainThread: deps.mainThread, threadBusy: deps.threadBusy, runs,
     needsYou: deps.needsYou, engineName: deps.engineName, hostTimeZone: deps.hostTimeZone, language: () => cfg.language,
     notify: (bot, threadId, detail) => deps.notify(briefNotification(bot, threadId, detail)),
-    session: () => (composio.configured(cfg) ? reads.session() : null),
+    session: () => (composio.configured(cfg) || builtInAccount() ? reads.session() : null),
     address: () => checks.address(),
     failRun: (runId, why) => deps.routines()?.rejectResult(runId, why),
     keep: (key) => checks.commit(key),
     items: (key) => checks.items(key),
     ...(deps.ideas ? { ideas: deps.ideas } : {}),
+    commitments: (day) => briefCommitmentsForBots(store, day),
     prepped: () => deps.counted?.("prepped", 1),
     ...(deps.morning ? { morning: deps.morning } : {}),
   });
@@ -150,9 +248,9 @@ export function createProactive(deps: ProactiveDeps) {
       if (deps.routines()?.listRoutines().find((routine) => routine.id === routineId)?.botId === owner()?.id) deps.counted?.("sorted", count);
     },
   });
-  /** One brief, the main agent's: a briefing routine of any other bot finds nothing to do. */
+  /** One brief, the main agent's: a briefing routine of any other bot (or on a team workspace) finds nothing to do. */
   const routineChecks: RoutineChecks = {
-    check: (routine, context) => (deps.team || (routine.deliver === "brief" && routine.botId !== owner()?.id) ? Promise.resolve({}) : checks.check(routine, context)),
+    check: (routine, context) => (routine.deliver === "brief" && (deps.team || routine.botId !== owner()?.id) ? Promise.resolve({}) : checks.check(routine, context)),
     release: checks.release,
     settled: (run) => {
       checks.settled(run);
@@ -228,12 +326,14 @@ export function createProactive(deps: ProactiveDeps) {
       console.warn(`watch: not handed over yet: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     }
-    if (!composio.configured(cfg) || watchRecord().createdAt) return null;
+    const hasComposio = composio.configured(cfg);
+    const hasEmail = Boolean(builtInAccount());
+    if ((!hasComposio && !hasEmail) || watchRecord().createdAt) return null;
     const existing = manager.listRoutines().find((routine) => routine.botId === bot.id && isWatch(routine));
     const routine = existing ?? manager.create({
       name: WATCH_NAME, prompt: WATCH_INSTRUCTIONS, botId: bot.id, enabled: true, timeoutMinutes: 15,
       schedule: { type: "interval", everyMinutes: WATCH_EVERY_MINUTES, anchorAt: Date.now() + WATCH_EVERY_MINUTES * 60_000 },
-      checks: ["calendar", "mail", "runs"], access: "read-and-draft", deliver: "brief",
+      checks: hasComposio ? ["calendar", "mail", "runs"] : ["mail", "runs"], access: "read-and-draft", deliver: "brief",
     });
     if (!existing) deps.owned(routine);
     remember({ ...watchRecord(), routineId: routine.id, createdAt: Date.now(), handed: { ...watchRecord().handed, [routine.id]: bot.id } });

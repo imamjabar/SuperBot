@@ -4,6 +4,7 @@
 import type { CalendarEvent, Commit, EmailHeader } from "../connected-reads.ts";
 import type { RoutineRun } from "../routines.ts";
 import { clean, recordsBlock } from "../records-block.ts";
+import { formatProbeChanges, type ProbeChange } from "../routine-probes.ts";
 import { PICKS_PER_TRIAGE } from "./check-plan.ts";
 import { clip } from "./text-clip.ts";
 
@@ -22,6 +23,7 @@ export interface CheckItems {
   prep: Array<{ key: string; event: CalendarEvent; short: boolean }>;
   runs: RoutineRun[];
   commits?: CheckCommits;
+  probes?: ProbeChange[];
 }
 
 function when(ms: number, timeZone: string | undefined): string {
@@ -91,6 +93,7 @@ export function checkedPrompt(input: { instructions: string; items: CheckItems; 
       ...(items.commits.more ? ["More commits may exist."] : []),
       "Report what changed in a short message.",
     ] : []),
+    ...(items.probes?.length ? formatProbeChanges(items.probes) : []),
   ].join("\n");
 }
 

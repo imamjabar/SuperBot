@@ -1,7 +1,7 @@
 import { directMessageSent, roomMessageSent } from "@/lib/product-events";
 import { useComposerDictation } from "@/lib/use-composer-dictation";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
-import { Mic, Paperclip, Square, X } from "lucide-react";
+import { Mic, Paperclip, Square } from "lucide-react";
 import { useStore, visibleMessages, currentTaskBot, type Bot, type Group, type InstanceInfo, type Message } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
@@ -18,21 +18,30 @@ import {
   markDraftEdited,
   prependComposerDraft,
   recoverFailedComposerSend,
-  rememberFailedComposerSend,
-  replaceDraftAttachment,
+  restoreComposerDraft,
   restoredSendId,
   restoredRequestText,
   useComposerDraft,
   useComposerChannelMode,
   useDraftAttachmentPending,
-  useFailedComposerSends,
   type ComposerSendSnapshot,
-  type FailedComposerSend,
 } from "@/lib/drafts";
+import { isRetryableSendError, outbox, type OutboxEntry, type OutboxTarget } from "@/lib/outbox";
+import { OutboxFailedStrip } from "./OutboxUI";
+import {
+  hasBlockedAttachmentUpload,
+  retryComposerAttachmentUpload,
+  uploadComposerFile,
+  uploadComposerImage,
+} from "@/lib/composer-upload-flow";
+import { forgetUploadFile } from "@/lib/upload-progress";
+import { formatQuotedReplyText } from "@/lib/selection-ask";
 import { DEVS_CHOICE, MentionMenu, type MentionChoice } from "./MentionMenu"; import { hiddenFromSidebar, useViewerEmail } from "@/lib/default-bot";
 import { SlashCommandMenu } from "./SlashCommandMenu";
 import { MentionTextarea } from "./MentionTextarea";
-import { ComposerAttachments, pathForFile } from "./ComposerAttachments";
+import { ComposerAttachments, pathForFile } from "./ComposerAttachments"; import { WeeklyAllowanceBanner } from "./WeeklyAllowanceBanner";
+import { ComposerFileInputs } from "./ComposerFileInputs";
+import { ComposerSecretWarning, useComposerSecretGuard } from "./ComposerSecretWarning";
 import { PointedChips } from "./app/PointedChips"; import { SetupRequestChip, setupRequestPlaceholder } from "./SetupOffer";
 import { takePointedChips } from "@/lib/pointed-chips";
 import { splitTranscriptCitations, type CitationAttachment } from "@/lib/citations";
@@ -43,7 +52,6 @@ import { useOnCall } from "@/lib/call";
 import { isLiveCallRunning, useLiveMedia } from "@/lib/live-call-media";
 import {
   appendPastedText,
-  handoffAttachmentImagePreview,
   clipboardHasImages,
   clipboardImageFiles,
   composeMessage,
@@ -51,11 +59,10 @@ import {
   discardUnsentUpload,
   composerShouldRefocus,
   composerTakesFocusOnOpen,
-  imageAttachmentFromFile, imageBytesLeft, imageSlotsLeft, imagesThatFit,
+  imageBytesLeft, imageSlotsLeft, imagesThatFit,
   replyTargetTakesFocus,
   intakeFiles,
   isLongPaste,
-  optimisticImageAttachment,
   pasteAttachment,
   releaseAttachmentImagePreview,
   type Attachment,
@@ -98,6 +105,7 @@ const supportsAgents = (instances: InstanceInfo[], candidate?: Bot) =>
 
 interface ComposerDraftSnapshot extends ComposerSendSnapshot {
   reply: Message | null;
+  replyQuote?: string;
 }
 
 export function Composer({
@@ -106,6 +114,7 @@ export function Composer({
   members,
   onEditLast,
   replyTo,
+  replyQuote,
   onClearReply,
   onConsumeReply,
   onRestoreReply,
@@ -116,9 +125,10 @@ export function Composer({
   members?: Bot[];
   onEditLast?: () => void;
   replyTo?: Message | null;
+  replyQuote?: string;
   onClearReply?: () => void;
   onConsumeReply?: () => void;
-  onRestoreReply?: (message: Message, threadId: string) => void;
+  onRestoreReply?: (message: Message, threadId: string, quote?: string) => void;
   locked?: boolean;
 }) {
   const bot = profile ? currentTaskBot(profile) : undefined;
@@ -164,8 +174,8 @@ export function Composer({
     draftId,
     !group && bot ? `bot:${bot.id}` : undefined,
   );
-  const attachmentPending = useDraftAttachmentPending(draftId);
-  const failedSends = useFailedComposerSends(draftId); const picks = mentionPicksFor(draftId);
+  const attachmentPending = useDraftAttachmentPending(draftId) || hasBlockedAttachmentUpload(attachments);
+  const picks = mentionPicksFor(draftId);
   const [channelMode, setChannelMode] = useComposerChannelMode(draftId);
   const editText = useCallback(
     (next: string) => {
@@ -184,7 +194,7 @@ export function Composer({
   const restoreDraft = useCallback(
     (sent: ComposerDraftSnapshot) => {
       if (recoverFailedComposerSend(sent) === "restored") {
-        restoreMentionPicks(sent.draftId, sent.mentions); if (sent.reply) onRestoreReply?.(sent.reply, sent.threadId);
+        restoreMentionPicks(sent.draftId, sent.mentions); if (sent.reply) onRestoreReply?.(sent.reply, sent.threadId, sent.replyQuote);
       }
     },
     [onRestoreReply],
@@ -196,6 +206,7 @@ export function Composer({
   const removeAttachment = useCallback(
     (id: string) => {
       const removed = attachments.find((attachment) => attachment.id === id);
+      forgetUploadFile(id);
       if (removed?.kind === "image") releaseAttachmentImagePreview(removed);
       if (removed) discardUnsentUpload(removed);
       editAttachments((prev) => prev.filter((attachment) => attachment.id !== id));
@@ -472,31 +483,15 @@ export function Composer({
     return () => window.clearTimeout(timeout);
   }, [busy, pendingCount, steering]);
   const fileInput = useRef<HTMLInputElement>(null);
+  const photosInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const secretGuard = useComposerSecretGuard(draftId, effectiveText);
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
   const modeBot = group ? undefined : bot;
   const { choice: approvalChoice, dialogs: approvalDialogs } = useThreadApproval(modeBot);
-  const uploadImage = useCallback(async (file: File): Promise<Attachment | null> => {
-    const optimistic = optimisticImageAttachment(file);
-    if (!optimistic) return null;
-    appendDraftAttachments(draftId, [optimistic]);
-    try {
-      const completed = await imageAttachmentFromFile(file, optimistic);
-      if (!completed) {
-        replaceDraftAttachment(draftId, optimistic.id, null);
-        releaseAttachmentImagePreview(optimistic);
-        return null;
-      }
-      handoffAttachmentImagePreview(completed.path, completed.previewUrl);
-      if (!replaceDraftAttachment(draftId, optimistic.id, completed)) {
-        releaseAttachmentImagePreview(completed);
-      }
-      return null;
-    } catch (error) {
-      replaceDraftAttachment(draftId, optimistic.id, null);
-      releaseAttachmentImagePreview(optimistic);
-      throw error;
-    }
-  }, [draftId]);
+  const uploadImage = useCallback((file: File) => uploadComposerImage(draftId, file), [draftId]);
+  const uploadFile = useCallback((file: File) => uploadComposerFile(draftId, file), [draftId]);
+  const retryUpload = useCallback((attachment: Attachment) => { void retryComposerAttachmentUpload(draftId, attachment); }, [draftId]);
   const pickFiles = async (picked: FileList | null) => {
     if (!picked?.length) return;
     changeDraftAttachmentPending(draftId, true);
@@ -505,6 +500,7 @@ export function Composer({
         allowImages: engineSupportsImages,
         getPath: pathForFile,
         uploadImage,
+        uploadFile,
         imageSlots: imageSlotsLeft(attachments),
         imageBytes: imageBytesLeft(attachments),
       });
@@ -528,36 +524,30 @@ export function Composer({
   const slot = slotColors(bot?.color, Boolean(group));
   const steersNow = Boolean(group && canSteer);
   const sendNames = sendLabels({ simple: !advanced, busy: Boolean(group && busy), canSteer: steersNow, name: busyName, sendLabel });
-  const retryFailedSend = (failed: FailedComposerSend) => {
+  const outboxTarget: OutboxTarget | undefined = group
+    ? { kind: "group", groupId: group.id }
+    : bot
+      ? { kind: "bot", botId: bot.id }
+      : undefined;
+  const retryFailedSend = (failed: OutboxEntry) => {
     const failedMode = failed.channelMode ?? "chat";
     if (failed.requestText.includes("<attached-image ") && !imageTargetsSupport(failed.requestText, failedMode)) {
       dispatch({ type: "error", message: t("composer.error.noImages") });
       return;
     }
-    forgetFailedComposerSend(draftId, failed.id);
-    const retry = {
-      sendId: failed.sendId,
-      text: failed.requestText,
-      replyToId: failed.replyToId,
-      threadId: failed.threadId, mentions: failed.mentions,
-      onError: () => {
-        rememberFailedComposerSend(draftId, {
-          sendId: failed.sendId,
-          text: failed.text,
-          requestText: failed.requestText,
-          replyToId: failed.replyToId,
-          threadId: failed.threadId, mentions: failed.mentions,
-          channelMode: failed.channelMode,
-        });
-      },
-    };
-    if (group) {
-      dispatch({ type: "sendGroup", groupId: group.id, mode: failedMode, ...retry });
-    } else if (bot) {
-      dispatch({ type: "send", botId: bot.id, mode: failedMode, ...retry });
-    }
+    outbox.retryNow(failed.id);
   };
-  const send = () => {
+  const editFailedSend = (failed: OutboxEntry) => {
+    forgetFailedComposerSend(draftId, failed.id);
+    markDraftEdited(draftId);
+    restoreComposerDraft(draftId, {
+      text: failed.text,
+      attachments: failed.attachments,
+      channelMode: failed.channelMode,
+    });
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+  const send = (options?: { bypassSecretCheck?: boolean }) => {
     if (locked || attachmentPending) return;
     if (
       attachments.some((attachment) => attachment.kind === "image") &&
@@ -566,8 +556,10 @@ export function Composer({
       dispatch({ type: "error", message: t("composer.error.noImages") });
       return;
     }
-    const composed = composeMessage(serializeThreadRefs(effectiveText, threads, currentBotId), attachments);
+    const serialized = formatQuotedReplyText(replyQuote, serializeThreadRefs(effectiveText, threads, currentBotId));
+    const composed = composeMessage(serialized, attachments);
     if (!composed) return;
+    if (!options?.bypassSecretCheck && secretGuard.shouldBlockSend(effectiveText)) return;
     stopDictation();
     const body = restoredRequestText(draftId) ?? composed;
     const dataContext = dataContextFor(body, state.computerOpen ? state.dataView : null, !group && bot ? { botId: bot.id, threadId } : undefined);
@@ -578,12 +570,32 @@ export function Composer({
       text,
       requestText: body,
       attachments: [...attachments],
+      target: outboxTarget,
       reply: replyTo ?? null,
+      replyQuote,
       replyToId: replyTo?.id,
       threadId,
       channelMode: effectiveChannelMode, mentions: picks.ids(body),
     };
-    if (group) {
+    const queueOutbox = (initialAttempts: number, error?: unknown) => {
+      outbox.enqueue({
+        draftId: sentDraft.draftId,
+        sendId: sentDraft.sendId,
+        threadId: sentDraft.threadId,
+        target: sentDraft.target,
+        text: sentDraft.text,
+        requestText: sentDraft.requestText,
+        attachments: sentDraft.attachments,
+        replyToId: sentDraft.replyToId,
+        channelMode: sentDraft.channelMode,
+        mentions: sentDraft.mentions,
+        initialAttempts,
+        lastError: error instanceof Error ? error.message : undefined,
+      });
+    };
+    if (typeof navigator !== "undefined" && navigator.onLine === false && outboxTarget) {
+      queueOutbox(0);
+    } else if (group) {
       dispatch({
         type: "sendGroup",
         groupId: group.id,
@@ -592,7 +604,10 @@ export function Composer({
         replyToId: replyTo?.id,
         threadId,
         mode: effectiveChannelMode, mentions: sentDraft.mentions,
-        onError: () => restoreDraft(sentDraft),
+        onError: (error) => {
+          if (isRetryableSendError(error)) queueOutbox(1, error);
+          else restoreDraft(sentDraft);
+        },
       });
       roomMessageSent(effectiveChannelMode, busy);
     } else if (bot) {
@@ -600,12 +615,17 @@ export function Composer({
       dispatch({
         type: "send", botId: bot.id, text: body, sendId: sentDraft.sendId, replyToId: replyTo?.id, threadId, dataContext, mode: effectiveChannelMode, mentions: sentDraft.mentions,
         ...(points ? { pointed: points.pointed } : {}),
-        onError: () => { points?.restore(); restoreDraft(sentDraft); },
+        onError: (error) => {
+          points?.restore();
+          if (isRetryableSendError(error)) queueOutbox(1, error);
+          else restoreDraft(sentDraft);
+        },
       });
       directMessageSent(state.instances, bot.modelSelection?.instanceId, false);
     }
     setText("");
     setAttachments([]); picks.clear();
+    secretGuard.reset();
     onConsumeReply?.();
     setChannelMode("chat");
   };
@@ -697,34 +717,7 @@ export function Composer({
         </div>
       )}
       <div className="pointer-events-auto relative w-full">
-        {failedSends.map((failed) => (
-          <div
-            key={failed.id}
-            className="mb-2 flex items-center gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-small text-danger"
-          >
-            <span className="min-w-0 flex-1 truncate">
-              {t("composer.failed.notSent", {
-                text: failed.text.trim() || t("composer.failed.attachment"),
-              })}
-            </span>
-            <button
-              type="button"
-              onClick={() => retryFailedSend(failed)}
-              className="shrink-0 rounded px-2 py-1 font-medium hover:bg-danger/10"
-            >
-              {t("chat.retry")}
-            </button>
-            <button
-              type="button"
-              onClick={() => forgetFailedComposerSend(draftId, failed.id)}
-              aria-label={t("composer.failed.dismissAria")}
-              title={t("composer.failed.dismiss")}
-              className="flex size-5 shrink-0 items-center justify-center rounded hover:bg-danger/10"
-            >
-              <X size={13} strokeWidth={2.5} />
-            </button>
-          </div>
-        ))}
+        <OutboxFailedStrip draftId={draftId} onRetry={retryFailedSend} onEdit={editFailedSend} />
         <SlashCommandMenu listRef={commandListRef} motion={commandMotion} commands={commandCandidates} highlight={highlight}
           onPick={pickCommand} onHighlight={setHighlight} />
         <MentionMenu listRef={mentionListRef} motion={mentionMotion} choices={candidates} highlight={highlight}
@@ -743,11 +736,12 @@ export function Composer({
             />
           </div>
         )}
-        {!group && <PointedChips threadId={threadId} />}{!group && bot && <SetupRequestChip bot={bot} threadId={threadId} />}
+        <WeeklyAllowanceBanner />{!group && <PointedChips threadId={threadId} />}{!group && bot && <SetupRequestChip bot={bot} threadId={threadId} />}
         <ComposerAttachments
           items={attachments}
           onAdd={addAttachments}
           onRemove={removeAttachment}
+          onRetry={retryUpload}
           onChangeCitation={(citation: CitationAttachment) => editAttachments((current) => current.map((attachment) => attachment.id === citation.id ? citation : attachment))}
           onDisplayInChatBox={displayPasteInChatBox}
           allowImages={engineSupportsImages}
@@ -755,6 +749,7 @@ export function Composer({
           onNotice={setAttachmentNotice}
           onPendingChange={(pending) => changeDraftAttachmentPending(draftId, pending)}
           uploadImage={uploadImage}
+          uploadFile={uploadFile}
         />
         <QueuedComposerMessages
           items={queuedMessages}
@@ -768,6 +763,7 @@ export function Composer({
           }}
           onEdit={locked ? undefined : editQueued}
         />
+        {secretGuard.warningOpen && <ComposerSecretWarning onRemove={() => secretGuard.redact(text, editText)} onSendAnyway={() => { secretGuard.allowOnce(); send({ bypassSecretCheck: true }); }} />}
         <div className="relative">
           {/* Plain canvas behind the composer and the strip below it, so the transcript ends at the composer
               with no fade. Simple mode starts it at the composer's top edge, Advanced at its middle. */}
@@ -781,6 +777,8 @@ export function Composer({
           <div className="flex shrink-0 items-center">
             <PhonePlus
               onAttach={() => fileInput.current?.click()}
+              onAttachPhotos={() => photosInput.current?.click()}
+              onAttachCamera={() => cameraInput.current?.click()}
               goal={goal}
               teach={canLearn ? teachTask : undefined}
               approval={approvalChoice && modeBot && { name: modeBot.name, choice: approvalChoice }}
@@ -795,22 +793,12 @@ export function Composer({
           </div>
         )}
         <div className={singleRow ? cn("min-w-0 flex-1 rounded-[26px] px-3 py-1.5", ELEVATED_FLOAT) : "contents"}>
-        {replyTo && <ComposerReplyStrip message={replyTo} fallbackName={bot?.name} onClear={onClearReply} />}
+        {replyTo && <ComposerReplyStrip message={replyTo} quote={replyQuote} fallbackName={bot?.name} onClear={onClearReply} />}
         <div data-composer-row className={cn("flex items-end", simpleDock ? "gap-1.5" : "gap-1", !singleRow && !simpleDock && "@max-[30rem]/composer:flex-wrap", stacked && "flex-wrap")}>
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              void pickFiles(e.target.files);
-              // Reset so picking the same file again still fires onChange.
-              e.target.value = "";
-            }}
-          />
+          <ComposerFileInputs fileInput={fileInput} photosInput={photosInput} cameraInput={cameraInput} onPickFiles={(files) => { void pickFiles(files); }} />
           {!locked && !singleRow && (
             <div className={cn("flex items-center gap-1", simpleDock ? "shrink-0" : "flex-wrap")}>
-              {simpleDock && <ComposerPlusMenu onAttach={() => fileInput.current?.click()} goal={goal} teach={canLearn ? teachTask : undefined} />}
+              {simpleDock && <ComposerPlusMenu onAttach={() => fileInput.current?.click()} onAttachPhotos={() => photosInput.current?.click()} onAttachCamera={() => cameraInput.current?.click()} goal={goal} teach={canLearn ? teachTask : undefined} />}
               {advanced && <button
                 type="button"
                 onClick={() => fileInput.current?.click()}
@@ -974,7 +962,7 @@ export function Composer({
         {callShown && group && !advanced && <GroupCallButton group={group} members={members ?? []} placement="composer" fill={slot.fill} ink={slot.ink} />}
         {hasContent && !locked && (
           <ComposerSendButton compact={simpleDock} waits={Boolean(group && busy && !canSteer)} label={sendNames.label} title={sendNames.title} look={slot.button}
-            disabled={attachmentPending} onSend={send} />
+            disabled={attachmentPending} onSend={() => send()} />
           )}
           </div>
         </div>

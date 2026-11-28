@@ -99,7 +99,7 @@ import { installRail, railPlaces } from "./rail-places.mjs";
 import { createPlaceInboxWatch } from "./place-inbox-watch.mjs";
 import { installPlaceLook } from "./place-look.mjs";
 import { CHROME_RAIL_PATH, createChromeRail } from "./chrome-rail.mjs";
-import { createWindowStateFile } from "./window-state-file.mjs";
+import { createWindowStateFile } from "./window-state-file.mjs"; import { installQuitGuard } from "./quit-guard.mjs"; import { installWindowPlacement, restoreWindowPlacement } from "./window-placement.mjs";
 import { createEnvironmentsFile } from "./environments-file.mjs";
 import { createOrgLibrary } from "./org-library.mjs";
 import { createCompanyBackups } from "./company-backups.mjs";
@@ -141,7 +141,7 @@ const serverUnavailableWindows = new WeakSet();
 let unreadCount = 0; let unreadOverlayIcon = null;
 app.setPath("userData", path.join(app.getPath("appData"), "SuperBot"));
 
-const windowStateFile = createWindowStateFile({ file: () => path.join(app.getPath("userData"), "window-state.json"), log: message => slog(message) });
+const windowStateFile = createWindowStateFile({ file: () => path.join(app.getPath("userData"), "window-state.json"), log: message => slog(message) }); const quitGuard = installQuitGuard({ app, ipcMain, getMainWindow: () => mainWindow });
 
 function applyUnreadBadge(win = mainWindow) {
   const count = normalizeUnreadCount(unreadCount);
@@ -1409,7 +1409,7 @@ function refreshApplicationMenu() {
       onOrganizationSignIn: () => queueOrganizationEntry("openmausbot://organization"),
       onForget: (id) => void workspaceMenuAction(() => forgetEnvironment(id)),
       onOpenSettings: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("app:open-settings"); },
-      openAtLogin: loginItem.available() ? { checked: loginItem.chosen(), onToggle: on => { loginItem.choose(on); refreshApplicationMenu(); } } : null,
+      openAtLogin: loginItem.available() ? { checked: loginItem.chosen(), onToggle: on => { loginItem.choose(on); refreshApplicationMenu(); } } : null, onQuit: quitGuard.onMenuQuit,
     }),
   );
 }
@@ -1796,7 +1796,7 @@ function createWindow({ deferNavigation = false } = {}) {
   const waitsForSkinSync = process.platform === "win32";
   const primary = screen.getPrimaryDisplay();
   const displays = [primary, ...screen.getAllDisplays().filter((display) => display.id !== primary.id)];
-  const restored = resolveWindowState(windowStateFile.read(), displays.map((display) => display.workArea));
+  const restored = restoreWindowPlacement(windowStateFile.read(), displays.map((display) => display.workArea), resolveWindowState);
   const win = new BrowserWindow({
     ...restored.bounds,
     minWidth: MIN_BOUNDS.width,
@@ -2825,7 +2825,7 @@ app.whenReady().then(async () => {
     }).finally(syncManagedComposioCredentials);
   }
   startUpdater(quietSignals({ powerMonitor, window: () => mainWindow, local: localServerRequest, busy: () => (computerSharing?.busy() && "lending") || (talk.busy() && "talk") || (companyBackupController || companyRestoreCommitting ? "backup" : null) }));
-  refreshApplicationMenu();
+  refreshApplicationMenu(); installWindowPlacement({ screen, getWindows: appWindows });
   openWindowForLink = () => {
     if (!mainWindow || mainWindow.isDestroyed()) createWindow();
     else if (!desktopTray?.show()) activateExistingWindow(appWindows());

@@ -1,3 +1,5 @@
+import { PURCHASE_WORDS_EN, PURCHASE_WORDS_ID } from "../../shared/purchase-words.ts";
+
 /** Words another app shows in the person's own language, for each language this app ships its interface in. A word
  * names a whole word or phrase; `word*` also matches longer words that start with it; `=word` matches only a label that
  * is exactly that. Languages written without spaces match anywhere in the label. */
@@ -7,7 +9,7 @@ export interface LanguageWords { words: readonly string[]; unspaced?: true }
  * their like) are never saved, so that request always goes to the AI. */
 export const FINAL_ACTIONS: Readonly<Record<string, LanguageWords>> = {
   en: { words: ["send", "resend", "paperplane", "delete", "trash", "erase", "remove", "discard", "empty bin", "move to bin", "don't save", "do not save",
-    "buy", "purchase", "checkout", "check out", "subscribe", "unsubscribe", "pay", "place order", "place your order", "order now", "book now", "reserve", "donate",
+    ...PURCHASE_WORDS_EN, "unsubscribe",
     "post", "publish", "tweet", "share", "reply", "comment", "submit", "confirm", "transfer", "withdraw", "upload", "approve", "uninstall", "reset", "shut down", "restart"] },
   de: { words: ["senden", "absenden", "abschicken", "versenden", "löschen", "entfernen", "verwerfen", "papierkorb entleeren", "in den papierkorb", "nicht sichern",
     "nicht speichern", "kaufen", "kauf", "erwerben", "bestellen", "bestellung aufgeben", "zur kasse", "abonnieren", "abbestellen", "bezahlen", "zahlen", "buchen",
@@ -64,7 +66,7 @@ export const FINAL_ACTIONS: Readonly<Record<string, LanguageWords>> = {
     "購買", "結帳", "下單", "付款", "支付", "預訂", "預約", "捐款", "捐贈", "訂閱", "發佈", "發布", "發表", "張貼", "分享", "共享", "回覆", "留言", "評論", "提交",
     "確認", "轉帳", "匯款", "提款", "上傳", "核准", "批准", "解除安裝", "重置", "重設", "關機", "重新開機", "重新啟動", "轉寄"] },
   id: { words: ["kirim", "kirimkan", "kirim ulang", "hapus", "buang", "singkirkan", "bersihkan keranjang", "pindahkan ke sampah", "jangan simpan",
-    "beli", "checkout", "berlangganan", "berhenti berlangganan", "bayar", "buat pesanan", "pesan sekarang", "donasi", "unggah", "poskan", "bagikan",
+    ...PURCHASE_WORDS_ID, "berhenti berlangganan", "unggah", "poskan", "bagikan",
     "balas", "komentar", "konfirmasi", "transfer", "tarik", "setujui", "copot", "atur ulang", "matikan", "muat ulang"] },
 };
 

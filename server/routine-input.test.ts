@@ -63,11 +63,18 @@ describe("sanitizeInput github validation", () => {
     }, 0)).toThrow("Choose a GitHub repository like owner/repo");
   });
 
-  it("rejects unknown checks with updated error text naming github", () => {
+  it("rejects unknown checks with updated error text naming github and probes", () => {
     expect(() => sanitizeInput({
       ...BASE_INPUT,
       checks: ["unknown" as never],
-    }, 0)).toThrow("Choose checks from calendar, mail, runs and github");
+    }, 0)).toThrow("Choose checks from calendar, mail, runs, github, page, feed and price");
+  });
+
+  it("requires a valid http(s) URL when checks includes a probe", () => {
+    expect(() => sanitizeInput({ ...BASE_INPUT, checks: ["page"] }, 0)).toThrow("Enter an http or https URL to watch");
+    const clean = sanitizeInput({ ...BASE_INPUT, checks: ["page"], probe: { url: "https://example.com", selector: "#main" } }, 0);
+    expect(clean.checks).toEqual(["page"]);
+    expect(clean.probe).toEqual({ url: "https://example.com", selector: "#main" });
   });
 
   it("omits github if not given, and keeps it when valid without checks", () => {

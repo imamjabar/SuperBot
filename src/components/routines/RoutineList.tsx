@@ -32,6 +32,7 @@ export function RoutineList({ routines, runs, bots, loading, error, onOpen, onLo
             <span className="block truncate text-small font-semibold text-ink">{routine.name}</span>
             <span className="mt-1 block text-caption leading-relaxed text-ink-secondary">{bot && `${bot.name} · `}{scheduleLabel(routine.schedule)}</span>
             {routine.github && <span className="mt-1 block text-caption text-ink-secondary">GitHub: {routine.github.repo}{routine.github.branch ? ` (${routine.github.branch})` : ""}</span>}
+            {routine.probe && <span className="mt-1 block truncate text-caption text-ink-secondary">{t("routines.probe.badge", { url: routine.probe.url })}</span>}
           </button>
           {switched
             ? <Switch checked={routine.enabled} aria-label={t("routines.toggle", { name: routine.name })} onClick={() => onToggle(routine)} />

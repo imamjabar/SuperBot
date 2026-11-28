@@ -8,6 +8,7 @@ import { loadPageLanguage } from "./lib/language-preference";
 import { applySkinChoice, readSkinChoice } from "./lib/skins";
 import { applyChatWidth, readChatWidth } from "./lib/chat-width";
 import { applyFont, readFont } from "./lib/fonts";
+import { installIosTextScale } from "./lib/ios-text-scale";
 import { settleAdvancedModeDefault } from "./lib/interface-mode";
 import { PairPage } from "./pair/PairPage";
 import { PageBoundary } from "./components/PageBoundary";
@@ -21,6 +22,7 @@ settleAdvancedModeDefault();
 applySkinChoice(readSkinChoice());
 applyFont(readFont());
 applyChatWidth(readChatWidth());
+installIosTextScale();
 
 void registerServiceWorker().then((reg) => {
   if (reg && typeof Notification !== "undefined" && Notification.permission === "granted" && finishedNotificationsEnabled()) {

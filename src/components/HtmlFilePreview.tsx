@@ -3,6 +3,8 @@ import { Check, Code2, Download, ExternalLink, Eye, LoaderCircle, RotateCcw } fr
 import { requestMessageFile, useLocalFileSave, type MessageAttachmentContext } from "./AttachmentPreview";
 import { TableDialog } from "./RichTable";
 import { readTableResponse } from "./TableFilePreview";
+import { PdfPreviewDialog } from "./PdfFilePreview";
+import { isPdfFile } from "@/lib/pdf-preview";
 import { t } from "@/lib/i18n";
 
 export const HTML_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
@@ -26,20 +28,25 @@ export function htmlBrowserBridge(): ((source: string, name: string) => Promise<
   return ogb?.remoteClient?.active ? undefined : ogb?.openHtmlInBrowser;
 }
 
-/** The page preview dialog for an HTML file in a message, opened by the eye button or by the file's name. */
+/** The inline preview dialog for an HTML or PDF file in a message, opened by the eye button or by the file's name. */
 export function useHtmlPreview(path: string, name: string, message?: MessageAttachmentContext) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const html = message !== undefined && (isHtmlFile(name) || isHtmlFile(path));
+  const pdf = !html && message !== undefined && (isPdfFile(name) || isPdfFile(path));
+  const kind = html ? ("html" as const) : pdf ? ("pdf" as const) : null;
   return {
-    html,
+    html: html || pdf,
+    kind,
     show: (event: { currentTarget: HTMLElement }) => {
       opener.current = event.currentTarget;
       setOpen(true);
     },
-    dialog: html && open && message
+    dialog: open && message && html
       ? <TableDialog title={name} returnFocus={opener.current} onClose={() => setOpen(false)}><HtmlFileContent key={`${message.threadId}:${message.messageId}:${path}`} path={path} name={name} message={message} /></TableDialog>
-      : null,
+      : open && message && pdf
+        ? <PdfPreviewDialog path={path} name={name} message={message} returnFocus={opener.current} onClose={() => setOpen(false)} />
+        : null,
   };
 }
 
@@ -51,8 +58,9 @@ export function HtmlFileButton({ path, name, message }: { path: string; name: st
   </>;
 }
 
-/** A file chip's name button: an HTML file's name opens its preview, any other file's name saves it. */
+/** A file chip's name button: an HTML or PDF file's name opens its preview, any other file's name saves it. */
 export function chipNameAction(preview: ReturnType<typeof useHtmlPreview>, save: ReturnType<typeof useLocalFileSave>, name: string, retryable: boolean) {
+  if (preview.kind === "pdf") return { onClick: preview.show, disabled: false, "aria-label": t("pdf.preview", { name }) };
   if (preview.html) return { onClick: preview.show, disabled: false, "aria-label": t("html.preview", { name }) };
   return { onClick: () => void save.save(), disabled: save.state === "saving", "aria-label": retryable ? t("attach.retrySaveAria", { name }) : t("attach.saveAria", { name }) };
 }

@@ -26,6 +26,8 @@ export const browserEngineConfigSchema = z.object({
   egress: browserEgressConfigSchema.optional(),
   /** "chrome" runs the bots' browsers on SuperBot's own Chrome driver, an early test; agent-browser is the default. */
   engine: z.enum(["agent-browser", "chrome"]).optional(),
+  /** Reject visible cookie consent banners automatically after navigation settles (default true). */
+  rejectCookies: z.boolean().optional(),
 });
 
 export interface BrowserEngineConfig {
@@ -33,8 +35,13 @@ export interface BrowserEngineConfig {
   idleTimeoutMinutes?: number;
   egress?: BrowserEgressConfig;
   engine?: BrowserEngineKind;
+  rejectCookies?: boolean;
 }
 
 export function browserEngineKind(cfg: { browserEngine?: BrowserEngineConfig }): BrowserEngineKind {
   return cfg.browserEngine?.engine === "chrome" ? "chrome" : "agent-browser";
+}
+
+export function browserRejectCookies(cfg: { browserEngine?: BrowserEngineConfig }): boolean {
+  return cfg.browserEngine?.rejectCookies !== false;
 }

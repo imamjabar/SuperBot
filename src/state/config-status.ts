@@ -38,7 +38,20 @@ export interface ConfigStatus {
   };
   /** a fleet agent exists on this server (Settings → Workspaces) */
   fleet?: { available: boolean };
-  budgets?: { monthlyUsd?: number; warnAtPercent?: number };
+  budgets?: {
+    monthlyUsd?: number;
+    warnAtPercent?: number;
+    weeklyUsd?: number;
+    weekly?: {
+      week: string;
+      weeklyUsd: number;
+      spentUsd: number;
+      percent: number;
+      warn: boolean;
+      exceeded: boolean;
+      nextWeekAt: number;
+    } | null;
+  };
   billing?: { currency?: string; prices?: Record<string, { inputPerMillion: number; outputPerMillion: number; cachedInputPerMillion?: number }> };
   composio: SavedKey & { mode?: "managed" | "self-hosted" | "unavailable" };
   box: SavedKey;

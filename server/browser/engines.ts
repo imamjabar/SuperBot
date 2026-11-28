@@ -17,6 +17,7 @@ import { browserRoot } from "./chrome/profile.ts";
 import { browserLanguage, browserTimeZone, languageList } from "./chrome/wrapper.ts";
 import { displayScreen } from "./display.ts";
 import type { Download } from "./cdp/downloads.ts";
+import type { PurchaseConfirmFn } from "./purchase-confirm.ts";
 import { BrowserService, type BrowserTarget } from "./service.ts";
 import { NewElementMarks, runSteps, STEPS_TOOL, STEPS_TOOL_SPEC, toolNameOf } from "./steps.ts";
 import { LiveV1 } from "./viewers/live-v1.ts";
@@ -49,6 +50,7 @@ export interface ChromeEngineOptions {
   egressPort(key: string): Promise<number>;
   idleMs(): number;
   egressNotice(key: string): string | null;
+  rejectCookies?: () => boolean;
   log?: (line: string) => void;
 }
 
@@ -98,6 +100,7 @@ export class ChromeEngine {
       maxRunning,
       idleMs: options.idleMs,
       egressNotice: options.egressNotice,
+      ...(options.rejectCookies ? { rejectCookies: options.rejectCookies } : {}),
       ...(options.log ? { log: options.log } : {}),
     });
     this.live = new LiveV1({ service: this.service, target: (session) => this.target(session) });
@@ -191,6 +194,8 @@ export interface RuntimeRouterOptions {
   annotate?(spec: BrowserSpawnSpec, result: unknown): unknown;
   /** The annotated answer, last, for what only the session's host knows about it. */
   afterCall?(session: string, spec: BrowserSpawnSpec, result: unknown): unknown;
+  /** Purchase confirmation callback for a browser turn; required at every access level including Full access. */
+  confirmPurchase?(ctx: StepContext | undefined): PurchaseConfirmFn | undefined;
 }
 
 function withStepsTool(list: unknown): unknown {
@@ -210,6 +215,7 @@ export class RuntimeRouter {
   readonly #afterClaim: RuntimeRouterOptions["afterClaim"];
   readonly #annotate: RuntimeRouterOptions["annotate"];
   readonly #afterCall: RuntimeRouterOptions["afterCall"];
+  readonly #confirmPurchase: RuntimeRouterOptions["confirmPurchase"];
   readonly #marks = new NewElementMarks();
 
   constructor(old: BrowserRuntime, chrome: ChromeEngine, options: RuntimeRouterOptions = {}) {
@@ -219,6 +225,7 @@ export class RuntimeRouter {
     this.#afterClaim = options.afterClaim;
     this.#annotate = options.annotate;
     this.#afterCall = options.afterCall;
+    this.#confirmPurchase = options.confirmPurchase;
   }
 
   async agentRpc(session: string, spec: BrowserSpawnSpec, method: "tools/list" | "tools/call", params: unknown, beforeDispatch?: () => void, ctx?: StepContext): Promise<unknown> {
@@ -235,9 +242,18 @@ export class RuntimeRouter {
       if (text) throw new ClaimRefused(text);
     } : beforeDispatch;
     const target = chromeTarget(session, spec);
+    const confirmPurchase = target ? this.#confirmPurchase?.(ctx) : undefined;
+    const callOptions = target && (ctx || confirmPurchase) ? {
+      ...(ctx ? { turnKey: `${ctx.threadId}:${ctx.generation}` } : {}),
+      ...(confirmPurchase ? { confirmPurchase } : {}),
+    } : undefined;
     let result: unknown;
     try {
-      result = await (target ? this.#chrome.service.agentRpc(target, method, params, dispatch) : this.#old.agentRpc(session, spec, method, params, dispatch, ctx));
+      result = await (target
+        ? (callOptions
+          ? this.#chrome.service.agentRpc(target, method, params, dispatch, callOptions)
+          : this.#chrome.service.agentRpc(target, method, params, dispatch))
+        : this.#old.agentRpc(session, spec, method, params, dispatch, ctx));
     } catch (error) {
       if (error instanceof ClaimRefused) return { isError: true, content: [{ type: "text", text: error.message }] };
       throw error;

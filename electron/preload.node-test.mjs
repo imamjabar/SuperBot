@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 const listeners = new Map();
 const exposed = { name: null, api: null };
 const invocations = [];
+const sentMessages = [];
 const fakeIpcRenderer = {
   on: (channel, handler) => {
     if (!listeners.has(channel)) listeners.set(channel, new Set());
@@ -17,7 +18,7 @@ const fakeIpcRenderer = {
     listeners.get(channel)?.delete(handler);
   },
   invoke: async (...args) => { invocations.push(args); },
-  send: () => undefined,
+  send: (...args) => { sentMessages.push(args); },
 };
 const fakeElectron = {
   ipcRenderer: fakeIpcRenderer,
@@ -165,4 +166,21 @@ test("a Settings link arriving before React subscriptions is delivered exactly o
   await Promise.resolve();
   assert.deepEqual(calls, ["organization"], "later subscriptions must not reopen Settings");
   late();
+});
+
+test("setBotsWorking coerces to boolean and onQuitGuardHint subscribes/unsubscribes cleanly", () => {
+  const before = sentMessages.length;
+  exposed.api.setBotsWorking(true);
+  exposed.api.setBotsWorking("yes");
+  assert.deepEqual(sentMessages.slice(before), [
+    ["desktop:bots-working", true],
+    ["desktop:bots-working", false],
+  ]);
+
+  const received = [];
+  const off = exposed.api.onQuitGuardHint((state) => received.push(state));
+  emit("desktop:quit-guard-hint", { visible: true, message: "Bots are still working: press ⌘Q again to quit" });
+  off();
+  emit("desktop:quit-guard-hint", { visible: false });
+  assert.deepEqual(received, [{ visible: true, message: "Bots are still working: press ⌘Q again to quit" }]);
 });

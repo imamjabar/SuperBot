@@ -188,7 +188,14 @@ export function MemoryPage({ bot }: PageContext) {
           <NoteRow>{t("botPanel.memory.empty")}</NoteRow>
         ) : notes.map((note) => (
           <div key={`${note.path}:${note.line}:${note.text}`} data-memory-note={note.line ?? note.path} className={rowCls}>
-            <div className="min-w-0 flex-1 text-small leading-[1.45] text-ink">{note.text}</div>
+            <div className="min-w-0 flex-1 text-small leading-[1.45] text-ink">
+              <span>{note.text}</span>
+              {note.lowTrust && (
+                <span data-memory-low-trust={note.lowTrust} className="ml-1.5 inline-block rounded bg-control px-1.5 py-0.5 text-micro text-ink-secondary">
+                  {t(note.lowTrust === "web" ? "botPanel.memory.fromWeb" : note.lowTrust === "email" ? "botPanel.memory.fromEmail" : "botPanel.memory.fromExternal")}
+                </span>
+              )}
+            </div>
             <TrashButton label={t("botPanel.memory.forget")} disabled={saving} onClick={() => forget(note)} />
           </div>
         ))}

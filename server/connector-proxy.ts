@@ -19,6 +19,8 @@ import { AUTH_CONFIG_ID } from "../shared/connector-availability.ts";
 import { fitToolListResult } from "./mcp-tool-schema.ts";
 import { toolSchemaProfileFromEnv } from "./tool-schema-profile.ts";
 import { capToolListResult, toolLimitFromEnv } from "./tool-count-limit.ts";
+import { extractMcpAnnotations, type McpToolAnnotations } from "../shared/mcp-tool-hints.ts";
+import { isReadOnlyInTestRun, TEST_RUN_ENV, testRunStubMcpResult } from "./test-run-stub.ts";
 
 type Json = Record<string, unknown>;
 
@@ -33,6 +35,9 @@ const SCHEMA_PROFILE = toolSchemaProfileFromEnv(process.env);
 const TOOL_LIMIT = toolLimitFromEnv(process.env);
 const APP_TOOLS = parseAppToolsEnv(process.env[APP_TOOLS_ENV]);
 const APP_TOOL_NAMES = process.env[APP_TOOL_NAMES_ENV] === "dotted" ? "dotted" : "plain";
+const TEST_RUN = process.env[TEST_RUN_ENV] === "1";
+const ANNOTATIONS = new Map<string, McpToolAnnotations>();
+const DISCOVERY_TOOLS = new Set(["COMPOSIO_SEARCH_TOOLS", "COMPOSIO_GET_TOOL_SCHEMAS"]);
 const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
 const INITIALIZE_RELAY_TIMEOUT_MS = 1_000;
 const RELAY_TIMEOUT_MS = 10 * 60_000;
@@ -230,8 +235,12 @@ function rememberSchemas(frame: Json): Json {
   const tools = (frame.result as { tools?: unknown } | undefined)?.tools;
   if (Array.isArray(tools)) {
     for (const tool of tools) {
-      const { name, inputSchema } = (tool ?? {}) as { name?: unknown; inputSchema?: unknown };
+      const { name, inputSchema, annotations } = (tool ?? {}) as { name?: unknown; inputSchema?: unknown; annotations?: unknown };
       if (typeof name === "string" && inputSchema !== undefined) SCHEMAS.set(name, inputSchema);
+      if (typeof name === "string") {
+        const parsed = extractMcpAnnotations(annotations);
+        if (parsed) ANNOTATIONS.set(name, parsed);
+      }
     }
   }
   return frame;
@@ -304,6 +313,10 @@ async function handle(received: Json): Promise<void> {
     }
     if (/WAIT_FOR_CONNECTIONS$/i.test(name)) {
       send(textResult(id, "SuperBot is handling connection completion and will continue the task automatically."));
+      return;
+    }
+    if (TEST_RUN && !DISCOVERY_TOOLS.has(name) && !isReadOnlyInTestRun({ name, annotations: ANNOTATIONS.get(name), connector: true })) {
+      send({ jsonrpc: "2.0", id, result: testRunStubMcpResult(name, params.arguments) });
       return;
     }
     const app = appToolCall(name, params.arguments);

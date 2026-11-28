@@ -23,5 +23,18 @@ export function ensureMemoryIndex(db: DatabaseSync): void {
       INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
       INSERT INTO memory_fts(rowid, text) VALUES (new.rowid, new.text);
     END;
+    CREATE TABLE IF NOT EXISTS memory_vectors (
+      bot_id TEXT NOT NULL,
+      entry_id TEXT NOT NULL,
+      path TEXT NOT NULL,
+      text TEXT NOT NULL,
+      text_hash TEXT NOT NULL,
+      at INTEGER NOT NULL,
+      vector BLOB NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (bot_id, entry_id)
+    );
+    CREATE INDEX IF NOT EXISTS memory_vectors_bot ON memory_vectors(bot_id);
+    CREATE INDEX IF NOT EXISTS memory_vectors_bot_path ON memory_vectors(bot_id, path);
   `);
 }

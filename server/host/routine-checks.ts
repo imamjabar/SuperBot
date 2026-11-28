@@ -10,6 +10,8 @@ import { writeFileAtomic } from "../atomic.ts";
 import { SourceError, type CalendarEvent, type ConnectedReads, type EmailHeader, type ReadApp, type ReadSession } from "../connected-reads.ts";
 import type { Routine, RoutineCheckResult, RoutineChecks, RoutineRun } from "../routines.ts";
 import type { CheckHold } from "../routine-check-pacing.ts";
+import { createRoutineProbes, PROBE_KINDS } from "../routine-probes.ts";
+import type { PublicPage } from "../wait-probes.ts";
 import {
   clashes, emailSince, fingerprint, keepNewest, LOOKAHEAD_MS, mergeMeetings, nextMeetingDue, planMail, planMeetings, pruneMeetings, type MeetingRecord,
 } from "./check-plan.ts";
@@ -97,6 +99,8 @@ export interface RoutineChecksDeps {
   inbox?: Pick<InboxTriage, "ready" | "triage">;
   /** Emails a routine's checks had sorted: by a run whose answer was kept, or by the helper models. */
   sorted?(routineId: string, count: number): void;
+  /** Optional outbound fetch override for web probes in tests. */
+  fetchPage?: (url: string, options?: { timeoutMs?: number; maxBytes?: number }) => Promise<PublicPage>;
 }
 
 const ACTIVE = new Set(["queued", "running", "waiting"]);
@@ -125,6 +129,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
 } {
   const file = join(deps.dataDir, CHECKS_FILE);
   const now = deps.now ?? Date.now;
+  const probes = createRoutineProbes({ dataDir: deps.dataDir, now, ...(deps.fetchPage ? { fetchPage: deps.fetchPage } : {}) });
   let state: z.infer<typeof fileSchema> = { version: 1, routines: {} };
   try {
     const parsed = fileSchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
@@ -153,6 +158,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
   };
 
   function release(key: string): void {
+    probes.release(key);
     const owner = ownerOf(key);
     handed.delete(key);
     if (!owner) return;
@@ -163,6 +169,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
   }
 
   function commit(key: string): void {
+    probes.commit(key);
     const owner = ownerOf(key);
     handed.delete(key);
     if (!owner) return;
@@ -220,145 +227,159 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
     const apps = checks.includes("calendar") || checks.includes("mail") || checks.includes("github") ? await deps.reads.connected().catch(() => null) : null;
     const session = deps.reads.session();
     report.session = session;
-    const readable = (app: ReadApp): boolean => apps?.[app] === true && deps.mayRead(routine.botId, app) && !trouble.some((one) => one.app === app) &&
-      (context.manual || !readsBackOff(entry, app));
-    if (readable("gmail") && entry.address === undefined) {
-      try { entry.address = await session.address(); } catch (error) { trouble.push(failed(entry, "gmail", error)); }
-    }
+    try {
+      const readable = (app: ReadApp): boolean => apps?.[app] === true && deps.mayRead(routine.botId, app) && !trouble.some((one) => one.app === app) &&
+        (context.manual || !readsBackOff(entry, app));
+      if (readable("gmail") && entry.address === undefined) {
+        try { entry.address = await session.address(); } catch (error) { trouble.push(failed(entry, "gmail", error)); }
+      }
 
-    if (checks.includes("calendar") && readable("googlecalendar")) {
-      try {
-        const meetings = mergeMeetings(await session.events(at - 60 * MINUTE, at + LOOKAHEAD_MS), entry.address);
-        succeeded(entry, "googlecalendar");
-        entry.meetings = pruneMeetings(entry.meetings ?? {}, at);
-        const records = entry.meetings;
-        const jobs = planMeetings({ now: at, events: meetings, meetings: records, checkMs: CHECK_MS });
-        const record = (event: CalendarEvent): MeetingRecord => (records[event.id] ??= { start: event.start, fingerprint: "" });
-        for (const job of jobs) {
-          const kept = record(job.event);
-          if (kept.start !== job.event.start) Object.assign(kept, { start: job.event.start, preppedAt: undefined, remindedAt: undefined });
-        }
-        if (brief) {
-          report.meetings = meetings;
-          report.clashes = clashes(meetings, { now: at, timeZone: deps.timeZone() });
-          report.remind = jobs.filter((job) => job.kind === "remind").map((job) => job.event);
-          for (const event of report.remind) record(event).remindedAt = at;
-        }
-        for (const job of jobs) {
-          if (job.kind !== "prep" || held.has(job.event.id)) continue;
-          if (!aiAllowed) {
-            if (!context.hold) report.unfenced = true;
-            continue;
+      if (checks.includes("calendar") && readable("googlecalendar")) {
+        try {
+          const meetings = mergeMeetings(await session.events(at - 60 * MINUTE, at + LOOKAHEAD_MS), entry.address);
+          succeeded(entry, "googlecalendar");
+          entry.meetings = pruneMeetings(entry.meetings ?? {}, at);
+          const records = entry.meetings;
+          const jobs = planMeetings({ now: at, events: meetings, meetings: records, checkMs: CHECK_MS });
+          const record = (event: CalendarEvent): MeetingRecord => (records[event.id] ??= { start: event.start, fingerprint: "" });
+          for (const job of jobs) {
+            const kept = record(job.event);
+            if (kept.start !== job.event.start) Object.assign(kept, { start: job.event.start, preppedAt: undefined, remindedAt: undefined });
           }
-          items.prep.push({ key: job.event.id, event: job.event, short: job.short });
-          Object.assign(record(job.event), { prepStartedAt: at, fingerprint: fingerprint(job.event), start: job.event.start });
-          pending.prep.push(job.event.id);
+          if (brief) {
+            report.meetings = meetings;
+            report.clashes = clashes(meetings, { now: at, timeZone: deps.timeZone() });
+            report.remind = jobs.filter((job) => job.kind === "remind").map((job) => job.event);
+            for (const event of report.remind) record(event).remindedAt = at;
+          }
+          for (const job of jobs) {
+            if (job.kind !== "prep" || held.has(job.event.id)) continue;
+            if (!aiAllowed) {
+              if (!context.hold) report.unfenced = true;
+              continue;
+            }
+            items.prep.push({ key: job.event.id, event: job.event, short: job.short });
+            Object.assign(record(job.event), { prepStartedAt: at, fingerprint: fingerprint(job.event), start: job.event.start });
+            pending.prep.push(job.event.id);
+          }
+          wakeAt = nextMeetingDue({ now: at, events: meetings, meetings: records });
+        } catch (error) {
+          trouble.push(failed(entry, "googlecalendar", error));
         }
-        wakeAt = nextMeetingDue({ now: at, events: meetings, meetings: records });
-      } catch (error) {
-        trouble.push(failed(entry, "googlecalendar", error));
       }
-    }
 
-    if (checks.includes("mail") && readable("gmail")) {
-      try {
-        const since = emailSince({ now: at, emailCursor: entry.mailCursor });
-        const { emails, more } = await session.emails(since, MAIL_READ_LIMIT);
-        succeeded(entry, "gmail");
-        const judged = new Set([...(entry.judged ?? []), ...held]);
-        const plan = planMail({ now: at, emails, judged });
-        const waiting = plan.waiting.length;
-        const advanced = waiting || more ? undefined : at;
-        const helpers = brief && deps.inbox?.ready() === true;
-        if (helpers) report.helpersSort = true;
-        const picked = helpers && plan.batch.length ? await deps.inbox!.triage(plan.batch, deps.dismissedFrom()) : null;
-        if (picked) {
-          // Sorted with no AI turn: every email of the batch is judged, and the picks become brief rows.
-          report.picked = picked.flatMap((pick) => {
-            const email = plan.batch.find((one) => one.id === pick.id);
-            return email ? [{ email, why: pick.why, needsReply: pick.needsReply }] : [];
-          });
-          entry.judged = keepNewest([...new Set([...(entry.judged ?? []), ...plan.batch.map((email) => email.id), ...plan.quiet.map((email) => email.id)])], MAX_JUDGED);
-          if (plan.batch.length) deps.sorted?.(routine.id, plan.batch.length);
-          // Mail an earlier run still holds keeps the cursor back, so a failed run's mail is read again.
-          const heldMail = Object.values(entry.pending ?? {}).some((one) => one.mail.length > 0);
-          if (advanced !== undefined && !heldMail) entry.mailCursor = advanced;
-        } else if (helpers && plan.batch.length && !aiAllowed) {
-          // The helper models did not answer this time and no fenced AI may sort: the mail waits for the next check.
-        } else if (plan.batch.length && aiAllowed) {
-          items.mail = plan.batch;
-          pending.mail = [...plan.batch.map((email) => email.id), ...plan.quiet.map((email) => email.id)];
-          pending.replies = plan.batch.map((email) => ({ threadId: email.threadId, to: addressOf(email.from) }));
-          if (advanced !== undefined) pending.mailCursor = advanced;
-        } else {
-          if (plan.batch.length && !context.hold) report.unfenced = true;
-          const sorted = plan.batch.length && context.hold ? [] : [...plan.batch, ...plan.quiet];
-          entry.judged = keepNewest([...new Set([...(entry.judged ?? []), ...sorted.map((email) => email.id)])], MAX_JUDGED);
-          if (advanced !== undefined && !(plan.batch.length && context.hold)) entry.mailCursor = advanced;
+      if (checks.includes("mail") && readable("gmail")) {
+        try {
+          const since = emailSince({ now: at, emailCursor: entry.mailCursor });
+          const { emails, more } = await session.emails(since, MAIL_READ_LIMIT);
+          succeeded(entry, "gmail");
+          const judged = new Set([...(entry.judged ?? []), ...held]);
+          const plan = planMail({ now: at, emails, judged });
+          const waiting = plan.waiting.length;
+          const advanced = waiting || more ? undefined : at;
+          const helpers = brief && deps.inbox?.ready() === true;
+          if (helpers) report.helpersSort = true;
+          const picked = helpers && plan.batch.length ? await deps.inbox!.triage(plan.batch, deps.dismissedFrom()) : null;
+          if (picked) {
+            // Sorted with no AI turn: every email of the batch is judged, and the picks become brief rows.
+            report.picked = picked.flatMap((pick) => {
+              const email = plan.batch.find((one) => one.id === pick.id);
+              return email ? [{ email, why: pick.why, needsReply: pick.needsReply }] : [];
+            });
+            entry.judged = keepNewest([...new Set([...(entry.judged ?? []), ...plan.batch.map((email) => email.id), ...plan.quiet.map((email) => email.id)])], MAX_JUDGED);
+            if (plan.batch.length) deps.sorted?.(routine.id, plan.batch.length);
+            // Mail an earlier run still holds keeps the cursor back, so a failed run's mail is read again.
+            const heldMail = Object.values(entry.pending ?? {}).some((one) => one.mail.length > 0);
+            if (advanced !== undefined && !heldMail) entry.mailCursor = advanced;
+          } else if (helpers && plan.batch.length && !aiAllowed) {
+            // The helper models did not answer this time and no fenced AI may sort: the mail waits for the next check.
+          } else if (plan.batch.length && aiAllowed) {
+            items.mail = plan.batch;
+            pending.mail = [...plan.batch.map((email) => email.id), ...plan.quiet.map((email) => email.id)];
+            pending.replies = plan.batch.map((email) => ({ threadId: email.threadId, to: addressOf(email.from) }));
+            if (advanced !== undefined) pending.mailCursor = advanced;
+          } else {
+            if (plan.batch.length && !context.hold) report.unfenced = true;
+            const sorted = plan.batch.length && context.hold ? [] : [...plan.batch, ...plan.quiet];
+            entry.judged = keepNewest([...new Set([...(entry.judged ?? []), ...sorted.map((email) => email.id)])], MAX_JUDGED);
+            if (advanced !== undefined && !(plan.batch.length && context.hold)) entry.mailCursor = advanced;
+          }
+          if (brief && (waiting || more)) report.waiting = more ? true : waiting;
+        } catch (error) {
+          trouble.push(failed(entry, "gmail", error));
         }
-        if (brief && (waiting || more)) report.waiting = more ? true : waiting;
-      } catch (error) {
-        trouble.push(failed(entry, "gmail", error));
       }
-    }
 
-    if (checks.includes("runs")) {
-      const since = entry.runsCursor ?? routine.createdAt;
-      const finished = deps.runs().filter((run) => run.routineId !== routine.id && run.finishedAt !== undefined && run.finishedAt > since && ["completed", "failed", "missed"].includes(run.status));
-      if (brief) {
-        report.runs = finished;
-        entry.runsCursor = at;
-      } else if (finished.length && aiAllowed) {
-        items.runs = finished;
-        pending.runsCursor = at;
-      } else if (!finished.length) entry.runsCursor = at;
-    }
-    if (checks.includes("github") && routine.github?.repo && readable("github")) {
-      try {
-        const repo = routine.github.repo;
-        const branch = routine.github.branch || "main";
-        const commits = await session.commits(repo, branch);
-        succeeded(entry, "github");
-        const headSha = commits[0]?.sha;
-        if (entry.githubSeen === undefined) {
-          if (headSha) entry.githubSeen = headSha;
-        } else if (commits.length > 0 && headSha !== entry.githubSeen) {
-          const heldGithub = Object.values(entry.pending ?? {}).some((one) => one.githubSeen !== undefined);
-          if (!heldGithub) {
-            const seenIndex = commits.findIndex((c) => c.sha === entry.githubSeen);
-            const newCommits = seenIndex >= 0 ? commits.slice(0, seenIndex) : commits;
-            const more = seenIndex < 0 && commits.length >= 20;
-            if (newCommits.length > 0 && aiAllowed) {
-              items.commits = { repo, branch, commits: newCommits, ...(more ? { more: true } : {}) };
-              if (headSha) pending.githubSeen = headSha;
+      if (checks.includes("runs")) {
+        const since = entry.runsCursor ?? routine.createdAt;
+        const finished = deps.runs().filter((run) => run.routineId !== routine.id && run.finishedAt !== undefined && run.finishedAt > since && ["completed", "failed", "missed"].includes(run.status));
+        if (brief) {
+          report.runs = finished;
+          entry.runsCursor = at;
+        } else if (finished.length && aiAllowed) {
+          items.runs = finished;
+          pending.runsCursor = at;
+        } else if (!finished.length) entry.runsCursor = at;
+      }
+      if (checks.includes("github") && routine.github?.repo && readable("github")) {
+        try {
+          const repo = routine.github.repo;
+          const branch = routine.github.branch || "main";
+          const commits = await session.commits(repo, branch);
+          succeeded(entry, "github");
+          const headSha = commits[0]?.sha;
+          if (entry.githubSeen === undefined) {
+            if (headSha) entry.githubSeen = headSha;
+          } else if (commits.length > 0 && headSha !== entry.githubSeen) {
+            const heldGithub = Object.values(entry.pending ?? {}).some((one) => one.githubSeen !== undefined);
+            if (!heldGithub) {
+              const seenIndex = commits.findIndex((c) => c.sha === entry.githubSeen);
+              const newCommits = seenIndex >= 0 ? commits.slice(0, seenIndex) : commits;
+              const more = seenIndex < 0 && commits.length >= 20;
+              if (newCommits.length > 0 && aiAllowed) {
+                items.commits = { repo, branch, commits: newCommits, ...(more ? { more: true } : {}) };
+                if (headSha) pending.githubSeen = headSha;
+              }
             }
           }
+        } catch (error) {
+          trouble.push(failed(entry, "github", error));
         }
-      } catch (error) {
-        trouble.push(failed(entry, "github", error));
       }
-    }
 
+      const hasProbes = checks.some((check) => (PROBE_KINDS as readonly string[]).includes(check));
+      const probeEval = hasProbes ? await probes.evaluate(routine, { manual: context.manual }) : { changes: [], pending: {}, unchanged: false };
+      if (probeEval.changes.length > 0 && aiAllowed) items.probes = probeEval.changes;
 
-    if (apps) report.gmail = { connected: apps.gmail === true, ...(entry.address ? { address: entry.address } : {}) };
-    if (trouble.length) report.trouble = trouble;
-    let run: RoutineCheckResult["run"];
-    const work = brief ? items.mail.length + items.prep.length : items.mail.length + items.prep.length + items.runs.length + (items.commits?.commits.length ? 1 : 0);
-    if (work > 0) {
-      const key = `chk-${randomUUID()}`;
-      entry.pending = { ...entry.pending, [key]: { at, ...pending } };
-      handed.set(key, { mail: items.mail, prep: items.prep.map(({ key: meeting, event }) => ({ key: meeting, event })) });
-      run = {
-        key,
-        prompt: brief
-          ? watchPrompt({ instructions: routine.prompt, items, timeZone: deps.timeZone(), dismissedFrom: deps.dismissedFrom() })
-          : checkedPrompt({ instructions: routine.prompt, items, timeZone: deps.timeZone() }),
+      if (apps) report.gmail = { connected: apps.gmail === true, ...(entry.address ? { address: entry.address } : {}) };
+      if (trouble.length) report.trouble = trouble;
+      let run: RoutineCheckResult["run"];
+      const work = brief ? items.mail.length + items.prep.length : items.mail.length + items.prep.length + items.runs.length + (items.commits?.commits.length ? 1 : 0) + (items.probes?.length ? 1 : 0);
+      if (work > 0) {
+        const key = `chk-${randomUUID()}`;
+        entry.pending = { ...entry.pending, [key]: { at, ...pending } };
+        if (items.probes?.length) probes.stage(routine.id, key, probeEval.pending);
+        handed.set(key, { mail: items.mail, prep: items.prep.map(({ key: meeting, event }) => ({ key: meeting, event })) });
+        run = {
+          key,
+          prompt: brief
+            ? watchPrompt({ instructions: routine.prompt, items, timeZone: deps.timeZone(), dismissedFrom: deps.dismissedFrom() })
+            : checkedPrompt({ instructions: routine.prompt, items, timeZone: deps.timeZone() }),
+        };
+      }
+      save();
+      if (brief) await deps.report(report);
+      const sentence = [troubleSentence(trouble), probeEval.trouble].filter(Boolean).join(" ") || undefined;
+      return {
+        ...(run ? { run } : {}),
+        ...(sentence ? { trouble: sentence } : {}),
+        ...(probeEval.notice ? { notice: probeEval.notice } : {}),
+        ...(!run && !sentence && probeEval.unchanged ? { unchanged: true } : {}),
+        ...(wakeAt !== undefined ? { wakeAt } : {}),
       };
+    } finally {
+      await session.close?.().catch(() => {});
     }
-    save();
-    if (brief) await deps.report(report);
-    const sentence = troubleSentence(trouble);
-    return { ...(run ? { run } : {}), ...(sentence ? { trouble: sentence } : {}), ...(wakeAt !== undefined ? { wakeAt } : {}) };
   }
 
   function settled(run: RoutineRun): void {
@@ -385,6 +406,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
     address: () => Object.values(state.routines).find((entry) => entry.address)?.address,
     pendingKeys: () => Object.values(state.routines).flatMap((entry) => Object.keys(entry.pending ?? {})),
     forget(routineId) {
+      probes.forget(routineId);
       if (!state.routines[routineId]) return;
       delete state.routines[routineId];
       save();

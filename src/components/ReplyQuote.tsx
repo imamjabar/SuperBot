@@ -8,12 +8,14 @@ import type { Message } from "@/state/store";
 
 export function ReplyQuote({
   message,
+  quote,
   fallbackName,
   onJump,
   onClear,
   compact = false,
 }: {
   message: Message;
+  quote?: string;
   fallbackName?: string;
   onJump?: () => void;
   onClear?: () => void;
@@ -25,7 +27,7 @@ export function ReplyQuote({
       <Reply size={compact ? 14 : 15} strokeWidth={1.5} aria-hidden="true" className="shrink-0 rtl:-scale-x-100" />
       <span className="sr-only">{t("chat.reply.replyingTo", { name })}: </span>
       <span aria-hidden="true" className="shrink-0 font-medium text-ink">{name}</span>
-      <span dir="auto" className="min-w-0 flex-1 truncate">{replySnippet(peerLine(message)?.body ?? message.text ?? "")}</span>
+      <span dir="auto" className="min-w-0 flex-1 truncate">{replySnippet(quote ?? peerLine(message)?.body ?? message.text ?? "")}</span>
     </>
   );
   return (
@@ -51,15 +53,17 @@ export function ReplyQuote({
 
 export function ComposerReplyStrip({
   message,
+  quote,
   fallbackName,
   onClear,
 }: {
   message: Message;
+  quote?: string;
   fallbackName?: string;
   onClear?: () => void;
 }) {
   const who = t("chat.reply.replyingTo", { name: replyAuthor(message, fallbackName) });
-  const excerpt = replySnippet(peerLine(message)?.body ?? message.text ?? "");
+  const excerpt = replySnippet(quote ?? peerLine(message)?.body ?? message.text ?? "");
   return (
     <div
       role="group"

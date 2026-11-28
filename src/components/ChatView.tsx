@@ -95,6 +95,8 @@ import { ModelPicker } from "./ModelPicker";
 import { ChatHeaderMenu, ChatMoreMenu } from "./ChatMoreMenu";
 import { useChatFindRequests } from "@/lib/chat-find";
 import { CitationSelectionToolbar, SentCitations } from "./CitationUI";
+import { AskSelectionPill } from "./AskSelectionPill";
+import { OutboxChatRows } from "./OutboxUI";
 import { SpeakButton } from "./SpeakButton";
 import { CallOverlay } from "./CallView";
 import { LiveCallBar } from "./LiveCallBar";
@@ -116,6 +118,9 @@ import { webhookMessageView } from "@/lib/webhook-message";
 import { splitTranscriptAttachments } from "@/lib/composer-attachments";
 import { useComposerDockPad } from "@/lib/composer-dock";
 import { GlassBar, GlassScrollFrame } from "./GlassScrollFrame";
+import { PullToRefreshIndicator, usePullToRefresh } from "./PullToRefresh";
+import { TouchReplyIndicator, TouchTimeGutter } from "./TouchMessageChrome";
+import { useTranscriptGestures } from "@/hooks/use-transcript-gestures";
 import { useTranscriptViewport } from "@/hooks/use-transcript-viewport";
 import { useUnreadDivider } from "@/hooks/use-unread-divider";
 import { NewMessagesDivider } from "./NewMessagesDivider";
@@ -423,10 +428,12 @@ const Bubble = memo(function Bubble({
   );
 
   return (
-    <div {...{ [MESSAGE_ROW]: "" }} className={cn("group flex w-full flex-col", user ? "animate-msg-in items-end" : "items-start", simple && join?.above && SIMPLE_STACKED)}>
+    <div {...{ [MESSAGE_ROW]: "" }} data-swipe-reply-id={message.id} data-swipe-reply-side={user ? "outgoing" : "incoming"} className={cn("group relative flex w-full flex-col", user ? "animate-msg-in items-end" : "items-start", simple && join?.above && SIMPLE_STACKED)}>
       {message.relay ? <RelayLabel message={message} /> : peer && <PeerLabel peer={peer} bots={bots} />}
       {speaker && <div className="mb-0.5 px-1 text-caption font-medium text-ink-secondary">{speaker}</div>}
-      <div className={cn("relative flex w-full items-center gap-1.5", user ? "justify-end" : "justify-start")}>
+      <TouchReplyIndicator />
+      <TouchTimeGutter at={message.at} />
+      <div data-message-slide="" className={cn("relative flex w-full items-center gap-1.5", user ? "justify-end" : "justify-start")}>
         {user && (
           <MessageActions
             side="user"
@@ -788,7 +795,7 @@ const CHATHEAD_PILL = `flex min-w-0 items-center gap-2 rounded-full py-0.5 pl-1.
 
 export function ChatView({ bot: profile }: { bot: Bot }) {
   const bot = useMemo(() => currentTaskBot(profile), [profile]);
-  const { state, dispatch } = useStore();
+  const { state, dispatch, refreshSnapshot } = useStore();
   // single canonical chat per bot
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const { dragProps: headerDragProps, noDragStyle: headerNoDragStyle } = useCaptionChrome();
@@ -802,7 +809,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
   const computerStarting = computerStartLine(state.computerStarts[bot.id], bot.name); useScreensWhile(Boolean(computerStarting));
   const mascotMotion = state.mascotMotion?.botId === bot.id ? state.mascotMotion : null;
   const [findOpen, setFindOpen] = useState(false);
-  const { replyTo, selectReply, clearReply, consumeReply, restoreReply } = useReplyDraft(
+  const { replyTo, replyQuote, selectReply, clearReply, consumeReply, restoreReply } = useReplyDraft(
     bot.threadId,
     `bot:${bot.id}:${bot.threadId}`,
     bot.messages,
@@ -876,6 +883,12 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
   const branch = useRef(messages);
   branch.current = messages;
   const onBranch = useCallback((messageId: string) => branch.current.some((m) => m.id === messageId), []);
+  const replyById = useCallback((messageId: string, quote?: string) => {
+    const target = branch.current.find((m) => m.id === messageId);
+    if (target) selectReply(target, quote);
+  }, [selectReply]);
+  useTranscriptGestures({ scrollRef, transcriptRef, onReplyById: replyById });
+  const pullRefresh = usePullToRefresh({ scrollRef, onRefresh: refreshSnapshot });
   const colorMine = useColorUserBubbles();
   // Simple mode draws your bubble in one flat tone of the bot's colour.
   const bubbleStyle = useMemo(() => (colorMine ? userBubbleStyle(bot.color, { flat: !advanced }) : undefined), [colorMine, bot.color, advanced]);
@@ -1129,6 +1142,8 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
 
       </GlassBar>
 
+      <PullToRefreshIndicator state={pullRefresh} underGlassTop />
+
       <div
         ref={scrollRef}
         className="glass-scroller h-full overflow-x-hidden overflow-y-auto overscroll-y-contain px-5 [overflow-anchor:none]"
@@ -1179,6 +1194,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
               onReply={selectReply}
             />
           </ChatBusyContext></LiveToolsContext></ChatRowsContext.Provider>
+          <OutboxChatRows threadId={bot.threadId} simple={!advanced} bubbleStyle={bubbleStyle} />
           {stopNoticeDue(messages, stoppedAt, busy) && <CancelledTurnRow name={PERSON_STOPPED_TURN_NAME} />}
           {laterCount > 0 && (
             <div className="flex justify-center">
@@ -1253,6 +1269,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
         key={bot.threadId}
         bot={profile}
         replyTo={replyTo}
+        replyQuote={replyQuote}
         onClearReply={clearReply}
         onConsumeReply={consumeReply}
         onRestoreReply={restoreReply}
@@ -1262,11 +1279,14 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
       />
       )}
       {!jobView && (
+      <>
+      <AskSelectionPill viewportRef={scrollRef} onAsk={replyById} />
       <CitationSelectionToolbar
         key={`${bot.id}:${bot.threadId}`}
         viewportRef={scrollRef}
         onAdd={(citation) => appendDraftAttachments(`bot:${citation.source.ownerId}:${citation.source.threadId}`, [citation])}
       />
+      </>
       )}
       </div>
       </GlassScrollFrame>

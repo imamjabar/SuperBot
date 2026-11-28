@@ -9,10 +9,12 @@
 // - no browser, computer, phone or other tools are mounted, and nothing it says is captured into memory.
 // A new Cloud's first look is the Chief's own turn in its chat: through the relay it too may only read Gmail and Google
 // Calendar and write a few reply drafts, so nothing it reads can make it send, accept or delete anything.
+import { EMAIL_DRAFT_TOOL_NAME } from "../shared/email.ts";
 import { connectorCallsIn, isReadOnlyTool, KNOWN_READ_SLUGS } from "../shared/outbound.ts";
 import type { RuntimeEvent } from "../shared/runtime-events.ts";
 import type { ProviderAdapter } from "./contracts.ts";
 import type { DecisionRow } from "./decision-log.ts";
+import { isEmailRead, isEmailToolName } from "./email/tools.ts";
 import { recordsText } from "./records-block.ts";
 import type { RoutineRun } from "./routines.ts";
 
@@ -23,10 +25,10 @@ type Bot = { id: string; name: string; modelSelection: { instanceId: string } };
 
 /** The system prompt a read-and-draft run keeps: who the person is, where its files are, its connected apps and what a
  * routine run is. No memory, recent work, team notes, skills or tool guides: less to leak, and a smaller turn. */
-export const READ_AND_DRAFT_PARTS: ReadonlySet<string> = new Set(["user-profile", "files", "composio", "routine-execution", "automation-reply", "webhook"]);
+export const READ_AND_DRAFT_PARTS: ReadonlySet<string> = new Set(["user-profile", "files", "composio", "email", "routine-execution", "automation-reply", "webhook"]);
 /** The integrations a read-and-draft run keeps: SuperBot's own tools (fenced by route), the connected apps (fenced
  * by call) and the engine's hooks. */
-export const READ_AND_DRAFT_TOOLS: ReadonlySet<string> = new Set(["agents", "composio", "hooks"]);
+export const READ_AND_DRAFT_TOOLS: ReadonlySet<string> = new Set(["agents", "composio", "email", "hooks"]);
 
 export const READ_AND_DRAFT_REFUSAL = "This work reads and drafts only: SuperBot refused this. Do not try another way.";
 const RULE = "read-and-draft";
@@ -39,6 +41,7 @@ const ROUTES: ReadonlySet<string> = new Set([
   "POST /api/internal/tool-result",
   "POST /api/internal/hook",
   "POST /api/internal/connectors/mcp",
+  "POST /api/internal/email/mcp",
 ]);
 
 /** Composio's meta tools that only describe tools; connecting an account waits for a person, so it is not here. */
@@ -46,11 +49,16 @@ const DISCOVERY: ReadonlySet<string> = new Set(["COMPOSIO_SEARCH_TOOLS", "COMPOS
 /** A read verb does not make a tool safe here: a read on another app can take a URL and carry the run's text to it. */
 const READ_APPS = ["GMAIL_", "GOOGLECALENDAR_"] as const;
 export const DRAFT_TOOL = "GMAIL_CREATE_EMAIL_DRAFT";
+export const EMAIL_DRAFT_TOOL = EMAIL_DRAFT_TOOL_NAME;
 /** Fields of a draft that would add someone the reply is not to. */
 const OTHER_RECIPIENTS = ["cc", "bcc", "extra_recipients", "recipients"] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const mayRead = (slug: string): boolean => READ_APPS.some((app) => slug.startsWith(app)) && (KNOWN_READ_SLUGS.has(slug) || isReadOnlyTool(slug));
+const hasOtherRecipients = (args: Record<string, unknown>): boolean =>
+  OTHER_RECIPIENTS.some((name) => args[name] !== undefined && args[name] !== null && !(Array.isArray(args[name]) && (args[name] as unknown[]).length === 0) && args[name] !== "");
+const mayRead = (slug: string): boolean =>
+  (isEmailToolName(slug) && isEmailRead(slug))
+  || (READ_APPS.some((app) => slug.startsWith(app)) && (KNOWN_READ_SLUGS.has(slug) || isReadOnlyTool(slug)));
 
 export interface ReadAndDraftDeps {
   /** The routine run this conversation belongs to, if any. */
@@ -73,10 +81,34 @@ export interface DraftReply { threadId: string; to?: string }
 /** The reply a draft call writes, or null when it is not a reply in one thread to one person. */
 export function draftReply(args: unknown): DraftReply | null {
   if (!isRecord(args) || typeof args.thread_id !== "string" || !args.thread_id) return null;
-  if (OTHER_RECIPIENTS.some((name) => args[name] !== undefined && args[name] !== null && !(Array.isArray(args[name]) && (args[name] as unknown[]).length === 0) && args[name] !== "")) return null;
+  if (hasOtherRecipients(args)) return null;
   const to = args.recipient_email;
   if (to !== undefined && typeof to !== "string") return null;
   return { threadId: args.thread_id, ...(typeof to === "string" ? { to } : {}) };
+}
+
+/** The reply an EMAIL_SAVE_DRAFT call writes, or null when it is not a reply in one thread to one person. */
+export function emailDraftReply(args: unknown): DraftReply | null {
+  if (!isRecord(args)) return null;
+  const threadId = typeof args.thread_id === "string" && args.thread_id
+    ? args.thread_id
+    : typeof args.in_reply_to === "string" && args.in_reply_to
+      ? args.in_reply_to
+      : "";
+  if (!threadId || hasOtherRecipients(args)) return null;
+  let rawTo: string | undefined;
+  if (Array.isArray(args.to)) {
+    if (args.to.length !== 1 || typeof args.to[0] !== "string") return null;
+    rawTo = args.to[0];
+  } else if (typeof args.to === "string") {
+    rawTo = args.to;
+  } else {
+    return null;
+  }
+  if (/[,;\r\n]/.test(rawTo)) return null;
+  const to = (/<([^<>\s]+)>/.exec(rawTo)?.[1] ?? rawTo).trim();
+  if (!to) return null;
+  return { threadId, to };
 }
 
 /** The first app tool of a relay frame a read-and-draft run may not run, or null when it only reads, drafts as allowed or
@@ -90,7 +122,11 @@ export function refusedConnectorCall(frame: unknown, draft: (reply: DraftReply) 
   if (!calls.length) return call.name;
   for (const one of calls) {
     if (mayRead(one.slug)) continue;
-    const reply = one.slug === DRAFT_TOOL ? draftReply(one.arguments) : null;
+    const reply = one.slug === DRAFT_TOOL
+      ? draftReply(one.arguments)
+      : one.slug === EMAIL_DRAFT_TOOL
+        ? emailDraftReply(one.arguments)
+        : null;
     if (!reply || !draft(reply)) return one.slug;
   }
   return null;

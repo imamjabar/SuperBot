@@ -393,7 +393,7 @@ describe("Pi MCP extension registration", () => {
         await tools[1].execute("describe", { name: "payments_list" }, undefined, undefined, { ui });
         expect(asked).toEqual([]);
         await tools[2].execute("run", { name: "payments_list", arguments: { company_id: "biz_1" } }, undefined, undefined, { ui });
-        expect(asked).toEqual(["Allow whop:payments_list?"]);
+        expect(asked).toEqual(["Allow whop: payments_list (Write)?"]);
         expect(remote.calls).toEqual([{ name: "payments_list", arguments: { company_id: "biz_1" } }]);
       } finally { await handlers.get("session_shutdown")?.(); }
     } finally { await remote.close(); }
@@ -423,7 +423,7 @@ describe("Pi MCP extension registration", () => {
         const names = JSON.parse((found.content[0] as { text: string }).text).matches.map((match: { name: string }) => match.name);
         expect(names.every((name: string) => selected.includes(name))).toBe(true);
         await f.tools[2].execute("selected", { name: "payments_list", arguments: { company_id: "biz_1" } }, undefined, undefined, { ui });
-        expect(asked).toEqual(["Allow whop:payments_list?"]);
+        expect(asked).toEqual(["Allow whop: payments_list (Write)?"]);
         expect(remote.calls).toEqual([{ name: "payments_list", arguments: { company_id: "biz_1" } }]);
       } finally { await f.handlers.get("session_shutdown")?.(); }
     } finally { await remote.close(); }

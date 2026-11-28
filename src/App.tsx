@@ -47,6 +47,7 @@ import { useDesktopNotificationOpens, useExternalChatLinks } from "@/hooks/use-e
 import { useNotificationOpen } from "@/hooks/use-notification-open";
 import { useUsageSnapshot } from "@/hooks/use-usage-snapshot";
 import { useReadShownChatOnFocus } from "@/hooks/use-read-shown-chat";
+import { useKeyboardInset } from "@/hooks/use-keyboard-inset";
 import { usePresence } from "@/hooks/use-presence";
 import { ChatNotice } from "@/components/ChatErrorBanner";
 import { loadingLine } from "@/lib/app-loading";
@@ -55,8 +56,10 @@ import { useChiefStepOpen } from "@/lib/default-bot";
 import { SESSION_ENDED_REASON, useSessionEnded } from "@/lib/session-ended";
 import { PairPage } from "./pair/PairPage";
 import { WebPanelPage } from "@/components/WebPanelPage"; import { BotChatSheet } from "@/components/BotChatSheet";
+import { QuitGuardPill } from "@/components/QuitGuardPill";
 
 function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
+  useKeyboardInset();
   const { state, dispatch } = useStore();
   useInboxLoader(inboxVersion(state.bots) ?? "");
   // A Switch AI pick lands once its stopped turn's chat is idle, wherever the person is by then.
@@ -381,6 +384,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       />}
       </div>
       {/* Last child on purpose: Blink resolves -webkit-app-region in DOM order, so no-drag buttons must follow every drag region. */}
+      <QuitGuardPill />
       <WindowCaptionButtons
         visible={capabilities.windowChrome === "win-caption" && Boolean(window.ogb?.windowControls)}
       />

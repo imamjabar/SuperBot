@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import type { AboutMe } from "./about-me.ts";
 import { parseMemoryEntries, passageMatcher } from "./memory-entries.ts";
+import { detectMemoryInjection, MEMORY_INJECTION_ERROR, recordBlockedMemoryDecision } from "./memory-trust.ts";
 import { clearForgotten, rememberForgotten } from "./profile-learned.ts";
 import { isMemorySeed, listMemoryTopics, readMemoryText, updateMemory, workspaceDir, writeMemoryFile, writeMemoryTopic, type MemoryUpdate, type MemoryUpdateResult } from "./workspace.ts";
 
@@ -110,8 +111,15 @@ export function memoryUpdateOf(body: MemoryUpdateBody): MemoryUpdate {
 export function botMemoryUpdate(
   layer: string,
   body: MemoryUpdateBody,
-  opts: { source: string; now?: Date; aboutMe: Pick<AboutMe, "forget"> | null; prefer?: PreferenceTarget | null },
+  opts: { source: string; now?: Date; aboutMe: Pick<AboutMe, "forget"> | null; prefer?: PreferenceTarget | null; threadId?: string; botId?: string; botName?: string; dataDir?: string },
 ): BotMemoryResult {
+  if (body.action !== "forget" && body.action !== "remove" && typeof body.text === "string" && body.text.trim()) {
+    const blocked = detectMemoryInjection(body.text);
+    if (blocked) {
+      recordBlockedMemoryDecision({ dataDir: opts.dataDir, threadId: opts.threadId, botId: opts.botId ?? layer, botName: opts.botName, tool: "memory_update", text: body.text, rule: blocked.rule });
+      return { ok: false, code: "invalid", error: MEMORY_INJECTION_ERROR };
+    }
+  }
   if (body.action === "prefer") {
     const preference = preferenceToSave(body, opts.prefer);
     if (!preference.ok) return preference;

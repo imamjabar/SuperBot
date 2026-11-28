@@ -4,7 +4,7 @@
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { EMAIL_MCP_SERVER, EMAIL_SLUG, type EmailToolName } from "../../shared/email.ts";
+import { EMAIL_DRAFT_TOOL_NAME, EMAIL_MCP_SERVER, EMAIL_SLUG, type EmailToolName } from "../../shared/email.ts";
 import { connectorAccessDecision, describeConnectorScopes, type ConnectorScopes } from "../../shared/connector-scopes.ts";
 import type { ConnectorToolGrant } from "../../shared/wire.ts";
 import { connectorRefusalText, connectorScopeRefusalText, evaluateConnectorTools } from "../connector-verdict.ts";
@@ -12,11 +12,14 @@ import { appendDecision } from "../decision-log.ts";
 import { boxUploadsDir } from "../bot-box/plan.ts";
 import { harnessMcpTokenEnv } from "../harness-mcp-token.ts";
 import { AGENTS_NODE_FLAG, SPAWNED_PROXIES } from "../proxy-paths.ts";
-import { EmailError, LIST_MAX, listMailboxes, listMessages, readMessage, searchMessages, sendMessage } from "./client.ts";
+import { READ_AND_DRAFT_REFUSAL } from "../read-and-draft.ts";
+import { recordsText } from "../records-block.ts";
+import { EmailError, LIST_MAX, listMailboxes, listMessages, readMessage, saveDraft, searchMessages, sendMessage } from "./client.ts";
 import { EMAIL_INSTRUCTIONS, EMAIL_NOT_CONNECTED_TEXT, EMAIL_PROMPT, EMAIL_TO_CONNECT_PROMPT } from "./instructions.ts";
 import type { EmailService } from "./service.ts";
 import type { EmailAccount } from "./store.ts";
 import { EMAIL_TOOLS, emailError, emailText, emailToolCallProblem, isEmailRead, isEmailToolName, type EmailTool, type EmailToolResult } from "./tools.ts";
+import { isReadOnlyInTestRun, testRunStubMcpResult } from "../test-run-stub.ts";
 
 export const EMAIL_INTERNAL_MCP_PATH = "/api/internal/email/mcp";
 
@@ -39,10 +42,14 @@ export interface EmailHostDeps {
   markOutside(threadId: string): void;
   /** An organisation's policy can keep this app off. */
   appAllowed?(): boolean;
+  /** True when the thread is running a routine test run (send/draft tools are stubbed locally). */
+  isTestRun?(threadId: string): boolean;
   /** Calls back on what the store changes. */
   onChange?(listener: (change: { type: string; threadId?: string; botId?: string }) => void): unknown;
+  /** Read-and-draft fence for confined routine runs. */
+  fence?(): { confines(threadId: string): boolean; refusesConnectorCall(bot: Pick<EmailBot, "id" | "name">, threadId: string, frame: unknown): boolean };
   /** Test seams. */
-  run?: Partial<{ listMailboxes: typeof listMailboxes; listMessages: typeof listMessages; searchMessages: typeof searchMessages; readMessage: typeof readMessage; sendMessage: typeof sendMessage }>;
+  run?: Partial<{ listMailboxes: typeof listMailboxes; listMessages: typeof listMessages; searchMessages: typeof searchMessages; readMessage: typeof readMessage; saveDraft: typeof saveDraft; sendMessage: typeof sendMessage }>;
 }
 
 /** Whether this bot gets the Email tools at all: off with connected apps off, or with a scope or grant record that leaves it out. */
@@ -80,7 +87,7 @@ export function createEmailHost(deps: EmailHostDeps) {
       for (const bot of bots) gone(join(root, bot, change.threadId));
     }
   });
-  const run = { listMailboxes, listMessages, readMessage, searchMessages, sendMessage, ...deps.run };
+  const run = { listMailboxes, listMessages, readMessage, searchMessages, saveDraft, sendMessage, ...deps.run };
   const allowedHere = () => deps.appAllowed?.() ?? true;
   const mounts = (bot: EmailBot) => allowedHere() && service.mounted() && emailAllowedFor(bot);
 
@@ -102,6 +109,18 @@ export function createEmailHost(deps: EmailHostDeps) {
       case "EMAIL_LIST_MESSAGES": return emailText({ account: from, mailbox: box, ...await run.listMessages(mailbox, guard, { mailbox: box, limit, ...(args.before_uid ? { beforeUid: args.before_uid } : {}) }) });
       case "EMAIL_SEARCH_MESSAGES": return emailText({ account: from, mailbox: box, ...await run.searchMessages(mailbox, guard, { mailbox: box, limit, ...pick(args, ["text", "from", "to", "subject", "since", "before", "unread"]) }) });
       case "EMAIL_READ_MESSAGE": return emailText({ account: from, mailbox: box, ...await run.readMessage(mailbox, guard, { mailbox: box, uid: args.uid, ...(args.save_attachments === true ? { saveTo: boxUploadsDir(deps.dataDir, capability.botId, capability.threadId) } : {}) }) });
+      case "EMAIL_SAVE_DRAFT": {
+        let inReplyTo = typeof args.in_reply_to === "string" && args.in_reply_to ? args.in_reply_to : undefined;
+        if (!inReplyTo && args.reply_to_uid) {
+          const original = await run.readMessage(mailbox, guard, { mailbox: box, uid: args.reply_to_uid });
+          if (original.messageId) inReplyTo = original.messageId;
+        }
+        if (!inReplyTo && typeof args.thread_id === "string" && /^<[^<>\s]+>$/.test(args.thread_id.trim())) {
+          inReplyTo = args.thread_id.trim();
+        }
+        const references = typeof args.references === "string" && args.references ? args.references : undefined;
+        return emailText({ account: from, ...await run.saveDraft(mailbox, guard, { to: args.to, subject: args.subject, text: args.text, ...pick(args, ["cc", "bcc"]), ...(inReplyTo ? { inReplyTo } : {}), ...(references ? { references } : {}) }) });
+      }
       case "EMAIL_SEND_MESSAGE": {
         let threading = {};
         if (args.reply_to_uid) {
@@ -134,9 +153,14 @@ export function createEmailHost(deps: EmailHostDeps) {
       const request = (body ?? {}) as { method?: unknown; params?: unknown };
       // Re-read the live bot on every call, so a permission change wins over a request authenticated under the old one.
       const verdict = (name: string): Verdict => { const bot = deps.bot(capability.botId); return bot ? emailAccess(bot, name) : { ok: false, text: "This bot no longer exists.", rule: "bot" }; };
+      const fence = deps.fence?.();
+      const confined = fence?.confines(capability.threadId) ?? false;
       if (request.method === "tools/list") {
         assertActive();
-        return { tools: EMAIL_TOOLS.filter((tool) => verdict(tool.name).ok), instructions: EMAIL_INSTRUCTIONS };
+        return {
+          tools: EMAIL_TOOLS.filter((tool) => verdict(tool.name).ok && (!confined || isEmailRead(tool.name) || tool.name === EMAIL_DRAFT_TOOL_NAME)),
+          instructions: EMAIL_INSTRUCTIONS,
+        };
       }
       if (request.method !== "tools/call") throw Object.assign(new Error("unsupported email method"), { status: 400 });
       const params = (request.params && typeof request.params === "object" ? request.params : {}) as { name?: unknown; arguments?: unknown };
@@ -145,10 +169,17 @@ export function createEmailHost(deps: EmailHostDeps) {
       if (problem || !isEmailToolName(params.name)) return emailError(problem ?? "Unknown Email tool.");
       const name = params.name;
       assertActive();
-      const allowed = verdict(name);
       const bot = deps.bot(capability.botId);
+      if (bot && fence?.refusesConnectorCall(bot, capability.threadId, request)) return emailError(READ_AND_DRAFT_REFUSAL);
+      const allowed = verdict(name);
       appendDecision(deps.dataDir, { threadId: capability.threadId, botId: capability.botId, ...(bot ? { botName: bot.name } : {}), tool: name, decision: allowed.ok ? "auto-approved" : "auto-denied", source: "connector-scope", rule: allowed.rule });
       if (!allowed.ok) return emailError(allowed.text);
+      if (deps.isTestRun?.(capability.threadId)) {
+        const def = EMAIL_TOOLS.find((entry) => entry.name === name);
+        if (!isReadOnlyInTestRun({ name, annotations: def?.annotations })) {
+          return testRunStubMcpResult(name, args);
+        }
+      }
       const mailbox = account(args.account);
       if ("content" in mailbox) return mailbox;
       // Before anything comes back: a failure halfway must not leave mail in a conversation not marked as outside work.
@@ -170,6 +201,9 @@ export function createEmailHost(deps: EmailHostDeps) {
           role: "bot", kind: "activity", tool: { name: `mcp__${EMAIL_MCP_SERVER}__${name}`, ok: true, summary: `Sent from ${mailbox.address} to ${(args.to as string[]).length} recipient(s)` },
           ...(bot && deps.inRoom(capability.threadId) ? { from: { botId: bot.id, name: bot.name, color: bot.color } } : {}),
         });
+      }
+      if (confined && isEmailRead(name) && !result.isError) {
+        return { ...result, content: result.content.map((part) => ({ ...part, text: recordsText("Email", part.text) })) };
       }
       return result;
     },

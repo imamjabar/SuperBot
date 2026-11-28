@@ -54,6 +54,7 @@ export function AppEventEditor({ trigger, bots, initialBotId, onClose, onSaved }
   }, [chosen, event, trigger]);
   const required = (chosen?.configFields ?? []).filter((field) => field.required);
   const gmail = app === "gmail";
+  const email = app === "email";
   const delivery = trigger?.delivery ?? chosen?.delivery;
 
   const save = async () => {
@@ -147,6 +148,10 @@ export function AppEventEditor({ trigger, bots, initialBotId, onClose, onSaved }
                 filterField("from", t("automations.editor.appEvent.from"), "acme.com"),
                 filterField("subject", t("automations.editor.appEvent.subject"), "order"),
                 filterField("label", t("automations.editor.appEvent.label"), "Customers"),
+              ] : email ? [
+                filterField("from", t("automations.editor.appEvent.from"), "acme.com"),
+                filterField("subject", t("automations.editor.appEvent.subject"), "order"),
+                filterField("text", t("automations.editor.appEvent.text"), "urgent"),
               ] : filterField("text", t("automations.editor.appEvent.text"), "urgent")}
               {delivery && <p className="self-end text-caption text-ink-secondary sm:col-span-2">{delivery === "poll" ? t("automations.editor.appEvent.checks") : t("automations.editor.appEvent.instant")}</p>}
             </div>

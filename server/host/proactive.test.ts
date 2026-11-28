@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AppConfig } from "../config.ts";
+import type { EmailHeader, ReadSession } from "../connected-reads.ts";
+import { openGuard } from "../email/client.ts";
+import { EmailStore, type EmailAccount } from "../email/store.ts";
 import { RoutineManager } from "../routines.ts";
 import { Store } from "../store.ts";
 import { createProactive, WATCH_NAME } from "./proactive.ts";
@@ -14,22 +17,55 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function setup(options: { team?: boolean; driver?: string; configured?: () => boolean; cloud?: boolean } = {}) {
+const builtInAccount: EmailAccount = {
+  address: "me@selfhosted.example",
+  username: "me@selfhosted.example",
+  password: "fake-password",
+  imap: { host: "imap.selfhosted.example", port: 993, secure: true },
+  connectedAt: 1_000,
+};
+
+function setup(options: {
+  team?: boolean;
+  driver?: string;
+  configured?: () => boolean;
+  cloud?: boolean;
+  composioServices?: Record<string, { connected: boolean }>;
+  builtInEmail?: boolean;
+  builtInInbox?: EmailHeader[];
+} = {}) {
   const dir = mkdtempSync(join(tmpdir(), "omb-proactive-"));
   dirs.push(dir);
   const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }));
   const chief = store.createBot({ name: "Chief" });
   store.setChiefOfStaff(chief.id);
   const reads: string[] = [];
+  const builtInCalls: string[] = [];
+  const emailStore = new EmailStore(dir);
+  if (options.builtInEmail) emailStore.put(builtInAccount);
   const relay = async (_cfg: AppConfig, payload: never) => {
     const frame = payload as { method: string; params?: { arguments?: { tools?: Array<{ tool_slug: string }> } } };
     if (frame.method === "tools/call") reads.push(frame.params!.arguments!.tools![0]!.tool_slug);
     return { status: 200, bytes: new TextEncoder().encode("{}"), transportSessionId: "s" };
   };
+  const builtInSession = (acc: EmailAccount): ReadSession => ({
+    async events() { throw new Error("no calendar"); },
+    async commits() { throw new Error("no github"); },
+    async address() { builtInCalls.push("address"); return acc.address; },
+    async emails() { builtInCalls.push("emails"); return { emails: options.builtInInbox ?? [], more: false }; },
+    async message() { builtInCalls.push("message"); return null; },
+    async thread() { builtInCalls.push("thread"); return []; },
+    async close() { builtInCalls.push("close"); },
+  });
   let routines: RoutineManager | null = null;
   const make = () => createProactive({
     store, cfg: {} as AppConfig, dataDir: dir, team: options.team ?? false, routines: () => routines,
-    composio: { configured: options.configured ?? (() => true), connectedServices: async () => ({ gmail: { connected: true }, googlecalendar: { connected: true } }), relayMcp: relay },
+    composio: {
+      configured: options.configured ?? (() => true),
+      connectedServices: async () => options.composioServices ?? { gmail: { connected: true }, googlecalendar: { connected: true } },
+      relayMcp: relay,
+    },
+    ...(options.builtInEmail !== undefined ? { email: { store: emailStore, guard: openGuard, session: builtInSession } } : {}),
     registry: { get: () => ({ driverKind: options.driver ?? "claudeAgent", adapter: {} as never }) },
     mainThread: (botId) => store.bot(botId)?.threadId, threadBusy: () => false, notify: () => {}, engineName: () => "Claude", needsYou: () => [],
     hostTimeZone: () => "UTC", decide: () => {}, stale: () => false, release: () => {}, owned: () => {},
@@ -37,7 +73,7 @@ function setup(options: { team?: boolean; driver?: string; configured?: () => bo
   });
   const proactive = make();
   routines = new RoutineManager({ file: join(dir, "routines.json"), botState: () => "ready", createTask: () => ({ threadId: "t" }), startTurn: async () => {}, checks: proactive.checks });
-  return { store, chief, proactive, make, reads, routines: () => routines! };
+  return { store, chief, proactive, make, reads, builtInCalls, emailStore, routines: () => routines! };
 }
 
 describe("the Chief's default watch", () => {
@@ -119,5 +155,64 @@ describe("the suggestion to add a helper-model key", () => {
     expect(await suggested({ cloud: true })).toEqual([]);
     expect(await suggested({ cloud: false, team: true })).toEqual([]);
     expect(await suggested({})).toEqual([]);
+  });
+});
+
+describe("built-in Email proactivity without Composio", () => {
+  it("creates the watch with mail and runs checks when only built-in Email exists, and activates dreamer", () => {
+    const neither = setup({ configured: () => false, builtInEmail: false });
+    expect(neither.proactive.ensureWatch()).toBeNull();
+    expect(neither.proactive.dreamer()).toBeUndefined();
+
+    const s = setup({ configured: () => false, builtInEmail: true });
+    expect(s.proactive.dreamer()).toBeUndefined();
+    const watch = s.proactive.ensureWatch()!;
+    expect(watch).toMatchObject({ name: WATCH_NAME, botId: s.chief.id, checks: ["mail", "runs"], access: "read-and-draft", deliver: "brief", enabled: true });
+    expect(s.proactive.dreamer()).toBe(s.chief.id);
+
+    // Pausing switches dreamer off; deleting never recreates it.
+    s.routines().update(watch.id, { enabled: false });
+    expect(s.proactive.dreamer()).toBeUndefined();
+    s.routines().remove(watch.id);
+    expect(s.make().ensureWatch()).toBeNull();
+  });
+
+  it("prefers Composio Gmail when both are connected, and uses built-in Email when Composio Gmail is absent", async () => {
+    const both = setup({ configured: () => true, builtInEmail: true });
+    const bothWatch = both.proactive.ensureWatch()!;
+    await both.proactive.checks.check(bothWatch, { manual: true });
+    expect(both.reads.some((slug) => slug.startsWith("GMAIL_"))).toBe(true);
+    expect(both.builtInCalls).toEqual([]);
+
+    const builtInOnly = setup({ configured: () => false, builtInEmail: true });
+    const builtInWatch = builtInOnly.proactive.ensureWatch()!;
+    await builtInOnly.proactive.checks.check(builtInWatch, { manual: true });
+    expect(builtInOnly.reads).toEqual([]);
+    expect(builtInOnly.builtInCalls).toContain("emails");
+    expect(builtInOnly.builtInCalls).toContain("close");
+
+    const hybrid = setup({ configured: () => true, composioServices: { gmail: { connected: false }, googlecalendar: { connected: true } }, builtInEmail: true });
+    const hybridWatch = hybrid.proactive.ensureWatch()!;
+    await hybrid.proactive.checks.check(hybridWatch, { manual: true });
+    expect(hybrid.reads.some((slug) => slug.startsWith("GOOGLECALENDAR_"))).toBe(true);
+    expect(hybrid.reads.some((slug) => slug.startsWith("GMAIL_"))).toBe(false);
+    expect(hybrid.builtInCalls).toContain("emails");
+  });
+
+  it("mayRead follows the bot's built-in email scope and grant", async () => {
+    const s = setup({ configured: () => false, builtInEmail: true });
+    const watch = s.proactive.ensureWatch()!;
+    s.store.patchBot(s.chief.id, { connectorScopes: { apps: { googlecalendar: "read" } } });
+    await s.proactive.checks.check(watch, { manual: true });
+    expect(s.builtInCalls).toEqual([]);
+
+    s.store.patchBot(s.chief.id, { connectorScopes: { apps: { email: "read" } } });
+    await s.proactive.checks.check(watch, { manual: true });
+    expect(s.builtInCalls).toContain("emails");
+
+    s.builtInCalls.length = 0;
+    s.store.patchBot(s.chief.id, { composio: false, connectorScopes: undefined });
+    await s.proactive.checks.check(watch, { manual: true });
+    expect(s.builtInCalls).toEqual([]);
   });
 });

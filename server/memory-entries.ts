@@ -3,7 +3,8 @@
 export const UNTIL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DATED = /^(- (\d{4}-\d{2}-\d{2}) · (?:from [^·\n]* · )?)(.*)$/;
 const UNTIL_MARK = / · until (\d{4}-\d{2}-\d{2})(?= · |$)/;
-const TRAILING_MARKS = /(?: · (?:updated|confirmed|until|expired|superseded|moved) \d{4}-\d{2}-\d{2})+$/;
+const LOW_TRUST_MARK = / · low-trust(?: \(([^)]+)\))?(?= · |$)/i;
+const TRAILING_MARKS = /(?: · (?:(?:updated|confirmed|until|expired|superseded|moved) \d{4}-\d{2}-\d{2}|low-trust(?: \([^)]+\))?))+$/i;
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/;
 /** A safety or health fact always loads: neither organize nor the size rule moves one out of MEMORY.md. */
 const ALWAYS_CORE = /\b(?:allerg\w*|anaphyla\w*|intoleran\w*|vegetarian|vegan|halal|kosher|gluten|lactose|diet\w*|diabet\w*|asthma\w*|epilep\w*|pregnan\w*|medicat\w*|medicine|medical|disabilit\w*|wheelchair|blind|deaf|health)\b/i;
@@ -21,6 +22,8 @@ export interface MemoryEntryLine {
   date: string;
   until: string | null;
   struck: boolean;
+  lowTrust?: boolean;
+  trustOrigin?: string;
 }
 
 export function isMemoryDate(value: unknown): value is string {
@@ -56,8 +59,12 @@ export function parseMemoryEntries(text: string): MemoryEntryLine[] {
     const rest = m[3];
     const struck = rest.startsWith("~~");
     const until = UNTIL_MARK.exec(rest)?.[1] ?? null;
+    const trustMatch = LOW_TRUST_MARK.exec(rest);
     const body = rest.replace(TRAILING_MARKS, "").replace(/^~~/, "").replace(/~~$/, "").trim();
-    out.push({ line, end, raw, prefix: m[1], body, date: m[2], until, struck });
+    out.push({
+      line, end, raw, prefix: m[1], body, date: m[2], until, struck,
+      ...(trustMatch ? { lowTrust: true, ...(trustMatch[1] ? { trustOrigin: trustMatch[1] } : {}) } : {}),
+    });
     line = end;
   }
   return out;
@@ -71,6 +78,18 @@ export function withoutExpired(text: string, today: string): { text: string; hid
   const expired = new Set(parseMemoryEntries(text).filter((e) => isExpired(e, today)).map((e) => e.line));
   if (!expired.size) return { text, hidden: 0 };
   return { text: text.split("\n").filter((_, index) => !expired.has(index)).join("\n"), hidden: expired.size };
+}
+
+export function withoutLowTrust(text: string): { text: string; hidden: number } {
+  const dropped = new Set<number>();
+  let hidden = 0;
+  for (const entry of parseMemoryEntries(text)) {
+    if (!entry.lowTrust) continue;
+    hidden += 1;
+    for (let line = entry.line; line < entry.end; line += 1) dropped.add(line);
+  }
+  if (!hidden) return { text, hidden: 0 };
+  return { text: text.split("\n").filter((_, index) => !dropped.has(index)).join("\n"), hidden };
 }
 
 /** Deliberately narrow: `-10` and `10`, `C++` and `C`, `API_KEY` and `api_key` stay different facts. */

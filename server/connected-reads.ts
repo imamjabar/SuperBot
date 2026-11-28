@@ -367,6 +367,8 @@ export interface ReadSession {
   /** The connected Gmail account's own address. */
   address(): Promise<string>;
   commits(repo: string, branch: string): Promise<Commit[]>;
+  /** Releases any underlying connection held by this session (e.g. IMAP). */
+  close?(): Promise<void>;
 }
 
 export interface ConnectedReads {

@@ -15,13 +15,18 @@ export function partlyDone(run: RoutineRun): boolean {
   return run.status === "failed" && run.partial === true && !run.goalStatus;
 }
 
+export const WEEKLY_ALLOWANCE_WAITING = "Waiting: weekly allowance reached";
+
 export function routineRunLabel(run: RoutineRun): string {
+  if (run.stopReason === "cost_cap") return t("routines.status.costCap");
+  if (run.status === "queued" && run.attention === WEEKLY_ALLOWANCE_WAITING) return t("routines.status.weeklyAllowance");
   if (run.goalStatus) return t(`routines.goal.${run.goalStatus}`);
   const status = t(partlyDone(run) ? "routines.status.partial" : `routines.status.${run.status}`);
   return run.retried && run.status !== "queued" ? t(`routines.retried.${run.retried}`, { status }) : status;
 }
 
 export function routineRunTone(run: RoutineRun): string {
+  if (run.stopReason === "cost_cap" || (run.status === "queued" && run.attention === WEEKLY_ALLOWANCE_WAITING)) return "text-warning";
   if (run.status === "waiting" || partlyDone(run) || ["needs-input", "limit-reached", "paused"].includes(run.goalStatus ?? "")) return "text-warning";
   if (["failed", "missed"].includes(run.status) || ["failed", "blocked"].includes(run.goalStatus ?? "")) return "text-danger";
   if (run.status === "running") return "text-accent";

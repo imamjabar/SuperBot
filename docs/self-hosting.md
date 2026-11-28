@@ -813,6 +813,22 @@ sudo tailscale funnel --bg --https=8443 http://127.0.0.1:8081
 Then set `OMB_PAGES_PUBLIC_URL=https://<machine>.<tailnet>.ts.net:8443` and restart the server. Funnel must be allowed for
 the node in your tailnet policy (the `funnel` node attribute); `tailscale funnel status` shows what is exposed.
 
+## Webhooks from the internet
+
+Services such as GitHub, Stripe or n8n need to reach a bot's webhook address from the internet. The **webhook port**
+(`OMB_WEBHOOK_PORT`, default the app port + 1, `8800`) serves only `/health`, the secret `/hooks/wh_…` addresses and the
+Bot API, never the app. With Docker Compose it is published on its own as `${OMB_HOOKS_HTTP_PORT:-8082}` (Caddy site `:82`),
+so a tunnel can put that port alone on the internet while the app stays private.
+
+With Tailscale Funnel (it offers ports 443, 8443 and 10000; pick one the app and the pages do not use):
+
+```sh
+sudo tailscale funnel --bg --https=10000 http://127.0.0.1:8082
+```
+
+Then set `OMB_WEBHOOK_PUBLIC_URL=https://<machine>.<tailnet>.ts.net:10000` and restart the server, then copy each
+webhook address again from its automation.
+
 ## Putting a proxy in front
 
 Any reverse proxy works, given three things:
@@ -1150,6 +1166,14 @@ until an admin raises it. A warning shows at a configurable percentage, and
 admins get one in-app notification the first time each month crosses the
 warning and one when it reaches the limit (a new month or a new limit starts
 over).
+
+Without any entitlement, **Settings → Usage → Weekly allowance** (`budgets.weeklyUsd`
+in `config.json`) caps automated spend per Monday-start week in the host time
+zone across all turns. It posts one notification at 80% and one at 100% each
+week. Once spend reaches 100%, scheduled and event routine runs wait (queued as
+*Waiting: weekly allowance reached*) until next week or until the allowance is
+raised; interactive chats still work and show a one-line warning above the
+composer.
 
 The figure is every cost in the usage ledger. Claude reports its own cost
 (real on your keys, an equivalent on personal subscriptions). Codex, the
