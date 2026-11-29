@@ -159,22 +159,20 @@ describe("the suggestion to add a helper-model key", () => {
 });
 
 describe("built-in Email proactivity without Composio", () => {
-  it("creates the watch with mail and runs checks when only built-in Email exists, and activates dreamer", () => {
-    const neither = setup({ configured: () => false, builtInEmail: false });
-    expect(neither.proactive.ensureWatch()).toBeNull();
-    expect(neither.proactive.dreamer()).toBeUndefined();
-
+  it("never creates the watch from built-in Email alone; a briefing routine the person makes reads it and turns dreaming on", () => {
     const s = setup({ configured: () => false, builtInEmail: true });
+    expect(s.proactive.ensureWatch()).toBeNull();
+    expect(s.routines().listRoutines()).toEqual([]);
     expect(s.proactive.dreamer()).toBeUndefined();
-    const watch = s.proactive.ensureWatch()!;
-    expect(watch).toMatchObject({ name: WATCH_NAME, botId: s.chief.id, checks: ["mail", "runs"], access: "read-and-draft", deliver: "brief", enabled: true });
-    expect(s.proactive.dreamer()).toBe(s.chief.id);
 
-    // Pausing switches dreamer off; deleting never recreates it.
-    s.routines().update(watch.id, { enabled: false });
+    const mine = s.routines().create({
+      name: "My mail brief", prompt: "Brief me on new mail.", botId: s.chief.id, enabled: true, timeoutMinutes: 15,
+      schedule: { type: "interval", everyMinutes: 60, anchorAt: Date.now() + 60 * 60_000 },
+      checks: ["mail", "runs"], access: "read-and-draft", deliver: "brief",
+    });
+    expect(s.proactive.dreamer()).toBe(s.chief.id);
+    s.routines().update(mine.id, { enabled: false });
     expect(s.proactive.dreamer()).toBeUndefined();
-    s.routines().remove(watch.id);
-    expect(s.make().ensureWatch()).toBeNull();
   });
 
   it("prefers Composio Gmail when both are connected, and uses built-in Email when Composio Gmail is absent", async () => {
@@ -185,7 +183,11 @@ describe("built-in Email proactivity without Composio", () => {
     expect(both.builtInCalls).toEqual([]);
 
     const builtInOnly = setup({ configured: () => false, builtInEmail: true });
-    const builtInWatch = builtInOnly.proactive.ensureWatch()!;
+    const builtInWatch = builtInOnly.routines().create({
+      name: "My mail brief", prompt: "Brief me on new mail.", botId: builtInOnly.chief.id, enabled: true, timeoutMinutes: 15,
+      schedule: { type: "interval", everyMinutes: 60, anchorAt: Date.now() + 60 * 60_000 },
+      checks: ["mail", "runs"], access: "read-and-draft", deliver: "brief",
+    });
     await builtInOnly.proactive.checks.check(builtInWatch, { manual: true });
     expect(builtInOnly.reads).toEqual([]);
     expect(builtInOnly.builtInCalls).toContain("emails");
@@ -201,7 +203,11 @@ describe("built-in Email proactivity without Composio", () => {
 
   it("mayRead follows the bot's built-in email scope and grant", async () => {
     const s = setup({ configured: () => false, builtInEmail: true });
-    const watch = s.proactive.ensureWatch()!;
+    const watch = s.routines().create({
+      name: "My mail brief", prompt: "Brief me on new mail.", botId: s.chief.id, enabled: true, timeoutMinutes: 15,
+      schedule: { type: "interval", everyMinutes: 60, anchorAt: Date.now() + 60 * 60_000 },
+      checks: ["mail", "runs"], access: "read-and-draft", deliver: "brief",
+    });
     s.store.patchBot(s.chief.id, { connectorScopes: { apps: { googlecalendar: "read" } } });
     await s.proactive.checks.check(watch, { manual: true });
     expect(s.builtInCalls).toEqual([]);

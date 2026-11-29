@@ -326,14 +326,12 @@ export function createProactive(deps: ProactiveDeps) {
       console.warn(`watch: not handed over yet: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     }
-    const hasComposio = composio.configured(cfg);
-    const hasEmail = Boolean(builtInAccount());
-    if ((!hasComposio && !hasEmail) || watchRecord().createdAt) return null;
+    if (!composio.configured(cfg) || watchRecord().createdAt) return null;
     const existing = manager.listRoutines().find((routine) => routine.botId === bot.id && isWatch(routine));
     const routine = existing ?? manager.create({
       name: WATCH_NAME, prompt: WATCH_INSTRUCTIONS, botId: bot.id, enabled: true, timeoutMinutes: 15,
       schedule: { type: "interval", everyMinutes: WATCH_EVERY_MINUTES, anchorAt: Date.now() + WATCH_EVERY_MINUTES * 60_000 },
-      checks: hasComposio ? ["calendar", "mail", "runs"] : ["mail", "runs"], access: "read-and-draft", deliver: "brief",
+      checks: ["calendar", "mail", "runs"], access: "read-and-draft", deliver: "brief",
     });
     if (!existing) deps.owned(routine);
     remember({ ...watchRecord(), routineId: routine.id, createdAt: Date.now(), handed: { ...watchRecord().handed, [routine.id]: bot.id } });
