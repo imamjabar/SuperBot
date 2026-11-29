@@ -12234,5 +12234,7 @@
   "server.teammates.personReplied": "{name} replied",
   "server.runs.handoffRefusedTitle": "{bot}'s routine couldn't hand off its work",
   "server.memory.starter": "Starter has room for about one task at a time. A bigger plan runs more at once.",
-  "server.queued.capacityStarter": "Queued. Starter runs one thread at a time per bot, so this starts when the one running finishes. A bigger plan runs more."
+  "server.queued.capacityStarter": "Queued. Starter runs one thread at a time per bot, so this starts when the one running finishes. A bigger plan runs more.",
+  "mcp.team.everyone": "Everyone on your team can use this.",
+  "computer.worksOnHintCloudHome": "Choose where this bot works. It can also use your computer whenever {app} is open on it."
 }
