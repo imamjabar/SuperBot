@@ -20,12 +20,12 @@ test("the page for a server that never came up keeps its English, link and all",
 });
 
 test("the page speaks the app's language, with the log's link where the sentence puts it", () => {
-  const text = nativeText.createNativeText({ saved: "pt-br" });
+  const text = nativeText.createNativeText({ saved: "id" });
   const html = page(buildErrorPage({ allPortsOccupied: true, logDir }, text));
-  assert.ok(html.includes(">Não foi possível iniciar o servidor dos bots</h2>"));
+  assert.ok(html.includes(">Tidak dapat memulai server bot</h2>"));
   assert.equal(html.slice(html.indexOf("<p "), html.indexOf("</p>") + 4),
-    '<p style="color:#fcfcfc99;line-height:1.5">Outro processo respondeu às verificações de integridade em todas as portas do SuperBot — provavelmente uma segunda cópia do app ou outro programa nas portas 8799–28799. Feche esse programa. Depois, saia do SuperBot e abra novamente. '
-    + `Se isso continuar acontecendo, confira ${logLink}.</p>`);
+    '<p style="color:#fcfcfc99;line-height:1.5">Setiap port SuperBot dijawab oleh pemeriksaan kesehatan proses lain — kemungkinan salinan kedua aplikasi, atau program lain di port 8799–28799. Tutup program tersebut, lalu keluar dan buka kembali SuperBot. '
+    + `Jika terus terjadi, periksa ${logLink}.</p>`);
 });
 
 test("on an always-on home the page says, in one more line, that it keeps trying; without it the page is as before", () => {
