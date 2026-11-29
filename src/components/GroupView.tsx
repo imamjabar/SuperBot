@@ -27,7 +27,6 @@ import { botTextShowsSpeaker, laterTextOwns, runShowsSpeaker } from "@/lib/room-
 import { defaultResponderName, groupResponseHint, jevRoomRoutingOn } from "@/lib/group-routing";
 import { FailedTurnRow, MessageBoundary } from "./ChatView";
 import { useAdvancedMode } from "@/lib/interface-mode";
-import { useCanReact } from "./Reactions";
 import { ClusterLabel } from "./RoomClusterLabel";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { CancelledTurnRow } from "./CancelledTurnRow";
@@ -145,7 +144,7 @@ export const Transcript = memo(function Transcript({
   const dispatch = useStoreDispatch(), store = useStoreRef(), config = useStoreSelector((s) => s.config), focus = useStoreSelector((s) => s.focusMessage);
   const phone = useMediaQuery(PHONE_LAYOUT);
   const showToolCalls = showToolCallsEnabled(config);
-  const canReact = useCanReact(group.threadId); const teammatePeers: Parameters<typeof roomAddressees>[3] = [];
+  const canReact = true; const teammatePeers: Parameters<typeof roomAddressees>[3] = [];
   const memberOf = (id?: string) => members.find((b) => b.id === id), speakingNow = roomThreadSpeakerId(group, group.threadId);
   const messages = useLiveTranscriptLayout(group.threadId, saved, transcript, useMemo(() => roomLiveSpeaker(members, speakingNow), [members, speakingNow]));
   const folds = useMemo(() => roomTurnFolds(messages), [messages, locale]);

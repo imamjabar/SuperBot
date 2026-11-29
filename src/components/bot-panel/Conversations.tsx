@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search, SquarePen } from "lucide-react";
 
 import { cn } from "@/lib/cn";
+import { useOneMainChat } from "@/lib/one-main-chat";
 import { activeLocale, t } from "@/lib/i18n";
 import { SIDEBAR_INLINE, useMediaQuery } from "@/lib/use-media-query";
 import { api, currentTaskBot, openBotThread, visibleMessages, type Bot, type Message } from "@/state/store";
@@ -85,7 +86,7 @@ export function BotConversations({ bot }: { bot: Bot }) {
     return { onRename, onRegenerateTitle, onDelete, onMove, onPin, onSetMain, onArchive, onMemory };
   }, [bot.id, dispatch]);
 
-  const side = null as "team" | "private" | null;
+  const side = null as "team" | "me" | null;
   const tasks = bot.tasks ?? [{ threadId: bot.threadId, title: t("task.newShort"), createdAt: 0 }];
   const threads = (side ? tasksOfSide({ ...bot, tasks }, side) : tasks)
     .filter((task) => !task.routineRunId)
@@ -115,6 +116,7 @@ export function BotConversations({ bot }: { bot: Bot }) {
   const shown = needle ? matches : expanded ? conversations : collapsed;
   const hidden = conversations.length - collapsed.length;
   const project = bot.projects?.find((folder) => folder.id === bot.tasks?.find((task) => task.threadId === bot.threadId)?.projectId);
+  const oneChat = useOneMainChat();
 
   const latest = useRef({ bot, phone });
   latest.current = { bot, phone };
@@ -161,7 +163,7 @@ export function BotConversations({ bot }: { bot: Bot }) {
         </button>
       )}>{t("botPanel.conversations.title")}</CardLabel>
       <div className={cn("flex items-center gap-2", listed && "mb-2")}>
-        {bot.yourAccess !== "view" && side !== "team" && (
+        {bot.yourAccess !== "view" && side !== "team" && !oneChat && (
           <button
             type="button"
             data-conversations-new

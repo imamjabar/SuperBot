@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { closeInbox } from "@/state/inbox";
 import { PANEL_MIN_WIDTH } from "../computer-panel-resize";
 
 /** The narrowest a room's feed gets beside the thread open next to it. */
@@ -42,7 +41,7 @@ export function useFeedThreadFull(threadId: string | null): boolean {
       if (parts.length === 0) return;
       const inbox = document.querySelector('[data-inbox-panel="side"]');
       const place = feedThreadPlace(parts.reduce((sum, part) => sum + width(part), 0), { inboxBeforeThread: inboxBeforeThread.current, inboxWidth: inbox ? width(inbox) : 0 });
-      if (place === "close-inbox" && settled) { inboxBeforeThread.current = false; closeInbox(); return; }
+      if (place === "close-inbox" && settled) { inboxBeforeThread.current = false; return; }
       if (place === "close-inbox") settle = setTimeout(() => read(true), SETTLE_MS);
       setFull(place !== "beside");
     };

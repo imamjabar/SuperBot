@@ -14,9 +14,8 @@ export function openServerMenu(bridge: { menu: (options?: { from?: "howto" }) =>
   return bridge.menu(howTo ? { from: "howto" } : undefined).finally(() => { if (howTo) onClosed?.(); });
 }
 
-export function endCloudHowTo(dispatch: (action: Action) => void): void {
+export function endCloudHowTo(_dispatch: (action: Action) => void): void {
   track("cloud_howto", { result: "closed" });
-  dispatch({ type: "cloudHowTo", open: false });
 }
 
 function PowerLine({ text }: { text: string }) {

@@ -4,7 +4,6 @@ import { useViewerEmail } from "@/lib/default-bot";
 import { rememberRoomThread } from "@/lib/last-room-thread";
 import { roomFeedShows } from "@/lib/room-feed";
 import { cn } from "@/lib/cn";
-import { useInboxPanel } from "@/state/inbox";
 import { currentTaskBot, useStore } from "@/state/store";
 import { t } from "@/lib/i18n";
 import { ChatView } from "./ChatView";
@@ -29,7 +28,7 @@ export function ForkPanel({ full = false }: { full?: boolean }) {
   const asideRef = useRef<HTMLElement>(null);
   const focusedLoad = useRef<string | undefined>(undefined);
   const beside = useRoomFeedHere();
-  const inboxOpen = useInboxPanel().open;
+  const inboxOpen = false;
   // Beside the Inbox the thread starts narrower, so the chat keeps the 440 it has beside any other side panel, and a
   // width dragged there is kept apart from the one without the Inbox.
   const resize = useComputerPanelResize({

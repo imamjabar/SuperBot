@@ -18,6 +18,7 @@ const COPY = {
   failed: { label: "routines.status.failed", tone: "text-danger" },
   cancelled: { label: "routines.status.cancelled", tone: "text-ink-secondary" },
   missed: { label: "routines.status.missed", tone: "text-danger" },
+  skipped: { label: "routines.status.skipped", tone: "text-ink-secondary" },
 } satisfies Record<
   RoutineRunCardData["status"],
   { label: LocaleKey; tone: string }

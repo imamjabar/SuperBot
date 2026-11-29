@@ -66,7 +66,7 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
   const [warning, setWarning] = useState<"local" | null>(null);
   const [audience, setAudience] = useState<VisibilityMode>("everyone");
   const [people, setPeople] = useState("");
-  const team = null as { people: Array<{ email: string; name: string; you?: boolean }> } | null;
+  const team: Parameters<typeof reportsToFor>[3] | null = null;
   const teamName: string | undefined = undefined;
   const [chosenOwner, setChosenOwner] = useState<string | null>(null);
   const ownerOrAdmin = useOwnerOrAdmin();
@@ -250,7 +250,7 @@ function DraftSection({ active, draft, defaultsMode, owner }: { active: Section;
   owner?: { value: string | null; choose(email: string): void } }) {
   const bot = draft.bot;
   const { state } = useStore();
-  const team = null as { people: Array<{ email: string; name: string; you?: boolean }> } | null;
+  const team: Parameters<typeof reportsToFor>[3] | null = null;
   const derived = useBotSettingsDerived(bot);
   if (active === "Identity") return <div className="space-y-4">
     <StartingRole draft={draft} defaultsMode={defaultsMode} />

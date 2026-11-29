@@ -43,7 +43,7 @@ const usage = (used: number, blocked = false): EngineLimit => ({
   windows: [{ window: "5-hour", usedPercent: used, resetsAt: RESET }, { window: "weekly", usedPercent: 12, resetsAt: RESET + 96 * 3_600_000 }],
 });
 
-const { ModelPicker } = await import("./ModelPickerImpl");
+const { ModelPicker } = await import("./ModelPicker");
 const limits = await import("@/lib/limit-resets");
 
 let root: Root;

@@ -12,7 +12,6 @@ import { useStoreRef } from "@/state/store-ref";
 
 export function useBotActions(bot: Bot) {
   const state = useStoreSelector((s) => ({ deletingBots: s.deletingBots }), sameFields), store = useStoreRef(), dispatch = useStoreDispatch();
-  const showThreads = false;
   const [confirm, setConfirm] = useState<BotConfirmKind | null>(null);
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
@@ -54,7 +53,6 @@ export function useBotActions(bot: Bot) {
       bots,
       selectedId,
       dispatch,
-      showThreads,
       notify: (notice) => {
         // With no sidebar on screen (the calendar), a failure still has to be said somewhere.
         if (!announceArchiveNotice(notice) && notice?.error) dispatch({ type: "error", message: notice.text });
