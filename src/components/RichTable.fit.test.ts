@@ -85,7 +85,7 @@ describe("a table in a reply", () => {
     }
   });
 
-  it("on a phone, shares the message width between up to six columns so the widest word cannot push the table past it", () => {
+  it("on a phone, scrolls a table sideways rather than squeezing its columns below their longest word", () => {
     const vps = ["Provider", "Plan", "Price", "Specs", "Region Singapura"];
     const offer = ["Vultr", "Regular Cloud Compute", "US$20,00/bulan", "1 vCPU, 2 GB", "Tidak (terdekat: Ashburn, Hillsboro)"];
     let report: () => void = () => undefined;
@@ -99,11 +99,12 @@ describe("a table in a reply", () => {
       flushSync(() => root.render(createElement(RichTable, { columns: vps.map((text) => ({ text })), rows: Array.from({ length: 3 }, () => offer.map((text) => ({ text }))) })));
       flushSync(() => report());
       const table = host.querySelector("table")!;
-      expect(host.querySelector<HTMLElement>("[role=region]")!.dataset.fit).toBe("true");
+      expect(host.querySelector<HTMLElement>("[role=region]")!.dataset.fit).toBeUndefined();
       expect(table.className).toContain("table-fixed");
-      expect(table.className).toContain("w-full");
-      expect(table.getAttribute("style")).toBeNull();
-      expect(host.querySelector("colgroup")).toBeNull();
+      const cols = [...host.querySelectorAll("col")].map((col) => Number.parseFloat(col.style.width));
+      const floors = columnMinimums(vps, [offer]);
+      cols.forEach((width, index) => expect(width).toBeGreaterThanOrEqual(Math.min(280, floors[index]! + 24)));
+      expect(Number.parseFloat(table.style.minWidth)).toBeGreaterThan(340);
     } finally {
       root.unmount();
       width.mockRestore();
