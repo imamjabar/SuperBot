@@ -1733,6 +1733,8 @@
   "composer.dictation.failed": "Nie udało się uruchomić dyktowania. Spróbuj ponownie.",
   "composer.dictation.unavailable": "Dyktowanie nie jest dostępne w tej kompilacji.",
   "composer.dictation.browserPermission": "Zezwól tej stronie na dostęp do mikrofonu w przeglądarce, a potem spróbuj ponownie.",
+  "composer.dictation.noService": "Ta przeglądarka nie ma usługi mowy. Użyj Chrome, Edge lub Safari albo naciśnij dwa razy fn, aby dyktować na Macu.",
+  "composer.dictation.failedCode": "Nie udało się uruchomić dyktowania ({code}). Spróbuj ponownie.",
   "composer.dictation.start": "Rozpocznij dyktowanie",
   "composer.dictation.stop": "Zatrzymaj dyktowanie",
   "composer.dictation.stopHint": "Zatrzymaj dyktowanie (Esc)",

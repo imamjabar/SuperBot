@@ -30,8 +30,22 @@ export function webSpeechAvailable(): boolean {
   return recognizerClass() !== undefined;
 }
 
-const PERMISSION_ERRORS: Record<string, true> = { "not-allowed": true, "service-not-allowed": true, "audio-capture": true };
+const PERMISSION_ERRORS: Record<string, true> = { "not-allowed": true, "audio-capture": true };
+const NO_SERVICE_ERRORS: Record<string, true> = { network: true, "service-not-allowed": true };
 const QUIET_ERRORS: Record<string, true> = { "no-speech": true, aborted: true };
+const REGION_FOR: Record<string, string> = { id: "id-ID", en: "en-US", ms: "ms-MY", ja: "ja-JP", ko: "ko-KR", zh: "zh-CN" };
+const FALLBACK_LANG = "en-US";
+
+export function speechLang(language: string | undefined): string {
+  if (!language) return FALLBACK_LANG;
+  return language.includes("-") ? language : REGION_FOR[language] ?? language;
+}
+
+function failureFor(error: string): End {
+  if (PERMISSION_ERRORS[error]) return { code: 1, reason: "speech-not-authorized", message: t("composer.dictation.browserPermission") };
+  if (NO_SERVICE_ERRORS[error]) return { code: 1, reason: error, message: t("composer.dictation.noService") };
+  return { code: 1, reason: error, message: t("composer.dictation.failedCode", { code: error }) };
+}
 
 function createWebSpeech(): SpeechBridge {
   const lines = new Set<(line: Line) => void>();
@@ -40,15 +54,16 @@ function createWebSpeech(): SpeechBridge {
   let failure: End | null = null;
   const emitEnd = (info: End) => { for (const cb of ends) cb(info); };
 
-  const start = async (options?: { endpointMs?: number }) => {
+  const start = async (options?: { endpointMs?: number }, lang = speechLang(navigator.language)) => {
     const Recognition = recognizerClass();
     if (!Recognition) throw new Error("speech recognition unavailable");
     current?.abort();
     const recognizer = new Recognition();
-    recognizer.lang = navigator.language || "en-US";
+    recognizer.lang = lang;
     recognizer.continuous = options?.endpointMs === undefined;
     recognizer.interimResults = true;
     failure = null;
+    let retryInFallback = false;
     recognizer.onresult = ({ results }) => {
       let text = "";
       let partial = false;
@@ -61,13 +76,19 @@ function createWebSpeech(): SpeechBridge {
     };
     recognizer.onerror = ({ error }) => {
       if (QUIET_ERRORS[error]) return;
-      failure = PERMISSION_ERRORS[error]
-        ? { code: 1, reason: "speech-not-authorized", message: t("composer.dictation.browserPermission") }
-        : { code: 1, reason: error, message: t("composer.dictation.failed") };
+      if (error === "language-not-supported" && lang !== FALLBACK_LANG) {
+        retryInFallback = true;
+        return;
+      }
+      failure = failureFor(error);
     };
     recognizer.onend = () => {
       if (current !== recognizer) return;
       current = null;
+      if (retryInFallback) {
+        void start(options, FALLBACK_LANG).catch(() => emitEnd(failureFor("start")));
+        return;
+      }
       emitEnd(failure ?? { code: 0 });
     };
     current = recognizer;

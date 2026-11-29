@@ -856,6 +856,8 @@
   "composer.dictation.macOnly": "Диктування поки що доступне лише на macOS.",
   "composer.dictation.unavailable": "Диктування недоступне в цій збірці.",
   "composer.dictation.browserPermission": "Дозвольте цьому сайту доступ до мікрофона в браузері й спробуйте ще раз.",
+  "composer.dictation.noService": "У цьому браузері немає служби розпізнавання мовлення. Скористайтеся Chrome, Edge або Safari чи двічі натисніть fn для диктування Mac.",
+  "composer.dictation.failedCode": "Не вдалося почати диктування ({code}). Спробуйте ще раз.",
   "composer.dictation.start": "Почати диктування",
   "composer.dictation.stop": "Зупинити диктування",
   "composer.dictation.stopHint": "Зупинити диктування (Esc)",

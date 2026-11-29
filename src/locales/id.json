@@ -2071,6 +2071,8 @@
   "composer.dictation.failed": "Dikte tidak dapat dimulai. Coba lagi.",
   "composer.dictation.unavailable": "Dikte tidak tersedia di build ini.",
   "composer.dictation.browserPermission": "Izinkan akses mikrofon untuk situs ini di browser, lalu coba lagi.",
+  "composer.dictation.noService": "Browser ini tidak punya layanan suara. Pakai Chrome, Edge atau Safari, atau tekan fn dua kali untuk dikte Mac.",
+  "composer.dictation.failedCode": "Dikte tidak dapat dimulai ({code}). Coba lagi.",
   "composer.dictation.start": "Mulai dikte",
   "composer.dictation.stop": "Hentikan dikte",
   "composer.dictation.stopHint": "Hentikan dikte (Esc)",

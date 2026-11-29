@@ -60,4 +60,30 @@ describe("the browser's speech recognizer", () => {
     expect(ends[1]!.message).toContain("microphone");
     off();
   });
+
+  it("tells a browser without a speech service (Dia, Arc, Brave) apart from a refused microphone", async () => {
+    const ends: { code: number | null; reason?: string; message?: string }[] = [];
+    const off = webSpeech.onSpeechEnd((info) => ends.push(info));
+    await webSpeech.speechStart();
+    made[0]!.onerror!({ error: "network" });
+    made[0]!.onend!();
+    expect(ends[0]).toMatchObject({ code: 1, reason: "network" });
+    expect(ends[0]!.message).toContain("Chrome, Edge or Safari");
+    off();
+  });
+
+  it("listens in a regional language a bare browser language names, and falls back to English when that is not supported", async () => {
+    vi.spyOn(navigator, "language", "get").mockReturnValue("id");
+    const ends: unknown[] = [];
+    const off = webSpeech.onSpeechEnd((info) => ends.push(info));
+    await webSpeech.speechStart();
+    expect(made[0]!.lang).toBe("id-ID");
+    made[0]!.onerror!({ error: "language-not-supported" });
+    made[0]!.onend!();
+    expect(made[1]!.lang).toBe("en-US");
+    expect(made[1]!.started).toBe(true);
+    expect(ends).toEqual([]);
+    off();
+    await webSpeech.speechStop();
+  });
 });

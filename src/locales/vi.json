@@ -1566,6 +1566,8 @@
   "composer.dictation.failed": "Không thể bắt đầu đọc chính tả. Vui lòng thử lại.",
   "composer.dictation.unavailable": "Đọc chính tả không khả dụng trong bản dựng này.",
   "composer.dictation.browserPermission": "Cho phép trang này dùng micrô trong trình duyệt rồi thử lại.",
+  "composer.dictation.noService": "Trình duyệt này không có dịch vụ giọng nói. Hãy dùng Chrome, Edge hoặc Safari, hoặc nhấn fn hai lần để đọc chính tả trên Mac.",
+  "composer.dictation.failedCode": "Không thể bắt đầu đọc chính tả ({code}). Hãy thử lại.",
   "composer.dictation.start": "Bắt đầu đọc chính tả",
   "composer.dictation.stop": "Dừng đọc chính tả",
   "composer.dictation.stopHint": "Dừng đọc chính tả (Esc)",

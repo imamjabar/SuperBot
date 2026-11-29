@@ -1674,6 +1674,8 @@
   "composer.dictation.failed": "No se pudo iniciar el dictado. Inténtalo de nuevo.",
   "composer.dictation.unavailable": "El dictado no está disponible en esta versión.",
   "composer.dictation.browserPermission": "Permite el acceso al micrófono para este sitio en tu navegador y vuelve a intentarlo.",
+  "composer.dictation.noService": "Este navegador no tiene servicio de voz. Usa Chrome, Edge o Safari, o pulsa fn dos veces para el dictado del Mac.",
+  "composer.dictation.failedCode": "No se pudo iniciar el dictado ({code}). Inténtalo de nuevo.",
   "composer.dictation.start": "Iniciar el dictado",
   "composer.dictation.stop": "Detener el dictado",
   "composer.dictation.stopHint": "Detener el dictado (Esc)",
