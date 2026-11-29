@@ -8,15 +8,15 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { useMicLevelHistory } from "@/lib/use-mic-level";
 
 export const DICTATION_WAVEFORM_BARS = 16;
-const MIN_BAR_PX = 2;
-const DESKTOP_MAX_BAR_PX = 20;
-const COMPACT_MAX_BAR_PX = 16;
+const MIN_BAR_PX = 3;
+const DESKTOP_MAX_BAR_PX = 28;
+const COMPACT_MAX_BAR_PX = 22;
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 export function barHeightPx(level: number, compact = false): number {
   const clamped = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0;
   const maxPx = compact ? COMPACT_MAX_BAR_PX : DESKTOP_MAX_BAR_PX;
-  return Math.round(MIN_BAR_PX + clamped * (maxPx - MIN_BAR_PX));
+  return Math.round(MIN_BAR_PX + Math.sqrt(clamped) * (maxPx - MIN_BAR_PX));
 }
 
 export interface DictationBarProps {
@@ -129,14 +129,14 @@ export function DictationBar({
             data-reduced-motion={reducedMotion ? "true" : undefined}
             className={cn(
               "flex shrink-0 items-center",
-              compact ? "h-5 gap-[3px]" : "h-6 gap-1",
+              compact ? "h-[22px] gap-[3px]" : "h-7 gap-[3px]",
             )}
           >
             {levels.map((level, index) => (
               <span
                 key={index}
                 data-waveform-bar
-                className="w-[2px] rounded-full bg-ink-secondary"
+                className="w-[3px] rounded-full bg-ink/85"
                 style={{ height: `${barHeightPx(level, compact)}px` }}
               />
             ))}
