@@ -67,7 +67,7 @@ describe("POST /api/openai-compat/models", () => {
   });
 
   it("lists models with an optional key for local endpoints and never returns the key", async () => {
-    const seen: Array<{ url: string; auth: string | null; redirect?: RequestRedirect }> = [];
+    const seen: Array<{ url: string; auth: string | null; redirect?: NonNullable<Parameters<typeof fetch>[1]>["redirect"] }> = [];
     const fetchStub: typeof fetch = async (input, init) => {
       const headers = new Headers(init?.headers);
       seen.push({ url: String(input), auth: headers.get("authorization"), redirect: init?.redirect });
