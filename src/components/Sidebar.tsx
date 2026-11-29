@@ -33,7 +33,6 @@ import { RenameTitle } from "./RenameTitle";
 import { navigateThreadMenu } from "@/lib/thread-menu-nav";
 const GroupThreadList = lazyComponent(async () => (await import("./SidebarGroupThreadList")).GroupThreadList);
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
-import { useRelativeNow } from "@/lib/sidebar-threads";
 import { setSidebarDensity, useSidebarDensity, usePinnedCircles, useUniversalPins, type SidebarDensity } from "@/lib/sidebar-preferences";
 import {
   ATTENTION_SECTION_ID,
@@ -702,7 +701,6 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
   const { state, dispatch, refreshSnapshot } = useStore();
   const listScrollRef = useRef<HTMLDivElement>(null);
   const pullRefresh = usePullToRefresh({ scrollRef: listScrollRef, onRefresh: refreshSnapshot });
-  const now = useRelativeNow();
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const { capabilities } = useDesktopCapabilities();
   const phone = useMediaQuery(PHONE_LAYOUT, false);
@@ -744,7 +742,6 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
   const [newRoom, setNewRoom] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [teamLibraryOpen, setTeamLibraryOpen] = useState(false);
-  const [teamInstallUrl, setTeamInstallUrl] = useState<string | null>(null);
   const [archivedBotsOpen, setArchivedBotsOpen] = useState(false);
   const [teamFeedback, setTeamFeedback] = useState<{
     error: boolean;
@@ -792,14 +789,6 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
 
   const plusMenuRef = useRef<HTMLDivElement>(null);
   usePopoverDismiss(plusOpen, plusMenuRef, () => setPlusOpen(false));
-
-  useEffect(() => {
-    if (remoteClient) return;
-    return window.ogb?.onPackageInstall?.((url) => {
-      setTeamInstallUrl(url);
-      setTeamLibraryOpen(true);
-    });
-  }, [remoteClient]);
 
   useEffect(() => {
     if (!teamFeedback) return;
@@ -1379,14 +1368,11 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
       {!remoteClient && teamLibraryOpen && (
         <TeamLibraryPanel
           returnFocusRef={importReturnRef}
-          initialUrl={teamInstallUrl ?? undefined}
           onClose={() => {
             setTeamLibraryOpen(false);
-            setTeamInstallUrl(null);
           }}
           onImported={(result) => {
             setTeamLibraryOpen(false);
-            setTeamInstallUrl(null);
             setTeamFeedback({
               error: false,
               text:
