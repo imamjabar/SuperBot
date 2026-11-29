@@ -101,4 +101,19 @@ describe("createUploadSpeechBridge device and language options", () => {
     });
     await bridge.speechStop();
   });
+
+  it("exposes the live microphone level while listening and resets it when stopped", async () => {
+    const bridge = createUploadSpeechBridge("/api/tts/transcribe");
+    expect(bridge.getLevel()).toBe(0);
+
+    await bridge.speechStart();
+    process!(new Float32Array(1024).fill(0.1));
+    expect(bridge.getLevel()).toBeCloseTo(0.6, 5);
+
+    process!(loud());
+    expect(bridge.getLevel()).toBe(1);
+
+    await bridge.speechStop();
+    expect(bridge.getLevel()).toBe(0);
+  });
 });

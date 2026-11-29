@@ -6920,5 +6920,7 @@
   "onboarding.compat.error.unexpected": "That address did not return a model list. Check the URL and try again.",
   "onboarding.compat.error.keyRequired": "Enter an API key for this address.",
   "onboarding.compat.error.modelRequired": "Enter or choose a model name.",
-  "onboarding.compat.error.saveFailed": "Could not save the connection. Try again."
+  "onboarding.compat.error.saveFailed": "Could not save the connection. Try again.",
+  "composer.dictation.cancel": "Cancel dictation",
+  "composer.dictation.finish": "Finish dictation"
 }

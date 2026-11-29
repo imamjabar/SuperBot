@@ -5991,5 +5991,7 @@
   "onboarding.compat.error.unexpected": "Этот адрес не вернул список моделей. Проверьте URL и повторите попытку.",
   "onboarding.compat.error.keyRequired": "Введите API-ключ для этого адреса.",
   "onboarding.compat.error.modelRequired": "Введите или выберите название модели.",
-  "onboarding.compat.error.saveFailed": "Не удалось сохранить подключение. Повторите попытку."
+  "onboarding.compat.error.saveFailed": "Не удалось сохранить подключение. Повторите попытку.",
+  "composer.dictation.cancel": "Отменить диктовку",
+  "composer.dictation.finish": "Завершить диктовку"
 }

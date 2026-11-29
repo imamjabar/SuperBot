@@ -2715,5 +2715,7 @@
   "onboarding.compat.error.unexpected": "Diese Adresse hat keine Modellliste zurückgegeben. Prüfe die URL und versuche es erneut.",
   "onboarding.compat.error.keyRequired": "Gib einen API-Schlüssel für diese Adresse ein.",
   "onboarding.compat.error.modelRequired": "Gib einen Modellnamen ein oder wähle einen aus.",
-  "onboarding.compat.error.saveFailed": "Die Verbindung konnte nicht gespeichert werden. Versuche es erneut."
+  "onboarding.compat.error.saveFailed": "Die Verbindung konnte nicht gespeichert werden. Versuche es erneut.",
+  "composer.dictation.cancel": "Diktieren abbrechen",
+  "composer.dictation.finish": "Diktieren abschließen"
 }

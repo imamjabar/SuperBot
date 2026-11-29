@@ -10,6 +10,7 @@ import {
   type DictationLanguage,
 } from "@/lib/dictation-prefs";
 import { t } from "@/lib/i18n";
+import { useMicLevel } from "@/lib/use-mic-level";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
 
 interface AudioInputChoice {
@@ -56,76 +57,6 @@ export function formatAudioInputs(devices: ReadonlyArray<Pick<MediaDeviceInfo, "
     }
     return { deviceId: isDefault ? "" : device.deviceId, label };
   });
-}
-
-function useMicLevel(active: boolean, deviceId: string): number {
-  const [level, setLevel] = useState(0);
-
-  useEffect(() => {
-    if (!active || typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined") {
-      setLevel(0);
-      return;
-    }
-    let cancelled = false;
-    let rafId = 0;
-    let stream: MediaStream | undefined;
-    let context: AudioContext | undefined;
-
-    const cleanup = () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      stream?.getTracks().forEach((track) => track.stop());
-      void context?.close().catch(() => {});
-    };
-
-    const start = async () => {
-      try {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia(
-            deviceId ? { audio: { deviceId: { exact: deviceId } } } : { audio: true },
-          );
-        } catch (err) {
-          const name = (err as { name?: string } | null)?.name;
-          if (deviceId && (name === "OverconstrainedError" || name === "NotFoundError")) {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          } else {
-            throw err;
-          }
-        }
-        if (cancelled) {
-          cleanup();
-          return;
-        }
-        context = new AudioContext();
-        const source = context.createMediaStreamSource(stream);
-        if (typeof context.createAnalyser !== "function") return;
-        const analyser = context.createAnalyser();
-        analyser.fftSize = 256;
-        source.connect(analyser);
-        const data = new Float32Array(analyser.fftSize);
-        const tick = () => {
-          if (cancelled) return;
-          analyser.getFloatTimeDomainData(data);
-          let sum = 0;
-          for (let i = 0; i < data.length; i += 1) sum += data[i]! * data[i]!;
-          const rms = Math.sqrt(sum / (data.length || 1));
-          setLevel(Math.min(1, rms * 6));
-          rafId = requestAnimationFrame(tick);
-        };
-        rafId = requestAnimationFrame(tick);
-      } catch {
-        if (!cancelled) setLevel(0);
-      }
-    };
-
-    void start();
-    return () => {
-      cancelled = true;
-      cleanup();
-      setLevel(0);
-    };
-  }, [active, deviceId]);
-
-  return level;
 }
 
 function MicLevelBar({ level }: { level: number }) {
@@ -194,7 +125,7 @@ export function ComposerMicControl({
   const [menuOpen, setMenuOpen] = useState(false);
   const [devices, setDevices] = useState<AudioInputChoice[]>(() => [{ deviceId: "", label: t("composer.dictation.defaultMic") }]);
   const showMicList = usingServerWhisper;
-  const level = useMicLevel(menuOpen && showMicList, deviceId);
+  const { level } = useMicLevel(menuOpen && showMicList, deviceId);
 
   useEffect(() => {
     if (!menuOpen || !showMicList) return;

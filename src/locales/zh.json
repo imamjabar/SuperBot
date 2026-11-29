@@ -6636,5 +6636,7 @@
   "onboarding.compat.error.unexpected": "该地址未返回模型列表。请检查 URL 后重试。",
   "onboarding.compat.error.keyRequired": "请为此地址输入 API 密钥。",
   "onboarding.compat.error.modelRequired": "请输入或选择模型名称。",
-  "onboarding.compat.error.saveFailed": "无法保存连接。请重试。"
+  "onboarding.compat.error.saveFailed": "无法保存连接。请重试。",
+  "composer.dictation.cancel": "取消听写",
+  "composer.dictation.finish": "完成听写"
 }

@@ -9,6 +9,7 @@ export type SpeechBridge = Required<
 export type SpeechPhase = "idle" | "opening" | "starting" | "listening" | "transcribing";
 export type UploadSpeechBridge = SpeechBridge & {
   onSpeechPhase(cb: (phase: SpeechPhase) => void): () => void;
+  getLevel(): number;
 };
 
 type Line = Parameters<Parameters<SpeechBridge["onSpeechTranscript"]>[0]>[0];
@@ -143,6 +144,7 @@ export function createUploadSpeechBridge(
   let generation = 0;
   let session: Session = { phase: "idle" };
   let warmState: { promise: Promise<void>; done: boolean } | null = null;
+  let currentLevel = 0;
 
   const emitTranscript = (line: Line) => Array.from(transcriptListeners).forEach((fn) => fn(line));
   const emitEnd = (info: End) => Array.from(endListeners).forEach((fn) => fn(info));
@@ -155,6 +157,7 @@ export function createUploadSpeechBridge(
 
   function teardown() {
     generation += 1;
+    currentLevel = 0;
     if (session.phase === "listening") release(session.mic);
     if (session.phase === "starting" || session.phase === "transcribing") session.abort.abort();
     setSession({ phase: "idle" });
@@ -193,6 +196,7 @@ export function createUploadSpeechBridge(
 
   function finishCapture(gen: number) {
     if (gen !== generation || session.phase !== "listening") return;
+    currentLevel = 0;
     const { mic, clip } = session;
     release(mic);
     if (!clip.spoke) {
@@ -259,6 +263,7 @@ export function createUploadSpeechBridge(
         if (gen !== generation) return;
         const frame = new Float32Array(event.inputBuffer.getChannelData(0));
         const level = rms(frame);
+        currentLevel = Math.min(1, level * 6);
         const heard = hear(level);
         clip.push(frame, level, heard);
         if (endpointed && !announced && heard !== "waiting") {
@@ -293,6 +298,9 @@ export function createUploadSpeechBridge(
     onSpeechPhase(cb) {
       phaseListeners.add(cb);
       return () => phaseListeners.delete(cb);
+    },
+    getLevel() {
+      return session.phase === "listening" ? currentLevel : 0;
     },
   };
 }
