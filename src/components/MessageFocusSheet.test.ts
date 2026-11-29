@@ -136,7 +136,7 @@ describe("MessageFocusSheet and SelectTextSheet DOM flow", () => {
             press: {
               onReply: () => picked.push("reply"),
               copy: "Long message to inspect",
-              ...(withReact ? { react: { mine: "👍", react: (emoji) => reacted.push(emoji) } } : {}),
+              ...(withReact ? { react: { mine: "👍", react: (emoji: Reaction) => reacted.push(emoji) } } : {}),
             },
             menu: [
               { key: "pin", icon: null, label: "Pin message", onSelect: () => picked.push("pin") },
