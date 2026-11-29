@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { lazyComponent } from "@/components/lazy-component";
+import { ConnectAiDialog } from "@/components/onboarding/ConnectAi";
 import { useWelcomeAi } from "@/components/onboarding/welcome-ai";
+import { cloudWorkNow, cloudWorkTitle, noteCloudUnanswered, onCloudWork, type CloudWork } from "@/lib/cloud-work";
 import { t } from "@/lib/i18n";
 import { plainErrorLine } from "@/lib/plain-error";
 import { useStore, type AppState } from "@/state/store";
-
-const ConnectAiDialog = lazyComponent(async () => (await import("@/components/onboarding/ConnectAi")).ConnectAiDialog);
+import { useTeamPeople } from "@/state/team-people";
 
 function NoAiConnectDialog({ onClose }: { onClose: () => void }) {
   const { state } = useStore();
@@ -16,7 +16,6 @@ function NoAiConnectDialog({ onClose }: { onClose: () => void }) {
 export function ChatNotice({ notice }: { notice: AppState["notice"] }) {
   const [connectOpen, setConnectOpen] = useState(false);
   if (!notice && !connectOpen) return null;
-  const prefetch = () => { void ConnectAiDialog.preload().catch(() => {}); };
   return (
     <>
       {notice && (
@@ -32,14 +31,7 @@ export function ChatNotice({ notice }: { notice: AppState["notice"] }) {
                     : notice.botName ? t("thread.goneShowing", { name: notice.botName }) : t("thread.gone")}
             </span>
             {notice.kind === "no-ai" && (
-              <button
-                type="button"
-                data-no-ai-connect=""
-                onPointerEnter={prefetch}
-                onFocus={prefetch}
-                onClick={() => setConnectOpen(true)}
-                className="ui-button ui-button-primary shrink-0"
-              >
+              <button type="button" data-no-ai-connect="" onClick={() => setConnectOpen(true)} className="ui-button ui-button-primary shrink-0">
                 {t("onboarding.meet.connectAi")}
               </button>
             )}
@@ -51,9 +43,51 @@ export function ChatNotice({ notice }: { notice: AppState["notice"] }) {
   );
 }
 
+/** A send that failed because the Cloud didn't answer: while an operation of ours has it down, that is expected, not an error. */
+const NOT_ANSWERED = /Failed to fetch|NetworkError|Load failed|fetch failed|ECONN(?:RESET|REFUSED|ABORTED)|socket hang up|\b50[234]\b|bad gateway|service unavailable|timed? ?out/i;
+
+/**
+ * What the chat's error line is for `message`: `calm` while an operation of ours has the Cloud down and the send just didn't
+ * reach it; `gone` for the same message once that is over (`calmFor`: the message last said calmly), which goes away rather
+ * than turn into a red "couldn't reach" now that the Cloud is back; `error` otherwise; `none` with no message.
+ */
+export function chatErrorShape(message: string | null, work: CloudWork | null, calmFor: string | null): "none" | "calm" | "gone" | "error" {
+  if (!message) return "none";
+  if (work && NOT_ANSWERED.test(message)) return "calm";
+  return message === calmFor ? "gone" : "error";
+}
+
 export function ChatErrorBanner({ message, onDismiss }: { message: string | null; onDismiss: () => void }) {
-  if (!message) return null;
-  const plain = plainErrorLine(message);
+  const member = useTeamPeople()?.admin === false;
+  const [work, setWork] = useState(cloudWorkNow);
+  const [calmFor, setCalmFor] = useState<string | null>(null);
+  // Follows the window's word on an operation of ours (lib/cloud-work.ts), which lives outside React.
+  useEffect(() => onCloudWork(setWork), []);
+  const shape = chatErrorShape(message, work, calmFor);
+  // A send that didn't reach the Cloud: the page asks what has it down now (once per message, not on every render).
+  useEffect(() => {
+    if (message && NOT_ANSWERED.test(message)) noteCloudUnanswered();
+  }, [message]);
+  // Said calmly once: kept so that it goes away, rather than turn red, when the Cloud is back; forgotten once it has gone.
+  useEffect(() => {
+    if (shape === "calm") setCalmFor(message);
+    else if (shape === "gone") onDismiss();
+    else if (shape === "none") setCalmFor(null);
+  }, [shape, message, onDismiss]);
+  if (!message || shape === "none" || shape === "gone") return null;
+  if (shape === "calm" && work) {
+    return (
+      <div className="w-full px-5">
+        <div role="status" data-chat-cloud-work className="mb-2 flex items-start gap-2 rounded-lg border border-hairline/40 bg-panel px-3 py-2 text-[13px] text-ink-secondary">
+          <p className="min-w-0 flex-1 break-words">{`${cloudWorkTitle(work, work.name ?? null)}. ${t("cloudWork.notSent")}`}</p>
+          <button type="button" onClick={onDismiss} aria-label={t("chat.error.dismiss")} title={t("chat.error.dismiss")} className="shrink-0 rounded p-0.5 hover:bg-raised">
+            <X size={13} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+  const plain = plainErrorLine(message) ?? (member && message.startsWith("forbidden:") ? t("serverError.chat.ownerOrAdmin") : undefined);
   return (
     <div className="w-full px-5">
       <div role="alert" className="mb-2 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-[13px] text-danger">
