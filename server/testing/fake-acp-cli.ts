@@ -701,7 +701,12 @@ function handle(msg: any) {
       result(msg.id, {});
       break;
     case "_x.ai/mcp/list":
-      result(msg.id, { result: { servers: [], sessionMcpResolved: true } });
+      result(msg.id, {
+        result: {
+          servers: sessionMcp.map((server) => ({ name: server.name, session: { enabled: true, status: "ready" } })),
+          sessionMcpResolved: true,
+        },
+      });
       break;
     case "session/new": {
       if (failRpc(msg)) break;
@@ -787,6 +792,7 @@ function handle(msg: any) {
       if (process.env.FAKE_ACP_DUMP) {
         writeFileSync(`${process.env.FAKE_ACP_DUMP}.mcp.json`, JSON.stringify(msg.params?.mcpServers ?? []));
       }
+      if (Array.isArray(msg.params?.mcpServers)) sessionMcp = acceptedMcp(msg.params.mcpServers);
       const opts = configOptions();
       const mdls = sessionModels();
       liveSession = typeof msg.params?.sessionId === "string" ? msg.params.sessionId : liveSession;
