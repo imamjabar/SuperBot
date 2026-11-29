@@ -161,4 +161,20 @@ describe("runTaskBootMigration", () => {
     expect(second).toEqual({ ran: false, tasksMarked: 0, archived: 0 });
     expect(logs).toHaveLength(1);
   });
+
+  it("resolves a job whose assignment is gone, and keeps a running one Working", () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "omb-task-mig-"));
+    dirs.push(dataDir);
+    const store = new Store(() => sonnet);
+    const bot = store.createBot({ name: "Scout" });
+    const opened = (delegationId: string) => ({ botId: bot.id, name: bot.name, threadId: bot.threadId, reportsBack: true as const, delegationId, at: 1_000 });
+    const pruned = store.createTask(bot.id, "Weather 8 Nov", false, undefined, opened("gone"))!;
+    const running = store.createTask(bot.id, "Tidy inbox", false, undefined, opened("live"))!;
+    runTaskBootMigration({
+      dataDir, store, oneMainChat: true, now: () => NOW, log: () => undefined,
+      coordinator: { node: (id) => (id === "live" ? { status: "running" } as never : undefined) },
+    });
+    expect(store.taskByThread(bot.id, pruned.threadId)).toMatchObject({ task: true, resolvedBy: "bot" });
+    expect(store.taskByThread(bot.id, running.threadId)?.resolvedAt).toBeUndefined();
+  });
 });

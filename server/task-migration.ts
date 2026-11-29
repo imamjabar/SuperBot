@@ -73,7 +73,7 @@ export function planTaskMigration(input: TaskMigrationInput): TaskMigrationChang
 
 export interface TaskBootMigrationDeps {
   dataDir: string;
-  store: Pick<Store, "bots" | "patchTask" | "messagesFor">;
+  store: Pick<Store, "bots" | "patchTask">;
   oneMainChat: boolean;
   coordinator?: Pick<Coordinator, "node">;
   now?: () => number;
@@ -86,16 +86,12 @@ export function runTaskBootMigration(deps: TaskBootMigrationDeps): { ran: boolea
 
   const now = (deps.now ?? Date.now)();
   const jobFinished = (task: TaskRecord): boolean => {
+    if (task.busy || task.activity === "waiting-on-you") return false;
     const delegationId = task.openedBy?.delegationId;
-    if (!delegationId) return false;
-    const node = deps.coordinator?.node(delegationId);
-    if (node) return node.status === "completed" && node.question === undefined && !(node.cards && node.cards.length > 0);
-    // Assignments older than the coordinator's 30-day prune window still leave their result row in the parent chat.
-    const parentThreadId = task.openedBy?.threadId;
-    if (!parentThreadId) return false;
-    return deps.store.messagesFor(parentThreadId).some(
-      (message) => message.roomRequest?.id === delegationId && message.roomRequest.phase === "result" && message.tool?.ok === true,
-    );
+    const node = delegationId ? deps.coordinator?.node(delegationId) : undefined;
+    if (!node) return true;
+    return (node.status === "completed" || node.status === "failed" || node.status === "cancelled")
+      && node.question === undefined && !(node.cards && node.cards.length > 0);
   };
 
   const changes = planTaskMigration({ bots: deps.store.bots, oneMainChat: deps.oneMainChat, now, jobFinished });
