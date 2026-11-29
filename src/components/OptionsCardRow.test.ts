@@ -1,11 +1,15 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { StoreProvider, type Message } from "@/state/store";
 import { bubbleGroup, quietRow } from "./chat-bubble";
-import { optionsCardRow } from "./OptionsCardRow";
+import { optionsCardRow, preloadOptionsCards } from "./OptionsCardRow";
 import { richRowKind } from "./RichMessageRow";
+
+beforeAll(async () => {
+  await preloadOptionsCards();
+});
 
 const quiz: Message = { id: "quiz", role: "bot", kind: "options", at: 1, card: { title: "What do you mostly want help with?", subtitle: "Pick whatever's closest.", options: ["Work & projects"] } };
 const said: Message = { id: "u1", role: "user", kind: "text", at: 2, text: "Hi" };

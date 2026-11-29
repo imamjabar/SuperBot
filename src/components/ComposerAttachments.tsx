@@ -14,8 +14,10 @@ import {
   type ImageAttachment,
   type PasteAttachment,
 } from "@/lib/composer-attachments";
-import { AttachmentPreviewDialog, previewImage, type PreviewImage } from "./AttachmentPreview";
-import { CitationBadge } from "./CitationUI";
+import { previewImage, type PreviewImage } from "@/lib/local-file-save";
+import { lazyComponent } from "./lazy-component";
+const AttachmentPreviewDialog = lazyComponent(async () => (await import("./AttachmentPreviewDialog")).AttachmentPreviewDialog);
+const CitationBadge = lazyComponent(async () => (await import("./CitationUI")).CitationBadge);
 import { UploadProgressRing, useUploadRingVisible } from "./UploadProgressRing";
 import type { CitationAttachment } from "@/lib/citations";
 

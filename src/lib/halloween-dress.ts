@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { COSTUME_FOR_COLOR, isHalloweenBody, type BotBodyId } from "../../shared/bot-body";
+import { COSTUME_FOR_COLOR, isHalloweenBody, type BotBodyId } from "../../shared/bot-body-runtime";
 import type { MausColor } from "@/lib/mascot";
 
 export const HALLOWEEN_DRESS_KEY = "omb-halloween-dress";

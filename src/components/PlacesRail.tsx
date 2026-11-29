@@ -3,27 +3,24 @@
 // address. A right-click on a tile (or its row past eight) opens that place's menu: its colour, changed here for every
 // place whatever its server runs, and Remove from list for a server of the person's own (asked first).
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
-import { Laptop, MoreHorizontal, Plus, Search, Server } from "lucide-react";
+import { MoreHorizontal, Plus, Search, Server } from "lucide-react";
 import type { PlaceSwatch } from "../../electron/place-look.mjs";
 import type { PlaceColorOutcome } from "../../electron/place-look.mjs";
 import { track } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
-import { placeColor, placeColorFill } from "@/lib/place-look";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useBesideFramed } from "@/lib/chrome-rail";
-import { placeInitials, recolorPlace, removePlace, usePlaces, type RailPlace } from "@/lib/places";
+import { recolorPlace, removePlace, usePlaces, type RailPlace } from "@/lib/places";
 import { useDesktopCapabilities, windowFramed } from "./DesktopCapabilities";
 import { MENU_ROW, MENU_SHEET } from "./menu-recipe";
 import { PlaceAddSheet } from "./PlaceAddSheet";
+import { PlaceMark } from "./PlaceMark";
+export { PlaceMark };
 import { SwatchRadios } from "./SwatchRadios";
 
 /** Tiles before ⋯ opens the searchable list of every place. */
 export const RAIL_SHOWN = 8;
-/** A place's tile on the rail: a small rounded square, so the rail stays as thin as it can (36px). */
-const TILE = 24;
-/** A place's mark at any size: a rounded square, its corners in step with its size. */
-const tileRadius = (size: number) => Math.round(size * 0.3);
 
 /** A tile's words for its tooltip and a screen reader: the place, and that it needs the person when it does. A server of
  * the person's own says so. */
@@ -46,18 +43,6 @@ export function matchingPlaces(places: RailPlace[], query: string): RailPlace[] 
     const name = (place.kind === "computer" ? t("rail.thisComputer") : place.name).toLocaleLowerCase();
     return words.every((word) => name.includes(word));
   });
-}
-
-/** What a place's mark draws: its kind, its name's letters and its colour. */
-type MarkedPlace = Pick<RailPlace, "kind" | "name"> & { color?: string | null };
-
-export function PlaceMark({ place, size = TILE }: { place: MarkedPlace; size?: number }) {
-  const color = placeColor(place.color);
-  return <span aria-hidden="true"
-    className={cn("grid shrink-0 place-items-center font-semibold leading-none", color ? "text-white" : "bg-card text-ink")}
-    style={{ width: size, height: size, borderRadius: tileRadius(size), fontSize: Math.round(size * 0.4), ...(color ? { background: placeColorFill(color) } : {}) }}>
-    {place.kind === "computer" ? <Laptop size={Math.round(size * 0.46)} strokeWidth={1.75} /> : placeInitials(place.name)}
-  </span>;
 }
 
 /** A place's menu opens where it was asked for: beside its tile, or its row past eight. */

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, AtSign, Bell, CheckCircle2, CircleHelp, HandHelping, Info, KeyRound, LogIn, Newspaper, Pin, RotateCcw, Wallet, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, AtSign, CheckCircle2, CircleHelp, HandHelping, Info, KeyRound, LogIn, Newspaper, Pin, RotateCcw, Wallet, X, type LucideIcon } from "lucide-react";
 import { api, useStore, openThread, type Action } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -63,30 +63,7 @@ export function filterNotifications<T extends { botId: string }>(entries: T[], b
   return botId === ALL_BOTS ? entries : entries.filter((entry) => entry.botId === botId);
 }
 
-export function NotificationRail() {
-  const { state, dispatch } = useStore();
-  const unread = state.notifications.reduce((count, n) => count + (n.read ? 0 : 1), 0);
-  if (state.notificationsOpen) return null;
-  return (
-    <aside aria-label={t("notifications.title")} className="absolute right-0 top-1/2 z-20 -translate-y-1/2 rounded-l-lg border border-r-0 border-hairline/40 bg-panel p-1 shadow-sm">
-      <button
-        type="button"
-        onClick={() => dispatch({ type: "toggleNotifications" })}
-        aria-label={unread > 0 ? t("notifications.railUnread", { count: unread }) : t("notifications.title")}
-        title={t("notifications.title")}
-        aria-pressed={false}
-        className="relative flex size-8 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink"
-      >
-        <Bell size={17} />
-        {unread > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-ink">
-            {unread > 99 ? "99+" : unread}
-          </span>
-        )}
-      </button>
-    </aside>
-  );
-}
+export { NotificationRail } from "./NotificationRail";
 
 /** Marks entries read on the server; if that fails, reloads the feed so the UI shows what the server has. */
 export async function postNotificationRead(path: string, dispatch: (action: Action) => void): Promise<void> {

@@ -1,7 +1,7 @@
 import type { Bot, InstanceInfo } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
-import { InstanceProviderMark } from "./ProviderIcons";
+import { InstanceProviderMark } from "./InstanceProviderMark";
 
 export function botModel(bot: Pick<Bot, "modelSelection">, instances: InstanceInfo[]): { instance: InstanceInfo; label: string } | null {
   const instance = instances.find((item) => item.instanceId === bot.modelSelection.instanceId);

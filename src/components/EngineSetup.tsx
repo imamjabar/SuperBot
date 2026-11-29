@@ -8,33 +8,32 @@ import { DEVICE_SIGN_IN_COPY, DeviceSignIn, deviceSignInProvider } from "./Devic
 import { ClaudeSignIn } from "./ClaudeSignIn";
 import { RefreshEngines } from "./EngineLibrary";
 import { AppCopyNotice, AppCopySetup } from "./EngineAppCopy";
-import { installCommandFor, noteAppCopySwitch } from "@/state/engine-install";
+import { noteAppCopySwitch } from "@/state/engine-install";
+import {
+  apiKeySetup,
+  grokKeyInstead,
+  hasSavedApiKey,
+  installCommandFor,
+  isApiKeyEngine,
+  needsCli,
+  needsSignIn,
+  offersSignIn,
+  serverTerminal,
+} from "@/lib/engine-setup-state";
 
-export { installCommandFor };
+export {
+  grokKeyInstead,
+  hasSavedApiKey,
+  installCommandFor,
+  isApiKeyEngine,
+  needsCli,
+  needsSignIn,
+  offersSignIn,
+  serverTerminal,
+};
 import { keyEntry, keyForInstance, type KeyId } from "./keys/key-catalog";
 import { openKeySettings } from "./keys/key-focus";
 import { KeyRow, SavedKeyLine } from "./keys/KeyRow";
-
-export function needsSignIn(instance: InstanceInfo | undefined): boolean {
-  return instance?.snapshot.state === "available" && instance.snapshot.authenticated === false;
-}
-
-export function offersSignIn(instance: InstanceInfo | undefined): boolean {
-  return Boolean(instance && needsSignIn(instance) && instance.install
-    && !instance.snapshot.authenticationUnavailableReason && !apiKeySetup(instance));
-}
-
-export function needsCli(instance: InstanceInfo | undefined): boolean {
-  return instance?.snapshot.state !== "available";
-}
-
-export function serverTerminal(): boolean {
-  return Boolean(window.ogb?.openInstallTerminal) && window.ogb?.remoteClient?.active !== true;
-}
-
-export function grokKeyInstead(instance: InstanceInfo): boolean {
-  return instance.driverKind === "grokAgent" && needsCli(instance) && !serverTerminal();
-}
 
 export function CommandRow({
   command,
@@ -392,22 +391,6 @@ function ManagedEngineSetup({ instance, signInOnly }: { instance: InstanceInfo; 
       {error && <p className="text-caption text-danger">{error}</p>}
     </div>
   );
-}
-
-export function isApiKeyEngine(instance: InstanceInfo | undefined): boolean {
-  if (!instance || instance.access !== "api" || instance.managed) return false;
-  return instance.driverKind !== "claudeAgent" || Boolean(instance.snapshot.version);
-}
-
-export function hasSavedApiKey(instance: InstanceInfo): boolean {
-  return isApiKeyEngine(instance) && instance.snapshot.authenticated === true;
-}
-
-function apiKeySetup(instance: InstanceInfo): boolean {
-  if (!(isApiKeyEngine(instance) || instance.install?.settings === "connections") || instance.snapshot.authenticationUnavailableReason) return false;
-  // A key engine with its own CLI (DeepSeek Harness) is installed first, then given the key.
-  if (instance.snapshot.state !== "available") return !installCommandFor(instance.install);
-  return instance.snapshot.authenticated === false;
 }
 
 function inlineKey(instance: InstanceInfo): KeyId | undefined {

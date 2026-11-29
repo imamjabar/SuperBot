@@ -1,13 +1,15 @@
 import { AppWindow, Crosshair } from "lucide-react";
 import type { Message } from "@/state/store";
 import { t } from "@/lib/i18n";
-import { AppMessage } from "./app/AppMessage";
-import { BugReportNote } from "./BugReportNote";
-import { EmailCheckSuggestion } from "./EmailCheckSuggestion";
-import { GoalRunRow } from "./GoalRunCard";
-import { HelperKeySuggestion } from "./HelperKeySuggestion";
 import { MessageBoundary } from "./MessageBoundary";
-import { WidgetMessage } from "./widget/WidgetMessage";
+import { lazyComponent } from "./lazy-component";
+
+const AppMessage = lazyComponent(async () => (await import("./app/AppMessage")).AppMessage);
+const BugReportNote = lazyComponent(async () => (await import("./BugReportNote")).BugReportNote);
+const EmailCheckSuggestion = lazyComponent(async () => (await import("./EmailCheckSuggestion")).EmailCheckSuggestion);
+const GoalRunRow = lazyComponent(async () => (await import("./GoalRunCard")).GoalRunRow);
+const HelperKeySuggestion = lazyComponent(async () => (await import("./HelperKeySuggestion")).HelperKeySuggestion);
+const WidgetMessage = lazyComponent(async () => (await import("./widget/WidgetMessage")).WidgetMessage);
 
 export function richRowKind(message: Message): Message["kind"] {
   // MausBot's follow-up is text the model reads, drawn under its intro's card row (OptionsCardRow).

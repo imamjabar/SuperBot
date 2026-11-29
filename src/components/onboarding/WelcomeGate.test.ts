@@ -37,7 +37,10 @@ function render(component: () => ReactNode) {
     return tree;
   }
   const html = renderToStaticMarkup(createElement(Capture));
-  return { html, tree: tree as Node | null };
+  const element = tree as Node | null;
+  const type = element?.type;
+  const resolved = typeof type === "function" && "resolved" in type ? (type as { resolved: () => unknown }).resolved() : type;
+  return { html, tree: element ? { ...element, type: resolved } as Node : null };
 }
 const gate = (viewer: WelcomeViewer | null) => render(() => WelcomeGate({ viewer }));
 const flush = async () => {

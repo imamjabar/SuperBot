@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, Code2, Download, ExternalLink, Eye, LoaderCircle, RotateCcw } from "lucide-react";
-import { requestMessageFile, useLocalFileSave, type MessageAttachmentContext } from "./AttachmentPreview";
-import { TableDialog } from "./RichTable";
-import { readTableResponse } from "./TableFilePreview";
-import { PdfPreviewDialog } from "./PdfFilePreview";
+import { useRef, useState } from "react";
+import { Check, Download, ExternalLink, Eye, LoaderCircle, RotateCcw } from "lucide-react";
+import type { MessageAttachmentContext, useLocalFileSave } from "@/lib/local-file-save";
 import { isPdfFile } from "@/lib/pdf-preview";
 import { t } from "@/lib/i18n";
+import { lazyComponent } from "./lazy-component";
+
+const HtmlFilePreviewModal = lazyComponent(async () => (await import("./HtmlFilePreviewModal")).HtmlFilePreviewModal);
+const PdfPreviewDialog = lazyComponent(async () => (await import("./PdfFilePreview")).PdfPreviewDialog);
 
 export const HTML_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -35,15 +36,20 @@ export function useHtmlPreview(path: string, name: string, message?: MessageAtta
   const html = message !== undefined && (isHtmlFile(name) || isHtmlFile(path));
   const pdf = !html && message !== undefined && (isPdfFile(name) || isPdfFile(path));
   const kind = html ? ("html" as const) : pdf ? ("pdf" as const) : null;
+  const preload = () => {
+    if (html) void HtmlFilePreviewModal.preload().catch(() => {});
+    else if (pdf) void PdfPreviewDialog.preload().catch(() => {});
+  };
   return {
     html: html || pdf,
     kind,
+    preload,
     show: (event: { currentTarget: HTMLElement }) => {
       opener.current = event.currentTarget;
       setOpen(true);
     },
     dialog: open && message && html
-      ? <TableDialog title={name} returnFocus={opener.current} onClose={() => setOpen(false)}><HtmlFileContent key={`${message.threadId}:${message.messageId}:${path}`} path={path} name={name} message={message} /></TableDialog>
+      ? <HtmlFilePreviewModal path={path} name={name} message={message} returnFocus={opener.current} onClose={() => setOpen(false)} />
       : open && message && pdf
         ? <PdfPreviewDialog path={path} name={name} message={message} returnFocus={opener.current} onClose={() => setOpen(false)} />
         : null,
@@ -53,15 +59,25 @@ export function useHtmlPreview(path: string, name: string, message?: MessageAtta
 export function HtmlFileButton({ path, name, message }: { path: string; name: string; message: MessageAttachmentContext }) {
   const preview = useHtmlPreview(path, name, message);
   return <>
-    <button type="button" className="table-action" title={t("html.preview", { name })} aria-label={t("html.preview", { name })} onClick={preview.show}><Eye size={14} /></button>
+    <button
+      type="button"
+      className="table-action"
+      title={t("html.preview", { name })}
+      aria-label={t("html.preview", { name })}
+      onPointerEnter={preview.preload}
+      onFocus={preview.preload}
+      onClick={preview.show}
+    >
+      <Eye size={14} />
+    </button>
     {preview.dialog}
   </>;
 }
 
 /** A file chip's name button: an HTML or PDF file's name opens its preview, any other file's name saves it. */
 export function chipNameAction(preview: ReturnType<typeof useHtmlPreview>, save: ReturnType<typeof useLocalFileSave>, name: string, retryable: boolean) {
-  if (preview.kind === "pdf") return { onClick: preview.show, disabled: false, "aria-label": t("pdf.preview", { name }) };
-  if (preview.html) return { onClick: preview.show, disabled: false, "aria-label": t("html.preview", { name }) };
+  if (preview.kind === "pdf") return { onClick: preview.show, onPointerEnter: preview.preload, onFocus: preview.preload, disabled: false, "aria-label": t("pdf.preview", { name }) };
+  if (preview.html) return { onClick: preview.show, onPointerEnter: preview.preload, onFocus: preview.preload, disabled: false, "aria-label": t("html.preview", { name }) };
   return { onClick: () => void save.save(), disabled: save.state === "saving", "aria-label": retryable ? t("attach.retrySaveAria", { name }) : t("attach.saveAria", { name }) };
 }
 
@@ -91,45 +107,6 @@ export function OpenInBrowserButton({ source, name, onError }: { source: string;
     onError("");
     open(source, name).catch((reason: unknown) => onError(reason instanceof Error && reason.message ? reason.message : t("html.openFailed")));
   }}><ExternalLink size={14} /></button>;
-}
-
-function HtmlFileContent({ path, name, message }: { path: string; name: string; message: MessageAttachmentContext }) {
-  const [attempt, setAttempt] = useState(0);
-  const [source, setSource] = useState<string | null>(null);
-  const [error, setError] = useState<"size" | "load" | null>(null);
-  const [showSource, setShowSource] = useState(false);
-  const [openFailed, setOpenFailed] = useState("");
-  const save = useLocalFileSave(path, name, message);
-  useEffect(() => {
-    const controller = new AbortController();
-    setError(null);
-    setSource(null);
-    void (async () => {
-      try {
-        const response = await requestMessageFile(path, message, controller.signal);
-        const text = await readTableResponse(response, controller.signal, HTML_PREVIEW_MAX_BYTES);
-        if (!controller.signal.aborted) setSource(text);
-      } catch (reason) {
-        if (!controller.signal.aborted) setError(reason instanceof Error && reason.message === "size" ? "size" : "load");
-      }
-    })();
-    return () => controller.abort();
-  }, [path, message.threadId, message.messageId, attempt]);
-  if (error) return <div className="p-8 text-center text-sm"><p role="alert" className="mb-3 text-ink-secondary">{t(error === "size" ? "html.tooLarge" : "html.loadFailed")}</p><button type="button" className="rounded-lg border border-hairline px-3 py-2 hover:bg-raised" onClick={() => setAttempt(attempt + 1)}>{t("chat.retry")}</button></div>;
-  if (source === null) return <div role="status" className="flex items-center justify-center gap-2 p-12 text-sm text-ink-secondary"><LoaderCircle size={16} className="animate-spin" />{t("html.loading")}</div>;
-  return <div className="flex flex-col gap-2">
-    <div className="flex items-center justify-end gap-1">
-      <button type="button" className="table-action" aria-pressed={showSource} aria-label={t(showSource ? "html.rendered" : "html.source")} title={t(showSource ? "html.rendered" : "html.source")} onClick={() => setShowSource(!showSource)}>{showSource ? <Eye size={14} /> : <Code2 size={14} />}</button>
-      <button type="button" className="table-action" aria-label={t("html.reload")} title={t("html.reload")} onClick={() => setAttempt(attempt + 1)}><RotateCcw size={14} /></button>
-      <OpenInBrowserButton source={source} name={name} onError={setOpenFailed} />
-      <button type="button" className="table-action" aria-label={t("attach.saveAria", { name })} title={t("attach.saveAria", { name })} disabled={save.state === "saving"} onClick={() => void save.save()}><Download size={14} /></button>
-    </div>
-    {save.state === "failed" && <p role="alert" className="text-end text-caption text-danger">{save.reason}</p>}
-    {openFailed && <p role="alert" className="text-end text-caption text-danger">{openFailed}</p>}
-    {showSource
-      ? <pre className="h-[72dvh] overflow-auto rounded-lg border border-hairline/40 bg-inset p-3 text-caption leading-5 whitespace-pre-wrap break-words text-ink">{source}</pre>
-      : <HtmlPreviewFrame source={source} name={name} />}
-  </div>;
 }
 
 export function HtmlPreviewFrame({ source, name }: { source: string; name: string }) {

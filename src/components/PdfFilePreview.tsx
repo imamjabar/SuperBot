@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { LoaderCircle } from "lucide-react";
-import type { MessageAttachmentContext } from "./AttachmentPreview";
+import type { MessageAttachmentContext } from "@/lib/local-file-save";
 import { TableDialog } from "./RichTable";
 import { t } from "@/lib/i18n";
 

@@ -13,19 +13,11 @@ type PaletteEntry =
   | { kind: "room"; group: Group }
   | { kind: "message"; hit: SearchHit };
 
-const OPEN_EVENT = "omb:open-command-palette";
-
-export function openCommandPalette() {
-  window.dispatchEvent(new Event(OPEN_EVENT));
-}
+import { OPEN_COMMAND_PALETTE_EVENT, openCommandPalette } from "./command-palette-event";
+export { openCommandPalette };
 
 export function CommandPalette({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
-  const { state, dispatch } = useStore();
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [messageHits, setMessageHits] = useState<SearchHit[]>([]);
-  const [cursor, setCursor] = useState(0);
-  const selectedRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -36,12 +28,28 @@ export function CommandPalette({ onOpenChange }: { onOpenChange?: (open: boolean
     };
     const onOpen = () => setOpen(true);
     window.addEventListener("keydown", onKey);
-    window.addEventListener(OPEN_EVENT, onOpen);
+    window.addEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpen);
     return () => {
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener(OPEN_EVENT, onOpen);
+      window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpen);
     };
   }, []);
+
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [onOpenChange, open]);
+
+  if (!open) return null;
+  return <CommandPaletteDialog open={open} onClose={() => setOpen(false)} />;
+}
+
+export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { state, dispatch } = useStore();
+  const [query, setQuery] = useState("");
+  const [messageHits, setMessageHits] = useState<SearchHit[]>([]);
+  const [cursor, setCursor] = useState(0);
+  const selectedRef = useRef<HTMLButtonElement>(null);
+  const setOpen = (next: boolean) => { if (!next) onClose(); };
 
   useEffect(() => {
     if (!open) return;
@@ -49,10 +57,6 @@ export function CommandPalette({ onOpenChange }: { onOpenChange?: (open: boolean
     setMessageHits([]);
     setCursor(0);
   }, [open]);
-
-  useEffect(() => {
-    onOpenChange?.(open);
-  }, [onOpenChange, open]);
 
   const q = query.trim().toLowerCase();
 

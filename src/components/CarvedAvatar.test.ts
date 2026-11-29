@@ -1,9 +1,13 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { CarvedAvatar, REST_POSE, carvedFills, carvedGeometry } from "./CarvedAvatar";
-import { MausAvatar } from "./Avatar";
+import { MausAvatar, preloadCarvedAvatar } from "./Avatar";
+
+beforeAll(async () => {
+  await preloadCarvedAvatar();
+});
 import { HALLOWEEN_BODIES, HALLOWEEN_BODY_IDS } from "../../shared/halloween-bodies";
 import { MAUS_COLORS } from "@/lib/mascot";
 

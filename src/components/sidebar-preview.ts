@@ -1,4 +1,4 @@
-import { approvalCardOutcome } from "./ApprovalCard";
+import { approvalCardOutcome } from "@/lib/approval-outcome";
 import type { Bot, Group, InstanceInfo, Message } from "@/state/store";
 import type { RoutineRunCardData } from "../../shared/routine-run";
 import { peerLine } from "@/lib/peer-message";

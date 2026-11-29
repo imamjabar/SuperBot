@@ -4,9 +4,11 @@ import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { useStore, type Bot } from "@/state/store";
 import { approvalModeFor, type ApprovalMode } from "../../shared/approval-mode";
 import type { ApprovalModeSelector } from "./ApprovalModeSelector";
-import { CommandAllowlistDialog } from "./CommandAllowlistDialog";
 import { useDesktopCapabilities } from "./DesktopCapabilities";
 import { LocalComputerAutoWarning } from "./LocalComputerAutoWarning";
+import { lazyComponent } from "./lazy-component";
+
+const CommandAllowlistDialog = lazyComponent(async () => (await import("./CommandAllowlistDialog")).CommandAllowlistDialog);
 
 export type ApprovalChoice = ComponentProps<typeof ApprovalModeSelector>;
 

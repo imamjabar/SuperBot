@@ -55,6 +55,7 @@ vi.mock("./MenuMotion", async (importOriginal) => ({
   useMenuMotion: (open: boolean) => ({ shown: open, closing: false, className: "", exitProps: {} }),
 }));
 vi.mock("./VoiceSetupDialog", () => ({
+  preloadVoiceSetupDialog: () => Promise.resolve(),
   VoiceSetupDialog: (props: Record<string, unknown>) => {
     fixture.dialog = props;
     return createElement("div", { "data-voice-setup-stub": (props.bot as Bot).id });

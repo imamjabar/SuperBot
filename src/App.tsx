@@ -3,41 +3,39 @@ import { ChevronLeft, Loader2, Menu } from "lucide-react";
 import { openBot, StoreProvider, useStore } from "@/state/store";
 import { nextShortcutBot, shortcutBots, shownBotIds } from "@/lib/sidebar-shortcut-order";
 import { useWelcomeViewer, WelcomeGate } from "@/components/onboarding/WelcomeGate";
-import { MausBotWelcome } from "@/components/MausBotWelcome";
+import { MausBotWelcome } from "@/components/mausbot-welcome-due";
 import { spotlightsQuiet, type WelcomeViewer } from "@/lib/onboarding";
 import { FirstConversationTour } from "@/components/onboarding/FirstConversationTour";
-import { GuidedTour } from "@/components/onboarding/GuidedTour";
 import { LiveCallHost } from "@/components/LiveCallHost";
 import { ThreadRefsProvider } from "@/components/ThreadRefs";
 import { initAnalytics } from "@/lib/analytics";
 import { parseComputerHelp } from "@/lib/computer-control";
 import { Sidebar } from "@/components/Sidebar";
 import { ChatView } from "@/components/ChatView";
-import { GroupView } from "@/components/GroupView";
 import { SIDEBAR_AND_PANEL_FIT, SIDEBAR_INLINE, TWO_SIDE_PANELS_FIT, useMediaQuery } from "@/lib/use-media-query";
 import { preloadConnectedApps } from "@/lib/connected-apps";
 import {
-  ActivityPanel, BotSettingsDialog, ComputerPanel, InspectorPanel, KeyboardShortcutsModal, LocalVmWorkspace,
-  PluginsPanel, preloadScreens, RemoteAgentSettingsPanel, RemoteDesktopPanel, RoomPanel, SettingsModal, TeamMapPage, TriggersPage,
+  ActivityPanel, BotChatSheet, BotSettingsDialog, ComputerPanel, EmptyChatShell, GroupView, GuidedTour, InspectorPanel, KeyboardShortcutsModal, LocalVmWorkspace,
+  NoEngines, NotificationsPanel, PairPage, PluginsPanel, preloadScreens, RemoteAgentSettingsPanel, RemoteDesktopPanel, RoomPanel, SettingsModal, TeamMapPage, TriggersPage, WebPanelPage,
 } from "@/components/lazy-screens";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useRoomPanelShown } from "@/lib/room-panel";
-import { WorkspaceBackupRecovery } from "@/components/WorkspaceBackupSettings";
-import { NotificationRail, NotificationsPanel } from "@/components/NotificationsPanel";
+import { WorkspaceBackupRecovery } from "@/components/WorkspaceBackupRecovery";
+import { NotificationRail } from "@/components/NotificationRail";
 import { useNotificationFeed } from "@/lib/notification-preferences";
-import { UpdateBanner } from "@/components/UpdateBanner";
+import { useUpdaterState } from "@/lib/updater";
+import { lazyComponent } from "@/components/lazy-component";
+const LazyUpdateBanner = lazyComponent(async () => (await import("@/components/UpdateBanner")).UpdateBanner);
+const LazyPlacesRail = lazyComponent(async () => (await import("@/components/PlacesRail")).PlacesRail);
 import { AppNotices } from "@/components/AppNotices";
 import { LiveConnectionStrip } from "@/components/LiveConnectionStrip";
 import { HomeLine } from "@/components/HomeLine";
 import { inboxVersion, useInboxLoader } from "@/state/inbox";
-import { PlacesRail } from "@/components/PlacesRail";
 import { DesktopCapabilitiesProvider, useCaptionChrome, useDesktopCapabilities, WindowDragStrip, windowFramed } from "@/components/DesktopCapabilities";
 import { WindowCaptionButtons } from "@/components/WindowCaptionButtons";
 import { WindowFrameBar } from "@/components/WindowFrameBar";
 import { cn } from "@/lib/cn";
-import { NoEngines } from "@/components/NoEngines";
-import { EmptyChatShell } from "@/components/onboarding/EmptyChatShell";
-import { CommandPalette } from "@/components/CommandPalette";
+import { CommandPaletteHost } from "@/components/CommandPaletteHost";
 import { t } from "@/lib/i18n";
 import { botCycleStep, shouldOpenKeyboardShortcuts } from "@/lib/keyboard-shortcuts";
 import { effectiveLanguage, useLanguageChoice, usePageLanguage } from "@/lib/language-preference";
@@ -54,9 +52,16 @@ import { loadingLine } from "@/lib/app-loading";
 import { useAiSwitchKeeper } from "@/lib/ai-switch";
 import { useChiefStepOpen } from "@/lib/default-bot";
 import { SESSION_ENDED_REASON, useSessionEnded } from "@/lib/session-ended";
-import { PairPage } from "./pair/PairPage";
-import { WebPanelPage } from "@/components/WebPanelPage"; import { BotChatSheet } from "@/components/BotChatSheet";
+import { useBotChatTarget } from "@/state/bot-chat-sheet";
 import { QuitGuardPill } from "@/components/QuitGuardPill";
+
+function UpdateBannerSlot({ sidebarIndicator }: { sidebarIndicator: boolean }) {
+  const s = useUpdaterState();
+  if (!s) return null;
+  const idle = s.status === "idle" || s.status === "checking" || s.status === "downloading" || s.status === "preparing";
+  if (idle && !s.updated) return null;
+  return <LazyUpdateBanner sidebarIndicator={sidebarIndicator} />;
+}
 
 function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   useKeyboardInset();
@@ -262,7 +267,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
 
   const framed = windowFramed(capabilities);
   const strips = <>
-    <UpdateBanner sidebarIndicator={framed || (!calendarFocus && (sidebarInline || drawerOpen))} />
+    <UpdateBannerSlot sidebarIndicator={framed || (!calendarFocus && (sidebarInline || drawerOpen))} />
     <LiveConnectionStrip connected={state.connected} hydrated={state.hydrated === true} />
     <HomeLine />
     <AppNotices quiet={paletteOpen || drawerOpen || Boolean(localVmWorkspaceBotId)} viewer={viewer} />
@@ -290,7 +295,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
           className="absolute inset-0 z-30 bg-black/50 md:hidden"
         />
       )}
-      {!calendarFocus && <PlacesRail />}
+      {!calendarFocus && typeof window !== "undefined" && !window.ogb?.remoteClient?.active && Boolean(window.ogb?.workspaces?.places) && <LazyPlacesRail />}
       {/* A framed window shows the app, its sidebar and the chat or page, as one square pane under the top bar and beside
           the window's rail, running to the window's right and bottom edges. */}
       <div data-window-card={framed ? "" : undefined}
@@ -374,7 +379,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         />
       )}
       {/* After the modals: same z-50 tier, so DOM order keeps the palette on top. */}
-      <CommandPalette onOpenChange={setPaletteOpen} />
+      <CommandPaletteHost onOpenChange={setPaletteOpen} />
       {/* Blink resolves -webkit-app-region in DOM order, so this no-drag twin after the headers cuts the drawer button back out. */}
       {!calendarFocus && <span
         aria-hidden
@@ -392,6 +397,17 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   );
 }
 
+function ConditionalOverlays() {
+  const { state } = useStore();
+  const botChatTarget = useBotChatTarget();
+  return (
+    <>
+      {state.tourOpen && <GuidedTour />}
+      {botChatTarget && <BotChatSheet />}
+    </>
+  );
+}
+
 function Application() {
   useEffect(() => {
     initAnalytics();
@@ -405,9 +421,9 @@ function Application() {
         </ThreadRefsProvider>
         <WelcomeGate viewer={viewer} />
         <MausBotWelcome viewer={viewer} />
-        <GuidedTour />
+        <ConditionalOverlays />
         <LiveCallHost />
-        <FirstConversationTour quiet={spotlightsQuiet(viewer)} /><BotChatSheet />
+        <FirstConversationTour quiet={spotlightsQuiet(viewer)} />
       </StoreProvider>
     </DesktopCapabilitiesProvider>
   );

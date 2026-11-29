@@ -225,7 +225,6 @@ function emitTs(): string {
       `  },`,
     ].join("\n")
   })
-  const ids = BAKED.map((body) => quote(body.id)).join(", ")
   return `/**
  * The Halloween bodies a bot can wear.
  *
@@ -236,10 +235,8 @@ function emitTs(): string {
  * carved face. Paths are in a 240-unit square centred on x = 120.
  */
 
-/** Every Halloween body id, in the order the picker shows them. */
-export const HALLOWEEN_BODY_IDS = [${ids}] as const;
-
-export type HalloweenBodyId = (typeof HALLOWEEN_BODY_IDS)[number];
+import type { HalloweenBodyId } from "./halloween-body-ids.ts";
+export { HALLOWEEN_BODY_IDS, type HalloweenBodyId } from "./halloween-body-ids.ts";
 
 export interface HalloweenEyes {
   /** Rest position of the pair's centre. */

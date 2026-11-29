@@ -14,14 +14,10 @@
  * with no adapter in between.
  */
 
-import { z } from "zod";
-
 /** Every selectable body id, in the order the picker shows them. */
 export const MASCOT_BODY_IDS = ["cursor", "blob", "circle", "squircle", "capsule", "drop", "shield", "hexagon", "diamond", "star"] as const;
 
 export type MascotBodyId = (typeof MASCOT_BODY_IDS)[number];
-
-export const mascotBodySchema = z.enum(MASCOT_BODY_IDS);
 
 export interface MascotBody {
   id: MascotBodyId;
@@ -125,5 +121,5 @@ export const MASCOT_BODIES: Record<MascotBodyId, MascotBody> = {
 
 /** Runtime-safe read of an untrusted persisted or streamed body id. */
 export function botMascotBody(value: unknown): MascotBodyId {
-  return mascotBodySchema.safeParse(value).data ?? DEFAULT_MASCOT_BODY;
+  return (MASCOT_BODY_IDS as readonly unknown[]).includes(value) ? (value as MascotBodyId) : DEFAULT_MASCOT_BODY;
 }

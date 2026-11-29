@@ -2,7 +2,7 @@ import { Globe, Puzzle, UsersRound, Zap } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 
 import { useAppTriggers } from "@/lib/app-triggers";
-import { automationsFrom, hasUnseenProblemRun } from "@/lib/automations";
+import { hasUnseenAutomationProblem } from "@/lib/automation-attention";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
@@ -89,9 +89,9 @@ export function useAutomationsNeedYou(): boolean {
   const { state } = useStore();
   const appTriggers = useAppTriggers();
   const routinesOnly = typeof window !== "undefined" && window.ogb?.remoteClient?.active === true;
-  const unseenProblem = useMemo(() => hasUnseenProblemRun(automationsFrom({
+  const unseenProblem = useMemo(() => hasUnseenAutomationProblem({
     routines: state.routines, webhooks: routinesOnly ? [] : state.webhooks, appTriggers: appTriggers.triggers, runs: state.routineRuns, bots: state.bots,
-  })), [state.routines, state.webhooks, appTriggers.triggers, state.routineRuns, state.bots, routinesOnly]);
+  }), [state.routines, state.webhooks, appTriggers.triggers, state.routineRuns, state.bots, routinesOnly]);
   return unseenProblem || appTriggers.triggers.some((trigger) => trigger.enabled && trigger.problem);
 }
 

@@ -8,7 +8,7 @@ import { VoiceSettings } from "./VoiceSettings";
 import { Switch } from "./SettingsPrimitives";
 import { BotAvatar } from "./Avatar";
 import { imageAttachmentFromFile } from "@/lib/composer-attachments";
-import { botAvatarUrlFromStoredPath } from "../../shared/bot-avatar";
+import { botAvatarUrlFromStoredPath } from "../../shared/bot-avatar-runtime";
 import { BOT_PROFILE_LIMITS } from "../../shared/bot-profile";
 
 type RemoteProfilePatch = Partial<
