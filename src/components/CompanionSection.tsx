@@ -382,6 +382,7 @@ export function CompanionSection({ profileEmail = "", focusRequest = 0 }: { prof
                   disabled={c.accountBusy}
                   onClick={() => {
                     void import("@/lib/transcript-cache").then(({ clearTranscriptCache }) => clearTranscriptCache());
+                    void import("@/state/thread-switch-cache").then(({ clearThreadSwitchCache }) => clearThreadSwitchCache());
                     void c.accountAct((remote) => remote.signOut());
                   }}
                   className="flex shrink-0 items-center gap-1.5 rounded-lg border border-hairline/40 px-2.5 py-1.5 text-caption text-ink-secondary hover:bg-control hover:text-ink disabled:opacity-40"

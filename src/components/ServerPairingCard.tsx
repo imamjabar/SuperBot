@@ -126,6 +126,7 @@ export function ServerPairingCard({ initialSession = null, initialPairingCodes =
     try {
       await api(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
       void import("@/lib/transcript-cache").then(({ clearTranscriptCache }) => clearTranscriptCache());
+      void import("@/state/thread-switch-cache").then(({ clearThreadSwitchCache }) => clearThreadSwitchCache());
       await loadDevices();
     } catch (e) {
       setError(t("remote.serverPairing.error", { error: e instanceof Error ? e.message : String(e) }));

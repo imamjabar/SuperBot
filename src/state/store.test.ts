@@ -299,6 +299,93 @@ describe("independent bot threads", () => {
     expect(currentTaskBot(state.bots[0]!).modelSelection.model).toBe("other-model");
   });
 
+  it("applies optimistic switch snapshot, restores on failure, and merges on server confirmation", () => {
+    const cached: Message = { id: "second-cached", role: "user", kind: "text", text: "Cached", at: 2 };
+    const optimistic = { messages: [cached], hasMore: true, activeLeafId: cached.id, pinnedMessageId: cached.id };
+    const origin = { ...bot, hasMore: false, pinnedMessageId: "first-message" };
+    const base = { ...start(), bots: [origin] };
+
+    const swapped = reducer(base, { type: "switchTask", botId: bot.id, threadId: "second", optimistic });
+    expect(swapped.bots[0]).toMatchObject({
+      threadId: "second",
+      switchingTo: "second",
+      awaitingThreadSnapshot: true,
+      messages: [cached],
+      hasMore: true,
+      activeLeafId: cached.id,
+      pinnedMessageId: cached.id,
+      switchedFrom: {
+        threadId: "first",
+        messages: origin.messages,
+        hasMore: false,
+        activeLeafId: "first-message",
+        pinnedMessageId: "first-message",
+      },
+    });
+
+    const failed = reducer(swapped, { type: "switchTaskFailed", botId: bot.id, threadId: "second" });
+    expect(failed.bots[0]).toMatchObject({
+      threadId: "first",
+      messages: origin.messages,
+      hasMore: false,
+      activeLeafId: "first-message",
+      pinnedMessageId: "first-message",
+      awaitingThreadSnapshot: false,
+    });
+    expect(failed.bots[0]?.switchingTo).toBeUndefined();
+    expect(failed.bots[0]?.switchedFrom).toBeUndefined();
+
+    const newer: Message = { id: "second-fresh", role: "bot", kind: "text", text: "Fresh", at: 3 };
+    const confirmed = reducer(swapped, {
+      type: "taskSwitched",
+      bot: { ...origin, threadId: "second", messages: [{ ...cached }, newer], hasMore: false, activeLeafId: newer.id },
+    });
+    expect(confirmed.bots[0]).toMatchObject({
+      threadId: "second",
+      hasMore: false,
+      activeLeafId: newer.id,
+      awaitingThreadSnapshot: false,
+    });
+    expect(confirmed.bots[0]?.switchingTo).toBeUndefined();
+    expect(confirmed.bots[0]?.switchedFrom).toBeUndefined();
+    expect(confirmed.bots[0]?.messages).toEqual([cached, newer]);
+    expect(confirmed.bots[0]?.messages[0]).toBe(cached);
+  });
+
+  it("buffers target events during optimistic switch and preserves switchedFrom across hydrate", () => {
+    const cached: Message = { id: "second-cached", role: "user", kind: "text", text: "Cached", at: 2 };
+    let state = reducer(start(), {
+      type: "switchTask",
+      botId: bot.id,
+      threadId: "second",
+      optimistic: { messages: [cached], activeLeafId: cached.id },
+    });
+    const racing: Message = { id: "second-racing", role: "bot", kind: "text", text: "Racing", at: 3, parentId: cached.id };
+    state = reducer(state, { type: "messageAdded", threadId: "second", message: racing });
+    expect(state.bots[0]?.messages).toEqual([cached]);
+    expect(state.backgroundThreadEvents.second).toHaveLength(1);
+
+    const hydrated = reducer(state, {
+      type: "hydrate",
+      bots: [bot],
+      groups: [],
+      computerControl: {},
+      preserveNavigation: true,
+      navigationSince: {},
+    });
+    expect(hydrated.bots[0]?.threadId).toBe("second");
+    expect(hydrated.bots[0]?.switchedFrom?.threadId).toBe("first");
+    expect(hydrated.bots[0]?.awaitingThreadSnapshot).toBe(true);
+
+    const settled = reducer(state, {
+      type: "taskSwitched",
+      bot: { ...bot, threadId: "second", messages: [cached], activeLeafId: cached.id },
+    });
+    expect(settled.bots[0]?.messages).toEqual([cached, racing]);
+    expect(settled.bots[0]?.switchedFrom).toBeUndefined();
+    expect(settled.bots[0]?.awaitingThreadSnapshot).toBe(false);
+  });
+
   it("can start a new thread while another waits and cancels only the pinned queue", () => {
     const opened = reducer(start(), { type: "newTask", botId: bot.id });
     expect(opened.selectedId).toBe(bot.id);

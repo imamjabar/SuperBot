@@ -894,7 +894,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
   const hasMore = Boolean(bot.hasMore);
   const speakerViewer = null;
   const oneChat = useOneMainChat();
-  const currentTask = bot.tasks?.find((task) => task.threadId === bot.threadId), jobView = isOwnJobThread(currentTask, bot.id) || !personWritesHere({ threadId: bot.threadId, mainThreadId: profile.mainThreadId }, oneChat);
+  const currentTask = bot.tasks?.find((task) => task.threadId === bot.threadId), jobView = isOwnJobThread(currentTask, bot.id) || !personWritesHere({ threadId: bot.threadId, mainThreadId: profile.mainThreadId }, oneChat), switching = Boolean(bot.switchingTo && bot.switchingTo !== bot.threadId);
   const rows = useMemo<ChatRows>(
     () => ({ botId: bot.id, threadId: bot.threadId, botName: bot.name, botColor: bot.color, voiceId: bot.voice, tts, localVoice, hasMore, bots, mentionPeers, mentionPerson: { profileName: state.config?.profile?.name }, focus, showToolCalls, locale, dispatch, onBranch, bubbleStyle, conversational: isConversational(bot.replyStyle), simple: !advanced, openedAt, speakerViewer, readOnlyJob: jobView }),
     [bot.id, bot.threadId, bot.name, bot.color, bot.voice, tts, localVoice, hasMore, bots, mentionPeers, state.config?.profile?.name, focus, showToolCalls, locale, dispatch, onBranch, bubbleStyle, bot.replyStyle, advanced, openedAt, speakerViewer, jobView],
@@ -1154,12 +1154,13 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
           ref={transcriptRef}
           // Simple mode spaces groups 16px apart, Advanced 12px.
           data-simple-rows={advanced ? undefined : ""}
-          className="glass-scroller-content chat-column relative flex w-full flex-col gap-3 data-[simple-rows]:gap-4 max-sm:data-[simple-rows]:gap-3"
+          className="glass-scroller-content chat-column relative flex w-full flex-col gap-3 data-[simple-rows]:gap-4 max-sm:data-[simple-rows]:gap-3 transition-opacity aria-busy:opacity-60"
           style={{ paddingBottom: composerDock.pad }}
           role="log"
           // off: a polite log re-reads every tick and chip while the bot works; TranscriptAnnouncer speaks once when
           // done.
           aria-live="off"
+          aria-busy={switching || undefined}
           aria-label={t("chat.conversationWith", { name: bot.name })}
         >
           {olderPending ? (
@@ -1261,11 +1262,11 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
         </div>
       )}
       <LiveCallBarSlot bot={bot} />
-      {jobView ? (
-        <JobViewFooter onBackToMain={() => openBot(dispatch, profile)} />
+      {jobView && !switching ? (
+        <JobViewFooter pending={Boolean(bot.switchingTo)} onBackToMain={() => openBot(dispatch, profile)} />
       ) : (
       <Composer
-        key={bot.threadId}
+        key={bot.switchingTo ?? bot.threadId}
         bot={profile}
         replyTo={replyTo}
         replyQuote={replyQuote}
@@ -1277,7 +1278,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
           : undefined}
       />
       )}
-      {!jobView && (
+      {!jobView && !switching && (
       <>
       <AskSelectionPill viewportRef={scrollRef} onAsk={replyById} />
       <CitationSelectionSlot

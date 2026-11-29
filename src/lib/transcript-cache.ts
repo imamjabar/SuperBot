@@ -488,7 +488,7 @@ export function createTranscriptCache(
     writeOfflineShell(snapshot: { bots: readonly Bot[]; groups: readonly Group[]; sections: readonly string[] }): Promise<void> {
       // Strip messages from the shell snapshot: messages live exclusively in per-thread cache records.
       const shell: OfflineShellSnapshot = {
-        bots: snapshot.bots.map((bot) => ({ ...bot, messages: [] })),
+        bots: snapshot.bots.map(({ switchedFrom: _switchedFrom, ...bot }) => ({ ...bot, messages: [] })),
         groups: snapshot.groups.map((group) => ({ ...group, messages: [] })),
         sections: [...snapshot.sections],
         savedAt: now(),
