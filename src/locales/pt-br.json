@@ -1734,6 +1734,7 @@
   "composer.dictation.disabled": "Ative o Ditado em Ajustes do Sistema → Teclado e tente novamente.",
   "composer.dictation.failed": "Não foi possível iniciar o ditado. Tente novamente.",
   "composer.dictation.unavailable": "O ditado não está disponível nesta versão.",
+  "composer.dictation.browserPermission": "Permita o acesso ao microfone para este site no navegador e tente de novo.",
   "composer.dictation.start": "Iniciar o ditado",
   "composer.dictation.stop": "Parar o ditado",
   "composer.dictation.stopHint": "Parar o ditado (Esc)",

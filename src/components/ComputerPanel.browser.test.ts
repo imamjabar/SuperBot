@@ -83,7 +83,7 @@ describe("Computer panel Works on", () => {
 
   it("lists this computer and a private desktop on a desktop or self-hosted server", () => {
     const markup = computerTab({});
-    expect(places(markup)).toEqual(["Auto", "Cloud desktop", "Private desktop", "This computer", "Browser", "Off"]);
+    expect(places(markup)).toEqual(["Auto", "Private desktop", "This computer", "Browser", "Off"]);
     expect(markup).toContain("Choose where this bot works.</p>");
   });
 });

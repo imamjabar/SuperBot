@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Simple mode's composer: one pill with a round + (attach, Work until done or Finish together, Teach a task), a chip for a
-// mode only while this conversation turns it on, and one round button in the bot's tone that calls, sends or stops.
+// mode only while this conversation turns it on, and one round button in the bot's tone that sends or stops.
 // Advanced keeps its row of buttons.
 import { createElement } from "react";
 import { flushSync } from "react-dom";
@@ -8,16 +8,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Group } from "@/state/store";
 import { restoreComposerDraft } from "@/lib/drafts";
-import { setCallMode } from "@/lib/call-mode";
-import { userBubbleTone } from "@/lib/user-bubble-tone";
 import { BOT_BUTTON, botButtonTone } from "@/lib/bot-button";
 
 const fixture = vi.hoisted(() => ({
   advanced: false,
   agentsMcp: true,
   dispatch: vi.fn(),
-  call: null as Record<string, unknown> | null,
-  groupCall: null as Record<string, unknown> | null,
   liveCall: null as unknown,
   config: undefined as unknown,
 }));
@@ -34,14 +30,6 @@ vi.mock("@/state/store", async (importOriginal) => {
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => true }));
 vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => fixture.advanced, setAdvancedMode: vi.fn() }));
-vi.mock("./CallView", () => ({ CallButton: (props: Record<string, unknown>) => {
-  fixture.call = props;
-  return null;
-} }));
-vi.mock("./GroupCallButton", () => ({ GroupCallButton: (props: Record<string, unknown>) => {
-  fixture.groupCall = props;
-  return null;
-} }));
 
 import { Composer } from "./Composer";
 
@@ -89,9 +77,6 @@ beforeEach(() => {
   fixture.agentsMcp = true;
   fixture.liveCall = null;
   fixture.config = undefined;
-  setCallMode("turns");
-  fixture.call = null;
-  fixture.groupCall = null;
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
   for (const id of [`bot:${bot.id}:${bot.threadId}`, `group:${room.id}:${room.threadId}`]) restoreComposerDraft(id, { text: "", attachments: [] });
@@ -109,7 +94,7 @@ afterEach(() => {
 });
 
 describe("the Simple composer in a bot chat", () => {
-  it("is one pill: a round + with three rows, the field, and one round button in the bot's tone", () => {
+  it("is one pill: a round + with three rows, the field, and a round button in the bot's tone once there is something to do", () => {
     render({ bot });
     expect(plus()?.getAttribute("aria-label")).toBe("Add");
     const pill = container.querySelector('[data-tour="composer"]')!.className.split(" ");
@@ -122,8 +107,6 @@ describe("the Simple composer in a bot chat", () => {
     expect(container.querySelector('button[aria-label="Attach a file"]')).toBeNull();
     expect(container.querySelector("[data-goal-chip]")).toBeNull();
     expect(container.querySelector("[data-approval-chip]")).toBeNull();
-    const tone = userBubbleTone("purple");
-    expect(fixture.call).toMatchObject({ bot: { id: "atlas" }, placement: "composer", fill: tone.background, ink: tone.ink });
     openPlus();
     expect([...menu()!.querySelectorAll("[data-menu-key]")].map((row) => row.getAttribute("data-menu-key"))).toEqual(["attach", "goal", "teach"]);
     expect([...menu()!.querySelectorAll("[data-menu-key]")].map((row) => row.textContent)).toEqual(["Attach files", "Work until done", "Teach a task"]);
@@ -190,7 +173,6 @@ describe("the Simple composer in a bot chat", () => {
     expect(send.className.split(" ")).toContain("size-7");
     expectBotButton(send, "purple");
     expect(send.className).not.toMatch(/\bbg-accent\b|brightness/);
-    expect(fixture.call).toBeNull();
     render({ bot: { ...bot, color: "yellow" } });
     expectBotButton(sendButton(), "yellow");
   });
@@ -201,7 +183,6 @@ describe("the Simple composer in a bot chat", () => {
     const slot = container.querySelector<HTMLButtonElement>('[data-composer-stop="slot"]')!;
     expect(slot.getAttribute("aria-label")).toBe("Stop this turn");
     expectBotButton(slot, "purple");
-    expect(fixture.call).toBeNull();
     click(slot);
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "interrupt", botId: "atlas", threadId: "atlas-thread" });
 
@@ -259,7 +240,6 @@ describe("the Simple composer in a group chat", () => {
     render({ group: room, members: [bot, peer] });
     expect(container.querySelector("[data-goal-chip]")).toBeNull();
     expect(container.querySelector("textarea")!.getAttribute("placeholder")).toBe("Message Launch planning");
-    expect(fixture.groupCall).toMatchObject({ group: { id: "room" }, placement: "composer", fill: "var(--color-accent)", ink: "var(--color-accent-ink)" });
     restoreComposerDraft(`group:${room.id}:${room.threadId}`, { text: "hello room", attachments: [] });
     render({ group: room, members: [bot, peer] });
     const send = sendButton()!;
@@ -287,15 +267,13 @@ describe("the Simple composer in a group chat", () => {
 });
 
 describe("the Advanced composer", () => {
-  it("keeps the paperclip, the approval shield and the split call button, with no +, on Simple's floating surface", () => {
+  it("keeps the paperclip and the approval shield, with no +, on Simple's floating surface", () => {
     fixture.advanced = true;
     render({ bot });
     expect(plus()).toBeNull();
     expect(container.querySelector('[data-tour="composer"]')!.className.split(" ")).toEqual(expect.arrayContaining(["rounded-2xl", "bg-composer", "ring-[0.5px]", "shadow-(--shadow-float)"]));
     expect(container.querySelector('button[aria-label="Attach a file"]')).not.toBeNull();
     expect(container.querySelector('[aria-haspopup="menu"][aria-label$="for Claude"]')).not.toBeNull();
-    expect(fixture.call).toMatchObject({ placement: "composer" });
-    expect(fixture.call?.fill).toBeUndefined();
     expect(container.querySelector("[data-composer-backdrop]")!.className.split(" ")).toContain("top-1/2");
   });
 
@@ -337,11 +315,10 @@ describe("the Advanced composer", () => {
     expect(sendButton()!.style.backgroundColor).toBe("var(--color-accent)");
   });
 
-  it("keeps the room's Goal chip and its header call button", () => {
+  it("keeps the room's Goal chip", () => {
     fixture.advanced = true;
     render({ group: room, members: [bot, peer] });
     expect(container.querySelector('[aria-label="Finish together"]')?.getAttribute("aria-pressed")).toBe("false");
-    expect(fixture.groupCall).toBeNull();
   });
 
   describe("with a message longer than one line", () => {

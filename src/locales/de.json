@@ -978,6 +978,7 @@
   "composer.error.clipboardImage": "Das Bild aus der Zwischenablage ließ sich nicht lesen. Häng stattdessen die Bilddatei an.",
   "composer.dictation.macOnly": "Diktieren gibt es vorerst nur unter macOS.",
   "composer.dictation.unavailable": "Diktieren ist in diesem Build nicht verfügbar.",
+  "composer.dictation.browserPermission": "Erlaube in deinem Browser den Mikrofonzugriff für diese Seite und versuche es dann noch einmal.",
   "composer.dictation.start": "Diktieren starten",
   "composer.dictation.stop": "Diktieren stoppen",
   "composer.dictation.stopHint": "Diktieren stoppen (Esc)",

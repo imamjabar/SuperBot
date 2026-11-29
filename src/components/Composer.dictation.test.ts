@@ -20,7 +20,6 @@ vi.mock("@/state/store", async (importOriginal) => {
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/use-slash-skills", () => ({ useSlashSkills: () => [] }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => false }));
-vi.mock("./CallView", () => ({ CallButton: () => null }));
 // A whole capabilities object: Advanced mode (on whenever a saved draft exists) renders the place chip, which reads
 // host.platform.
 vi.mock("./DesktopCapabilities", async () => {

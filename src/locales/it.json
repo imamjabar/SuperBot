@@ -1690,6 +1690,7 @@
   "composer.dictation.disabled": "Attiva Dettatura in Impostazioni di Sistema → Tastiera, poi riprova.",
   "composer.dictation.failed": "La dettatura non è partita. Riprova.",
   "composer.dictation.unavailable": "La dettatura non è disponibile in questa versione.",
+  "composer.dictation.browserPermission": "Consenti l'accesso al microfono per questo sito nel browser, poi riprova.",
   "composer.dictation.start": "Avvia la dettatura",
   "composer.dictation.stop": "Interrompi la dettatura",
   "composer.dictation.stopHint": "Interrompi la dettatura (Esc)",

@@ -1317,6 +1317,7 @@
   "composer.dictation.disabled": "請在「系統設定」→「鍵盤」中開啟「聽寫」，然後再試一次。",
   "composer.dictation.failed": "無法開始語音輸入，請再試一次。",
   "composer.dictation.unavailable": "此版本不支援語音輸入。",
+  "composer.dictation.browserPermission": "請在瀏覽器中允許此網站使用麥克風，然後再試一次。",
   "composer.dictation.start": "開始語音輸入",
   "composer.dictation.stop": "停止語音輸入",
   "composer.dictation.stopHint": "停止語音輸入（Esc）",

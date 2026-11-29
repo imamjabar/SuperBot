@@ -1763,6 +1763,7 @@
   "composer.dictation.disabled": "「システム設定 → キーボード」で音声入力をオンにしてから、もう一度お試しください。",
   "composer.dictation.failed": "音声入力を開始できませんでした。もう一度お試しください。",
   "composer.dictation.unavailable": "このビルドでは音声入力を利用できません。",
+  "composer.dictation.browserPermission": "ブラウザでこのサイトのマイクへのアクセスを許可してから、もう一度お試しください。",
   "composer.dictation.start": "音声入力を開始",
   "composer.dictation.stop": "音声入力を停止",
   "composer.dictation.stopHint": "音声入力を停止（Esc）",

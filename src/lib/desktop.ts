@@ -1,3 +1,5 @@
+import { webSpeechAvailable } from "./web-speech";
+
 const browserCapabilities: DesktopCapabilities = {
   host: {
     platform: "other",
@@ -11,12 +13,9 @@ const browserCapabilities: DesktopCapabilities = {
     interaction: "none",
     reasonCode: "desktop-app-required",
   },
-  dictation: {
-    available: false,
-    engine: "none",
-    onDevice: false,
-    reasonCode: "desktop-app-required",
-  },
+  dictation: webSpeechAvailable()
+    ? { available: true, engine: "web-speech", onDevice: false }
+    : { available: false, engine: "none", onDevice: false, reasonCode: "desktop-app-required" },
   localComputer: {
     available: false,
     support: "unsupported",
