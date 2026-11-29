@@ -1,4 +1,5 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { createElement, memo, useEffect, useState, type ComponentType, type MemoExoticComponent, type ReactNode } from "react";
+import { useActiveLocale } from "@/lib/use-active-locale";
 import { createPortal } from "react-dom";
 import { t } from "@/lib/i18n";
 import { tryReloadForStaleChunk } from "@/lib/stale-chunk";
@@ -7,13 +8,13 @@ import { tryReloadForStaleChunk } from "@/lib/stale-chunk";
 // up to 300 ms) and rethrows a failed import on every render. Chromium keeps a failed import() in its module map and
 // rejects every later import of it without refetching.
 
-export type LazyScreen<P> = ((props: P) => ReactNode) & {
+export type LazyScreen<P> = (((props: P) => ReactNode) | MemoExoticComponent<(props: P) => ReactNode>) & {
   preload: () => Promise<ComponentType<P>>;
 };
 
 export function lazyScreen<Props>(
   name: string,
-  load: () => Promise<(props: Props) => ReactNode>,
+  load: () => Promise<((props: Props) => ReactNode) | MemoExoticComponent<(props: Props) => ReactNode>>,
 ): LazyScreen<NonNullable<Props>> {
   type P = NonNullable<Props>;
   let ready: ComponentType<P> | undefined;
@@ -50,12 +51,22 @@ export function lazyScreen<Props>(
   return Object.assign(Screen, { preload });
 }
 
+/** For a screen drawn only from its props, its own store selections and the page's language: App drawing again passes
+ * it by. */
+function pureScreen<Props>(screen: LazyScreen<Props>): LazyScreen<Props> {
+  function PureScreen(props: Props) {
+    useActiveLocale();
+    return createElement(screen as ComponentType<Props & object>, props as Props & object);
+  }
+  return Object.assign(memo(PureScreen), { preload: screen.preload }) as LazyScreen<Props>;
+}
+
 function ScreenUnavailable() {
   return createPortal(
     <div
       role="alert"
       data-screen-unavailable
-      className="fixed bottom-4 left-1/2 z-[100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-danger/30 bg-card px-3.5 py-2.5 text-small text-danger shadow-xl"
+      className="fixed bottom-4 left-1/2 z-[100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-danger/30 bg-card px-3.5 py-2.5 text-[13px] text-danger shadow-xl"
     >
       <span>{t("screenLoad.failed")}</span>
       <button
@@ -72,7 +83,7 @@ function ScreenUnavailable() {
 
 export const ActivityPanel = lazyScreen("ActivityPanel", async () => (await import("./ActivityPanel")).ActivityPanel);
 export const BotChatSheet = lazyScreen("BotChatSheet", async () => (await import("./BotChatSheet")).BotChatSheet);
-export const BotSettingsDialog = lazyScreen("BotSettingsDialog", async () => (await import("./BotSettingsDialog")).BotSettingsDialog);
+export const BotSettingsDialog = pureScreen(lazyScreen("BotSettingsDialog", async () => (await import("./BotSettingsDialog")).BotSettingsDialog));
 export const ComputerPanel = lazyScreen("ComputerPanel", async () => (await import("./ComputerPanel")).ComputerPanel);
 export const EmptyChatShell = lazyScreen("EmptyChatShell", async () => (await import("./onboarding/EmptyChatShell")).EmptyChatShell);
 export const GroupView = lazyScreen("GroupView", async () => (await import("./GroupView")).GroupView);
@@ -88,22 +99,33 @@ export const PluginsPanel = lazyScreen("PluginsPanel", async () => (await import
 export const RemoteAgentSettingsPanel = lazyScreen("RemoteAgentSettingsPanel", async () => (await import("./RemoteAgentSettingsPanel")).RemoteAgentSettingsPanel);
 export const RoomPanel = lazyScreen("RoomPanel", async () => (await import("./room-panel/RoomPanel")).RoomPanel);
 export const RemoteDesktopPanel = lazyScreen("RemoteDesktopPanel", async () => (await import("./remote-desktop-panel")).RemoteDesktopPanel);
-export const TriggersPage = lazyScreen("TriggersPage", async () => (await import("./TriggersPage")).TriggersPage);
+export const TriggersPage = pureScreen(lazyScreen("TriggersPage", async () => (await import("./TriggersPage")).TriggersPage));
 export const TasksPage = lazyScreen("TasksPage", async () => (await import("./tasks/TasksPage")).TasksPage);
-export const SettingsModal = lazyScreen("SettingsModal", async () => (await import("./SettingsModal")).SettingsModal);
+export const SettingsModal = pureScreen(lazyScreen("SettingsModal", async () => (await import("./SettingsModal")).SettingsModal));
 export const TeamMapPage = lazyScreen("TeamMapPage", async () => (await import("./TeamMapPage")).TeamMapPage);
+export const PublishedAppsPage = lazyScreen("PublishedAppsPage", async () => (await import("./published-apps/PublishedAppsPage")).PublishedAppsPage);
+export const SkillBurgersPage = lazyScreen("SkillBurgersPage", async () => (await import("./skill-burger/SkillBurgersPage")).SkillBurgersPage);
+export const TeamDialog = lazyScreen("TeamDialog", async () => (await import("./TeamDialog")).TeamDialog);
+export const TeamSettingsDialog = lazyScreen("TeamSettingsDialog", async () => (await import("./TeamSettingsDialog")).TeamSettingsDialog);
+export const VoiceSetupDialog = lazyScreen("VoiceSetupDialog", async () => (await import("./VoiceSetupDialog")).VoiceSetupDialog);
+export const TraceDialog = lazyScreen("TraceDialog", async () => (await import("./usage/TraceView")).TraceDialog);
+export const CommandAllowlistDialog = lazyScreen("CommandAllowlistDialog", async () => (await import("./CommandAllowlistDialog")).CommandAllowlistDialog);
 export const WebPanelPage = lazyScreen("WebPanelPage", async () => (await import("./WebPanelPage")).WebPanelPage);
 
 // Rarely opened, so never fetched ahead. The team library is what brings the YAML parser in.
 export const PhoneAppDialog = lazyScreen("PhoneAppDialog", async () => (await import("./PhoneAppDialog")).PhoneAppDialog);
-export const ShareTeamDialog = lazyScreen("ShareTeamDialog", async () => (await import("./ShareTeamDialog")).ShareTeamDialog);
+export const ShareTemplateDialog = lazyScreen("ShareTemplateDialog", async () => (await import("./ShareTemplateDialog")).ShareTemplateDialog);
+export const ImportDialog = lazyScreen("ImportDialog", async () => (await import("./ImportDialog")).ImportDialog);
 export const GrokMoveDialog = lazyScreen("GrokMoveDialog", async () => (await import("./GrokMoveDialog")).GrokMoveDialog);
 export const TeamLibraryPanel = lazyScreen("TeamLibraryPanel", async () => (await import("./TeamLibraryPanel")).TeamLibraryPanel);
+// Only a Team Cloud has it, so no page fetches it ahead.
+export const TeamFilesPage = lazyScreen("TeamFilesPage", async () => (await import("./team-files/TeamFilesPage")).TeamFilesPage);
 
 // Most opened first: a Cloud page fetches these in this order.
 const SCREENS = [
   TasksPage, SettingsModal, BotSettingsDialog, PluginsPanel, ComputerPanel, TriggersPage, ActivityPanel, InspectorPanel, KeyboardShortcutsModal,
-  LocalVmWorkspace, NewBotDialog, RemoteAgentSettingsPanel, RemoteDesktopPanel, RoomPanel, TeamMapPage,
+  LocalVmWorkspace, NewBotDialog, RemoteAgentSettingsPanel, RemoteDesktopPanel, RoomPanel, TeamMapPage, PublishedAppsPage, SkillBurgersPage,
+  TeamSettingsDialog, TeamDialog, VoiceSetupDialog, TraceDialog, CommandAllowlistDialog,
 ];
 
 if (typeof location !== "undefined" && new URLSearchParams(location.search).has("desktop-settings")) {

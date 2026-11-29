@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
-import { browserAvailable, builtInBrowserEnabled } from "@/lib/feature-flags";
 import { waitForLocalVmReady } from "@/lib/local-vm-readiness";
 import type { LocaleKey } from "@/locales";
-import { useStore } from "@/state/store";
 import {
   AlertTriangle,
   Check,
-  Circle,
-  ExternalLink,
   Loader2,
-  RefreshCw,
   RotateCcw,
   Square,
   Trash2,
 } from "lucide-react";
-import { Card, CommandLine } from "./SettingsPrimitives";
+import { browserAvailable, builtInBrowserEnabled } from "@/lib/feature-flags";
+import { SettingsSkeletonRows } from "./settings/SettingsStates";
+import { Card, CommandLine, LearnMore, SETTINGS_INLINE_INPUT, Segmented, StatusDot } from "./SettingsPrimitives";
 import { useDesktopCapabilities } from "./DesktopCapabilities";
 import { MacLocalControl } from "./MacLocalControl";
 import { Select } from "./Select";
 import { cn } from "@/lib/cn";
+import { localizeComputerProblem } from "@/lib/computer-messages";
+import { computerInventoryRequest, jsonPostRequest, type ComputerApiRequest } from "@/lib/computer-requests";
+import { useStore } from "@/state/store";
 import { CloudComputersCard } from "./CloudComputersCard";
 import {
   ComputerSummaryLine,
@@ -30,6 +30,7 @@ import {
   shouldShowVpsComputers,
 } from "./LocalComputerSimple";
 import { VpsComputersCard } from "./VpsComputersCard";
+import { serverFetch } from "@/lib/relay-server";
 
 export { CloudComputersCard } from "./CloudComputersCard";
 
@@ -82,13 +83,13 @@ export interface LocalVmInventoryInstance {
   managed: boolean;
   problem: string | null;
   inUse: boolean;
+  /** Shared-desktop seats: how many exist, which are held by a turn, and which are running. */
+  seats?: { capacity: number; busy: number[]; running: number[] };
 }
 
 interface LocalVmInventoryPayload {
   instances: LocalVmInventoryInstance[];
   maxInstances: number;
-  /** Shared-desktop seats: how many exist, which are held by a turn, and which are running. */
-  seats?: { capacity: number; busy: number[]; running: number[] };
   available: boolean;
   problem: string | null;
 }
@@ -283,34 +284,9 @@ export function vpsComputerShortId(name: string): string {
   return suffix ? suffix.slice(-8).toLowerCase() : "unknown";
 }
 
-type ComputerInventoryRequest = "status" | "local-vms" | "cloud" | "vps";
-type ComputerApiRequest = [url: string, init: RequestInit];
 export interface ComputerActionPlan {
   confirmation: string | null;
   request: ComputerApiRequest;
-}
-
-const computerInventoryPaths: Record<ComputerInventoryRequest, string> = {
-  status: "/api/local-computer",
-  "local-vms": "/api/local-computer/instances",
-  cloud: "/api/computers/boxes",
-  vps: "/api/computers/vps",
-};
-
-/** Observation only: opening Computers must never provision or wake anything. */
-export function computerInventoryRequest(
-  inventory: ComputerInventoryRequest,
-  signal?: AbortSignal,
-): ComputerApiRequest {
-  return [computerInventoryPaths[inventory], { signal }];
-}
-
-function jsonPostRequest(url: string, body: unknown): ComputerApiRequest {
-  return [url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  }];
 }
 
 export function perBotLocalVmDeletePlan(instance: LocalVmInventoryInstance): ComputerActionPlan {
@@ -391,7 +367,7 @@ export function LocalVmInventoryCard({
       })}
     >
       <div className="flex items-center justify-between gap-3">
-        <div className="text-caption text-ink-secondary">
+        <div className="text-[12px] text-ink-secondary">
           {t("vm.perBot.deleteHint")}
         </div>
         <button
@@ -399,13 +375,13 @@ export function LocalVmInventoryCard({
           onClick={onRefresh}
           disabled={loading || deletingBotId !== null}
           aria-label={t("vm.perBot.refreshAria")}
-          className="flex shrink-0 items-center gap-1.5 rounded-lg border border-hairline/40 px-2.5 py-1.5 text-caption text-ink-secondary hover:bg-control hover:text-ink disabled:opacity-40"
+          className="settings-quiet flex shrink-0 cursor-pointer items-center disabled:opacity-40"
         >
-          <RefreshCw size={12} className={cn(loading && "animate-spin")} /> {t("vm.refresh")}
+          {t("vm.refresh")}
         </button>
       </div>
 
-      {error && <div role="alert" className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-caption text-danger">{error}</div>}
+      {error && <div role="alert" className="mt-2 text-[12px] leading-4 text-danger">{error}</div>}
 
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {loading
@@ -422,15 +398,14 @@ export function LocalVmInventoryCard({
         className="mt-3 overflow-hidden rounded-xl border border-hairline/40"
       >
         {loading && instances.length === 0 ? (
-          <div className="flex items-center gap-2 px-3 py-4 text-small text-ink-secondary">
-            <Loader2 size={13} className="animate-spin" /> {t("vm.perBot.checkingList")}
-          </div>
+          // Loading is two skeleton rows at their final height (§6.11), never a spinner.
+          <div role="status" aria-label={t("vm.perBot.checkingList")} className="flex flex-col"><SettingsSkeletonRows /></div>
         ) : unavailableReason ? (
-          <div className="flex items-center gap-2 px-3 py-4 text-small text-ink-secondary">
+          <div className="flex items-center gap-2 px-3 py-4 text-[13px] text-ink-secondary">
             <AlertTriangle size={14} className="shrink-0 text-warning" /> {unavailableReason}
           </div>
         ) : instances.length === 0 ? (
-          <div className="px-3 py-4 text-small text-ink-secondary">{t("vm.perBot.none")}</div>
+          <div className="px-3 py-4 text-[13px] text-ink-secondary">{t("vm.perBot.none")}</div>
         ) : instances.map((instance, index) => {
           const state = localVmInventoryState(instance);
           const deleting = deletingBotId === instance.botId;
@@ -445,10 +420,10 @@ export function LocalVmInventoryCard({
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="truncate text-body-sm font-medium text-ink">{instance.name}</span>
+                  <span className="truncate text-[14px] font-medium text-ink">{instance.name}</span>
                   <span
                     className={cn(
-                      "rounded-full px-2 py-0.5 text-micro",
+                      "rounded-full px-2 py-0.5 text-[11px]",
                       !managed
                         ? "bg-warning/15 text-warning"
                         : instance.inUse || instance.ready
@@ -461,19 +436,19 @@ export function LocalVmInventoryCard({
                     {state}
                   </span>
                 </div>
-                <div className="mt-1 text-caption text-ink-secondary">
+                <div className="mt-1 text-[12px] text-ink-secondary">
                   {t("vm.perBot.destination", { destination: t(destinationLabelKeys[instance.destination]) })}
                 </div>
                 {!managed && (
-                  <div className="mt-1 text-caption text-warning">
+                  <div className="mt-1 text-[12px] text-warning">
                     {t("vm.perBot.unmanaged")}
                   </div>
                 )}
                 {managed && instance.problem && !instance.inUse && (
-                  <div className="mt-1 text-caption text-warning">{instance.problem}</div>
+                  <div className="mt-1 text-[12px] text-warning">{localizeComputerProblem(instance.problem)}</div>
                 )}
                 {managed && instance.inUse && (
-                  <div className="mt-1 text-caption text-ink-secondary">{t("vm.perBot.stopFirst")}</div>
+                  <div className="mt-1 text-[12px] text-ink-secondary">{t("vm.perBot.stopFirst")}</div>
                 )}
               </div>
               {managed && <button
@@ -486,7 +461,7 @@ export function LocalVmInventoryCard({
                     ? t("vm.perBot.deleteBlocked")
                     : t("vm.perBot.deleteTitle", { name: instance.name })
                 }
-                className="flex shrink-0 items-center gap-1.5 rounded-lg bg-danger/10 px-2.5 py-1.5 text-caption font-medium text-danger hover:bg-danger/15 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex shrink-0 items-center gap-1.5 rounded-lg bg-danger/10 px-2.5 py-1.5 text-[12px] font-medium text-danger hover:bg-danger/15 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {deleting ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
                 {t("common.delete")}
@@ -499,19 +474,17 @@ export function LocalVmInventoryCard({
   );
 }
 
+/** A numbered step: the 20 px ink 6% circle centred in the 32 px leading slot, its text at the icon-card edge. */
 function Step({ n, title, done, children }: { n: number; title: string; done: boolean; children?: React.ReactNode }) {
   return (
-    <div className="flex gap-3">
-      <div
-        className={cn(
-          "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-micro",
-          done ? "bg-success/20 text-success" : "border border-hairline/50 text-ink-secondary",
-        )}
-      >
-        {done ? <Check size={12} /> : n}
-      </div>
+    <div className="flex gap-3" data-vm-step={n}>
+      <span className="flex size-8 shrink-0 items-start justify-center pt-0.5">
+        <span aria-hidden="true" className="flex size-5 items-center justify-center rounded-full bg-ink/[0.06] text-[12px] font-medium leading-4 text-ink-secondary">
+          {done ? <Check size={12} /> : n}
+        </span>
+      </span>
       <div className="min-w-0 flex-1">
-        <div className={cn("text-body-sm", done ? "text-ink-secondary line-through" : "text-ink")}>{title}</div>
+        <div className={cn("text-[14px] leading-5", done ? "text-ink-secondary" : "text-ink")}>{title}</div>
         {!done && children && <div className="mt-2 flex flex-col items-start gap-2 [&>*]:max-w-full">{children}</div>}
       </div>
     </div>
@@ -536,10 +509,8 @@ function ActionButton({
       onClick={onClick}
       aria-busy={pending === action}
       disabled={pending !== null}
-      className={cn(
-        "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-small font-medium disabled:opacity-50",
-        danger ? "bg-danger/15 text-danger hover:bg-danger/20" : "bg-accent text-white hover:brightness-110",
-      )}
+      data-danger={danger ? "" : undefined}
+      className={cn(danger ? "settings-quiet flex cursor-pointer items-center gap-1.5" : "ui-button ui-button-md cursor-pointer rounded-full", "disabled:opacity-50")}
     >
       {pending === action && <Loader2 size={13} className="animate-spin" />}
       {children}
@@ -598,18 +569,13 @@ export function LocalVmIdleTimeoutSetting({
   };
 
   return (
-    <div className="mt-3">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <label htmlFor="local-vm-idle-timeout" className="text-small text-ink">{t("vm.idle.label")}</label>
-          <div id="local-vm-idle-timeout-help" className="text-caption text-ink-secondary">{t("vm.idle.detail")}</div>
+    <div className="mt-3 flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-6">
+        <div className="min-w-0">
+          <label htmlFor="local-vm-idle-timeout" className="text-[14px] leading-5 text-ink">{t("vm.idle.label")}</label>
+          <div id="local-vm-idle-timeout-help" className="text-[13px] leading-[18px] text-ink-secondary">{t("vm.idle.detail")}</div>
         </div>
-        <div
-          className={cn(
-            "flex w-[150px] shrink-0 items-center rounded-lg border bg-control",
-            error ? "border-danger/60" : "border-hairline/40 focus-within:border-focus",
-          )}
-        >
+        <span className="flex shrink-0 items-center gap-2">
           <input
             id="local-vm-idle-timeout"
             type="number"
@@ -630,13 +596,13 @@ export function LocalVmIdleTimeoutSetting({
             onKeyDown={(event) => {
               if (event.key === "Enter") event.currentTarget.blur();
             }}
-            className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-small tabular-nums text-ink focus:outline-none disabled:opacity-50"
+            className={cn(SETTINGS_INLINE_INPUT, "w-16 bg-transparent", error && "border-danger/60")}
           />
-          <span className="pr-2.5 text-small text-ink-secondary">{t("vm.idle.minutes")}</span>
-        </div>
+          <span className="text-[13px] leading-5 text-ink-secondary">{t("vm.idle.minutes")}</span>
+        </span>
       </div>
       {error ? (
-        <p id="local-vm-idle-timeout-error" role="alert" className="mt-1.5 text-caption text-danger">
+        <p id="local-vm-idle-timeout-error" role="alert" className="text-[12px] leading-4 text-danger">
           {error}
         </p>
       ) : null}
@@ -644,7 +610,25 @@ export function LocalVmIdleTimeoutSetting({
   );
 }
 
-export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
+/** A command, behind a quiet Show (no native triangle). */
+function ShowCommand({ label, command }: { label: string; command: string }) {
+  const [open, setOpen] = useState(false);
+  return <div className="flex w-full flex-col gap-2">
+    <button type="button" aria-expanded={open} className="settings-quiet -ml-1.5 cursor-pointer self-start" onClick={() => setOpen((value) => !value)}>{label}</button>
+    {open && <CommandLine command={command} />}
+  </div>;
+}
+
+/** Safety and storage in two lines, the rest behind Learn more. */
+function SafetyLine({ perBot, path }: { perBot: boolean; path: string }) {
+  const [more, setMore] = useState(false);
+  return <div className="flex flex-col gap-1 text-[13px] leading-[18px] text-ink-secondary">
+    <p>{t(perBot ? "vm.safety.perBotShort" : "vm.safety.sharedShort", { path })}{" "}<LearnMore onClick={() => setMore((value) => !value)} /></p>
+    {more && <p className="text-[12px] leading-4">{t(perBot ? "vm.safety.perBot" : "vm.safety.shared", { path })}</p>}
+  </div>;
+}
+
+export function LocalComputerSection({ privateOnly = false, simple = false }: { privateOnly?: boolean; simple?: boolean }) {
   const { state } = useStore();
   const { capabilities } = useDesktopCapabilities();
   const [status, setStatus] = useState<Status | null>(null);
@@ -682,7 +666,7 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
   const [announcement, setAnnouncement] = useState("");
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
-    const response = await fetch(...computerInventoryRequest("status", signal));
+    const response = await serverFetch(...computerInventoryRequest("status", signal));
     const body = await response.json().catch(() => ({}));
     if (signal?.aborted) return;
     if (!response.ok) throw new Error(body.error ?? t("vm.err.status", { code: response.status }));
@@ -692,18 +676,18 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
   }, []);
 
   const refreshInventory = useCallback(async (signal?: AbortSignal) => {
-    const response = await fetch(...computerInventoryRequest("local-vms", signal));
+    const response = await serverFetch(...computerInventoryRequest("local-vms", signal));
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error ?? t("vm.err.inventory", { code: response.status }));
     const payload = body as LocalVmInventoryPayload;
     setInventory(payload.instances);
     setInventoryMax(payload.maxInstances);
-    setInventoryUnavailableReason(payload.available ? null : (payload.problem ?? t("vm.err.runtimeUnavailable")));
+    setInventoryUnavailableReason(payload.available ? null : (localizeComputerProblem(payload.problem) ?? t("vm.err.runtimeUnavailable")));
     setInventoryError(null);
   }, []);
 
   const refreshCloudInventory = useCallback(async (signal?: AbortSignal) => {
-    const response = await fetch(...computerInventoryRequest("cloud", signal));
+    const response = await serverFetch(...computerInventoryRequest("cloud", signal));
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error ?? t("vm.err.cloudInventory", { code: response.status }));
     const payload = body as CloudComputerInventoryPayload;
@@ -725,7 +709,7 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
   }, []);
 
   const refreshVpsInventory = useCallback(async (signal?: AbortSignal) => {
-    const response = await fetch(...computerInventoryRequest("vps", signal));
+    const response = await serverFetch(...computerInventoryRequest("vps", signal));
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error ?? t("vm.err.vpsInventory", { code: response.status }));
     const payload = body as VpsComputerInventoryPayload;
@@ -791,6 +775,7 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
   }, [inventoryRefreshKey, refreshInventory, status?.mode]);
 
   useEffect(() => {
+    if (privateOnly) return;
     const controller = new AbortController();
     setCloudLoading(true);
     void refreshCloudInventory(controller.signal)
@@ -803,9 +788,10 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
         if (!controller.signal.aborted) setCloudLoading(false);
       });
     return () => controller.abort();
-  }, [cloudRefreshKey, refreshCloudInventory]);
+  }, [cloudRefreshKey, privateOnly, refreshCloudInventory]);
 
   useEffect(() => {
+    if (privateOnly) return;
     const controller = new AbortController();
     setVpsLoading(true);
     void refreshVpsInventory(controller.signal)
@@ -818,10 +804,10 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
         if (!controller.signal.aborted) setVpsLoading(false);
       });
     return () => controller.abort();
-  }, [refreshVpsInventory, vpsRefreshKey]);
+  }, [privateOnly, refreshVpsInventory, vpsRefreshKey]);
 
   const post = async (action: Exclude<Action, "recreate">, signal: AbortSignal) => {
-    const response = await fetch(`/api/local-computer/${action}`, {
+    const response = await serverFetch(`/api/local-computer/${action}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
@@ -888,7 +874,7 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
     setPolicyPending(true);
     setError(null);
     try {
-      const response = await fetch("/api/config", {
+      const response = await serverFetch("/api/config", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ localVm: { mode, maxInstances } }),
@@ -905,7 +891,7 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
   };
 
   const saveIdleTimeout = async (idleTimeoutMinutes: number) => {
-    const response = await fetch("/api/config", {
+    const response = await serverFetch("/api/config", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ localVm: { idleTimeoutMinutes } }),
@@ -928,7 +914,7 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
     setDeletingBotId(instance.botId);
     setInventoryError(null);
     try {
-      const response = await fetch(...request);
+      const response = await serverFetch(...request);
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error ?? t("vm.deleteError"));
       await refreshInventory();
@@ -950,7 +936,7 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
     setCloudError(null);
     setAnnouncement("");
     try {
-      const response = await fetch(...request);
+      const response = await serverFetch(...request);
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error ?? t(action === "delete" ? "vm.cloud.deleteError" : "vm.cloud.sleepError"));
       const deletionPending = action === "delete" && body?.pending === true;
@@ -1034,7 +1020,7 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
     setVpsRemovingName(instance.name);
     setVpsError(null);
     try {
-      const response = await fetch(...request);
+      const response = await serverFetch(...request);
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error ?? t("vm.vpsRemoveError"));
       await refreshVpsInventory();
@@ -1066,57 +1052,57 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
   const unavailable = !loading && !status;
   const platform = capabilities.host.platform !== "other" ? capabilities.host.platform : status?.platform;
   const host = platform === "darwin" ? t("vm.host.mac") : t("vm.host.computer");
-  const perBot = status?.mode === "per-bot";
-  const perBotRuntimeUnsupported = perBot && status?.runtime === "container";
-  const headerReady = perBot ? Boolean(status?.daemonUp && status?.image && !perBotRuntimeUnsupported) : ready;
   const showCloud = shouldShowCloudComputers(simple, cloudConfigured, cloudInventory);
   const showVps = shouldShowVpsComputers(simple, vpsConfigured, vpsAliases, vpsInventory);
   const privateDesktopExists = hasPrivateDesktop(status, inventory);
   const privateDesktopRunning = isPrivateDesktopRunning(status, inventory);
+  const perBot = status?.mode === "per-bot";
+  const perBotRuntimeUnsupported = perBot && status?.runtime === "container";
+  const headerReady = perBot ? Boolean(status?.daemonUp && status?.image && !perBotRuntimeUnsupported) : ready;
 
   return (
     <>
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
-      {simple && (
-        <ComputerSummaryLine
-          browserEnabled={builtInBrowserEnabled(state.config)}
-          browserAvailable={browserAvailable(state.config)}
-          platform={platform}
-          localComputer={capabilities.localComputer}
-          privateDesktopRunning={privateDesktopRunning}
-          showCloud={showCloud}
-          showVps={showVps}
-        />
-      )}
-      {showCloud && (
-        <CloudComputersCard
-          instances={cloudInventory}
-          configured={cloudConfigured}
-          loading={cloudLoading}
-          pending={cloudPending}
-          error={cloudError}
-          unavailableReason={cloudUnavailableReason}
-          onRefresh={() => setCloudRefreshKey((key) => key + 1)}
-          onSleep={(instance) => void actOnCloudComputer("sleep", instance)}
-          onDelete={(instance) => void actOnCloudComputer("delete", instance)}
-        />
-      )}
-
-      {showVps && (
-        <VpsComputersCard
-          instances={vpsInventory}
-          configured={vpsConfigured}
-          aliases={vpsAliases}
-          loading={vpsLoading}
-          removingName={vpsRemovingName}
-          error={vpsError}
-          unavailableReason={vpsUnavailableReason}
-          onRefresh={() => setVpsRefreshKey((key) => key + 1)}
-          onRemove={(instance) => void removeVpsComputer(instance)}
-        />
-      )}
-
-      <MacLocalControl simple={simple} />
+      {!privateOnly && <>
+        {simple && (
+          <ComputerSummaryLine
+            browserEnabled={builtInBrowserEnabled(state.config)}
+            browserAvailable={browserAvailable(state.config)}
+            platform={platform}
+            localComputer={capabilities.localComputer}
+            privateDesktopRunning={privateDesktopRunning}
+            showCloud={showCloud}
+            showVps={showVps}
+          />
+        )}
+        {showCloud && (
+          <CloudComputersCard
+            instances={cloudInventory}
+            configured={cloudConfigured}
+            loading={cloudLoading}
+            pending={cloudPending}
+            error={cloudError}
+            unavailableReason={cloudUnavailableReason}
+            onRefresh={() => setCloudRefreshKey((key) => key + 1)}
+            onSleep={(instance) => void actOnCloudComputer("sleep", instance)}
+            onDelete={(instance) => void actOnCloudComputer("delete", instance)}
+          />
+        )}
+        {showVps && (
+          <VpsComputersCard
+            instances={vpsInventory}
+            configured={vpsConfigured}
+            aliases={vpsAliases}
+            loading={vpsLoading}
+            removingName={vpsRemovingName}
+            error={vpsError}
+            unavailableReason={vpsUnavailableReason}
+            onRefresh={() => setVpsRefreshKey((key) => key + 1)}
+            onRemove={(instance) => void removeVpsComputer(instance)}
+          />
+        )}
+        <MacLocalControl simple={simple} />
+      </>}
 
       <PrivateDesktopBlock simple={simple} exists={privateDesktopExists} host={host}>
       <Card
@@ -1126,14 +1112,8 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
           : t("vm.main.sharedSubtitle", { host })}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            aria-live="polite"
-            className={cn(
-              "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-small",
-              headerReady ? "bg-success/15 text-success" : "bg-control text-ink-secondary",
-            )}
-          >
-            {loading ? <Loader2 size={12} className="animate-spin" /> : headerReady ? <Check size={12} /> : <Circle size={9} />}
+          <span aria-live="polite" className="mr-auto flex items-center text-[13px] leading-[18px] text-ink-secondary">
+            {loading ? <Loader2 size={12} className="mr-1.5 animate-spin" /> : <StatusDot tone={headerReady ? "success" : null} />}
             {loading
               ? t("common.checking")
               : unavailable
@@ -1153,50 +1133,38 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
               setInventoryRefreshKey((key) => key + 1);
             }}
             disabled={loading || pending !== null}
-            className="flex items-center gap-1.5 rounded-lg border border-hairline/40 px-2.5 py-1 text-small text-ink-secondary hover:bg-control hover:text-ink disabled:opacity-40"
+            className="settings-quiet cursor-pointer last:-me-1.5 disabled:opacity-40"
           >
-            <RefreshCw size={12} /> {t("vm.main.recheck")}
+            {t("vm.main.recheck")}
           </button>
           {ready && !perBot && (
             <a
               href={status?.viewer_url ?? c?.view}
               target="_blank"
               rel="noreferrer"
-              className="flex items-center gap-1.5 rounded-lg border border-hairline/40 px-2.5 py-1 text-small text-ink hover:bg-control"
+              className="settings-quiet cursor-pointer"
             >
-              <ExternalLink size={12} /> {t("vm.main.watch")}
+              {t("vm.main.watch")}
             </a>
           )}
         </div>
-        {error && <div role="alert" className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-caption text-danger">{error}</div>}
+        {error && <div role="alert" className="mt-2 text-[12px] leading-4 text-danger">{error}</div>}
       </Card>
 
       <Card
         title={t("vm.isolation.title")}
         subtitle={t("vm.isolation.subtitle")}
       >
-        <div className="flex overflow-hidden rounded-lg border border-hairline/40">
-          {(["shared", "per-bot"] as const).map((mode, index) => (
-            <button
-              key={mode}
-              type="button"
-              disabled={!status || policyPending}
-              onClick={() => void savePolicy(mode, status?.max_instances ?? 2)}
-              className={cn(
-                "flex-1 px-3 py-2 text-small disabled:opacity-50",
-                index > 0 && "border-l border-hairline/40",
-                status?.mode === mode ? "bg-control text-ink" : "text-ink-secondary hover:text-ink",
-              )}
-            >
-              {mode === "shared" ? t("vm.isolation.shared") : t("vm.isolation.perBot")}
-            </button>
-          ))}
+        <div className="flex justify-end">
+          <Segmented label={t("vm.isolation.title")} value={status?.mode === "per-bot" ? "per-bot" : "shared"} disabled={!status || policyPending}
+            onChange={(mode) => { if (status) void savePolicy(mode, status.max_instances ?? 2); }}
+            options={[{ value: "shared" as const, label: t("vm.isolation.shared") }, { value: "per-bot" as const, label: t("vm.isolation.perBot") }]} />
         </div>
         {perBot && (
           <div className="mt-3 flex items-center justify-between gap-3">
             <div>
-              <div className="text-small text-ink">{t("vm.isolation.max")}</div>
-              <div className="text-caption text-ink-secondary">{t("vm.isolation.maxDetail")}</div>
+              <div className="text-[13px] text-ink">{t("vm.isolation.max")}</div>
+              <div className="text-[12px] text-ink-secondary">{t("vm.isolation.maxDetail")}</div>
             </div>
             <Select size="sm"
               aria-label={t("vm.isolation.maxAria")}
@@ -1213,19 +1181,19 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
           disabled={!status || policyPending}
           onSave={saveIdleTimeout}
         />
-        {policyPending && <div className="mt-2 flex items-center gap-1.5 text-caption text-ink-secondary"><Loader2 size={12} className="animate-spin" /> {t("vm.saving")}</div>}
+        {policyPending && <div className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-secondary"><Loader2 size={12} className="animate-spin" /> {t("vm.saving")}</div>}
       </Card>
 
       <Card title={t("vm.setup.title")} subtitle={t("vm.setup.subtitle")}>
         <div className="flex flex-col gap-4">
           <Step n={1} title={t("vm.setup.step1")} done={Boolean(status?.runtime)}>
-            <div className="text-small leading-relaxed text-ink-secondary">
+            <div className="text-[13px] leading-relaxed text-ink-secondary">
               {t("vm.setup.step1Detail")}
             </div>
             {c?.install ? (
               <CommandLine command={c.install} />
             ) : (
-              <a href="https://podman.io/docs/installation" target="_blank" rel="noreferrer" className="text-small text-accent hover:underline">
+              <a href="https://podman.io/docs/installation" target="_blank" rel="noreferrer" className="text-[13px] text-accent hover:underline">
                 {t("vm.setup.podmanGuide")}
               </a>
             )}
@@ -1243,7 +1211,7 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
             {!status?.runtime ? null : c?.runtimeStart ? (
               <CommandLine command={c.runtimeStart} />
             ) : (
-              <div className="text-small text-ink-secondary">{t("vm.setup.step2Detail")}</div>
+              <div className="text-[13px] text-ink-secondary">{t("vm.setup.step2Detail")}</div>
             )}
           </Step>
 
@@ -1251,7 +1219,7 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
             {status?.daemonUp && (
               <ActionButton action="pull" pending={pending} onClick={() => void act("pull")}>{t("vm.setup.prepare")}</ActionButton>
             )}
-            {c?.pull && <details className="text-caption text-ink-secondary"><summary className="cursor-pointer">{t("vm.setup.showPull")}</summary><div className="mt-2"><CommandLine command={c.pull} /></div></details>}
+            {c?.pull && <ShowCommand label={t("vm.setup.showPull")} command={c.pull} />}
           </Step>
 
           <Step
@@ -1266,14 +1234,14 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
             done={!perBot && ready}
           >
             {perBot ? (
-              <div className="text-small leading-relaxed text-ink-secondary">
+              <div className="text-[13px] leading-relaxed text-ink-secondary">
                 {perBotRuntimeUnsupported
                   ? t("vm.setup.applePort")
                   : t("vm.setup.perBotHint")}
               </div>
             ) : needsRecreate ? (
               <>
-                <div className="flex gap-2 text-small text-warning">
+                <div className="flex gap-2 text-[13px] text-warning">
                   <AlertTriangle size={15} className="mt-0.5 shrink-0" />
                   <span>{status?.problem}</span>
                 </div>
@@ -1282,23 +1250,23 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
                     <RotateCcw size={13} /> {t("vm.setup.recreate")}
                   </ActionButton>
                 ) : (
-                  <div className="text-small text-ink-secondary">{t("vm.setup.prepareFirst")}</div>
+                  <div className="text-[13px] text-ink-secondary">{t("vm.setup.prepareFirst")}</div>
                 )}
               </>
             ) : status?.container === "stopped" ? (
               <>
-                <p className="text-small text-ink-secondary">{t(status.stop_reason === "idle" ? "vm.stopped.idle" : "vm.stopped.detail")}</p>
+                <p className="text-[13px] text-ink-secondary">{t(status.stop_reason === "idle" ? "vm.stopped.idle" : "vm.stopped.detail")}</p>
                 <ActionButton action="start" pending={pending} onClick={() => void act("start")}>{t("vm.setup.start")}</ActionButton>
               </>
             ) : status?.container === "running" ? (
-              <div className="flex items-center gap-2 text-small text-ink-secondary"><Loader2 size={13} className="animate-spin" /> {t("vm.setup.waiting")}</div>
+              <div className="flex items-center gap-2 text-[13px] text-ink-secondary"><Loader2 size={13} className="animate-spin" /> {t("vm.setup.waiting")}</div>
             ) : status?.image ? (
               <>
                 <ActionButton action="run" pending={pending} onClick={() => void act("run")}>{t("vm.setup.start")}</ActionButton>
-                <p className="text-small leading-relaxed text-ink-secondary">{t("vm.setup.idleHint")}</p>
+                <p className="text-[13px] leading-relaxed text-ink-secondary">{t("vm.setup.idleHint")}</p>
               </>
             ) : null}
-            {c?.run && <details className="text-caption text-ink-secondary"><summary className="cursor-pointer">{t("vm.setup.showCommand")}</summary><div className="mt-2"><CommandLine command={c.run} /></div></details>}
+            {c?.run && <ShowCommand label={t("vm.setup.showCommand")} command={c.run} />}
           </Step>
         </div>
       </Card>
@@ -1318,21 +1286,15 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
 
       {unavailable && (
         <Card>
-          <div className="flex gap-2 text-small text-ink-secondary">
+          <div className="flex gap-2 text-[13px] text-ink-secondary">
             <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning" />
             <span>{t("vm.inspectFailed")}</span>
           </div>
         </Card>
       )}
 
-      <Card
-        title={t("vm.safety.title")}
-        subtitle={
-          perBot
-            ? t("vm.safety.perBot", { path: status?.workspace_guest_path ?? "/home/cua/workspace" })
-            : t("vm.safety.shared", { path: status?.workspace_guest_path ?? "/home/cua/workspace" })
-        }
-      >
+      <Card title={t("vm.safety.title")}>
+        <SafetyLine perBot={perBot} path={status?.workspace_guest_path ?? "/home/cua/workspace"} />
         {existing && (
           <div className="flex flex-wrap gap-2">
             {status?.container === "running" && (
@@ -1345,13 +1307,17 @@ export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
             </ActionButton>
           </div>
         )}
-        <div className="mt-3 break-all text-micro text-ink-secondary">
-          {t("vm.safety.workspace", {
+        {/* One detail per line, "Label: value"; only an image's digest may break anywhere, never a word. */}
+        <div data-vm-folder="" className="flex flex-col font-mono text-[12px] leading-4 text-ink-secondary">
+          {[...t("vm.safety.workspace", {
             path: status?.workspace_path ?? t("vm.safety.notCreated"),
             driver: status?.driver_version ?? "0.37.0",
             image: status?.image_ref ?? t("vm.safety.notPrepared"),
+          }).split(" · "), ...(status?.base_image_ref ? [t("vm.safety.baseImage", { image: status.base_image_ref })] : [])].map((detail) => {
+            const at = detail.indexOf(": ");
+            const value = at < 0 ? detail : detail.slice(at + 2);
+            return <span key={detail} className="block">{at < 0 ? null : detail.slice(0, at + 2)}<span className={/[@:]sha256|^sha256|[0-9a-f]{24,}/.test(value) ? "[overflow-wrap:anywhere]" : "break-words"}>{value}</span></span>;
           })}
-          {status?.base_image_ref ? <> · {t("vm.safety.baseImage", { image: status.base_image_ref })}</> : null}
         </div>
       </Card>
       </PrivateDesktopBlock>

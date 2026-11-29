@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createElement, useState } from "react";
 import { flushSync } from "react-dom";
@@ -9,8 +9,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const screens = await import("./lazy-screens");
 const { lazyScreen, preloadScreens } = screens;
+/** A screen is a function, or a memo object when it draws from its props alone. */
+const isScreen = (value: unknown): value is ReturnType<typeof lazyScreen> =>
+  (typeof value === "function" || (typeof value === "object" && value !== null)) && "preload" in value;
 const stubPreloads = () => Object.values(screens)
-  .filter((value): value is ReturnType<typeof lazyScreen> => typeof value === "function" && "preload" in value)
+  .filter(isScreen)
   .map((screen) => vi.spyOn(screen, "preload").mockResolvedValue(() => null));
 
 let root: Root | null = null;
@@ -33,7 +36,6 @@ afterEach(() => {
   root?.unmount();
   root = null;
   document.body.innerHTML = "";
-  sessionStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -82,22 +84,14 @@ describe("lazyScreen", () => {
   });
 
   // What Chromium does: the first import() fails, and every later one rejects from the module map without fetching
-  // again. The first stale-chunk open reloads once; a second failure within 60 s shows the manual reload notice.
-  it("reloads once on a stale chunk, then shows a reload notice if it keeps failing", async () => {
+  // again.
+  it("a chunk that keeps failing shows a reload notice for that screen only, and logs it", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
     const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
     const load = vi.fn((): Loaded => Promise.reject(new TypeError("Failed to fetch dynamically imported module")));
     const Screen = lazyScreen("TeamMapPage", load);
     await expect(Screen.preload()).rejects.toThrow(TypeError);
-    expect(reload).not.toHaveBeenCalled();
-
-    render(createElement("main", null, "chat", createElement(Screen, { text: "Team map" })));
-    await settle();
-    expect(reload).toHaveBeenCalledTimes(1);
-
-    // Unmount and mount again within the 60 s guard: no second auto-reload, manual notice appears.
-    render(createElement("main", null, "chat"));
     render(createElement("main", null, "chat", createElement(Screen, { text: "Team map" })));
     await settle();
     expect(document.querySelector("main")!.outerHTML).toBe("<main>chat</main>");
@@ -105,11 +99,11 @@ describe("lazyScreen", () => {
     expect(notice?.textContent).toContain("couldn’t load");
     expect(document.body.textContent).not.toContain("Team map");
     expect(errors).not.toHaveBeenCalled();
-    expect(warnings).toHaveBeenCalledTimes(3);
+    expect(warnings).toHaveBeenCalledTimes(2);
     expect(String(warnings.mock.calls[0]![0])).toContain("TeamMapPage");
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
     notice!.querySelector("button")!.click();
-    expect(reload).toHaveBeenCalledTimes(2);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("logs a failed prefetch rather than dropping it silently", async () => {
@@ -123,7 +117,7 @@ describe("lazyScreen", () => {
   it("the next open asks once more, so a browser that fetches it again recovers", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const load = vi.fn<() => Loaded>()
-      .mockRejectedValueOnce(new Error("Temporary screen error"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"))
       .mockResolvedValue(Label);
     const Screen = lazyScreen("TriggersPage", load);
     render(createElement(Screen, { text: "Triggers" }));
@@ -141,7 +135,6 @@ describe("lazyScreen", () => {
   it("asks once per open and never polls, since a cached failure cannot recover by asking", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(window.location, "reload").mockImplementation(() => {});
     const load = vi.fn(() => Promise.reject(new TypeError("Failed to fetch dynamically imported module")));
     const Screen = lazyScreen("ComputerPanel", load);
     render(createElement(Screen, {}));
@@ -165,7 +158,7 @@ describe("preloadScreens", () => {
   it("a page on this machine fetches nothing ahead: each screen loads when it opens", () => {
     vi.useFakeTimers();
     const preloads = stubPreloads();
-    expect(preloads.length).toBe(27);
+    expect(preloads.length).toBe(36);
     for (const host of ["127.0.0.1", "localhost", "[::1]"]) preloadScreens(host);
     vi.runAllTimers();
     for (const preload of preloads) expect(preload).not.toHaveBeenCalled();
@@ -212,10 +205,10 @@ describe("preloadScreens", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     const rarelyOpened = [
       screens.BotChatSheet, screens.EmptyChatShell, screens.GrokMoveDialog, screens.GroupView, screens.GuidedTour,
-      screens.NoEngines, screens.NotificationsPanel, screens.PairPage, screens.PhoneAppDialog, screens.ShareTeamDialog,
-      screens.TeamLibraryPanel, screens.WebPanelPage,
+      screens.ImportDialog, screens.NoEngines, screens.NotificationsPanel, screens.PairPage, screens.PhoneAppDialog,
+      screens.ShareTemplateDialog, screens.TeamFilesPage, screens.TeamLibraryPanel, screens.WebPanelPage,
     ];
-    const stubbed = Object.values(screens).filter((value): value is ReturnType<typeof lazyScreen> => typeof value === "function" && "preload" in value);
+    const stubbed = Object.values(screens).filter(isScreen);
     for (const screen of stubbed) expect(screen.preload).toHaveBeenCalledTimes(rarelyOpened.includes(screen as never) ? 0 : 1);
     expect(preloads.length).toBe(stubbed.length);
   });
@@ -267,7 +260,7 @@ describe("launch bundle", () => {
       }
     }
     // join() writes backslashes on Windows.
-    return new Set([...seen].map((file) => file.slice(srcRoot.length + 1).split(sep).join("/")));
+    return new Set([...seen].map((file) => relative(srcRoot, file).split(sep).join("/")));
   };
 
   it("leaves the on-request screens out of it", () => {
@@ -275,18 +268,18 @@ describe("launch bundle", () => {
     expect(reached.has("App.tsx")).toBe(true);
     expect(reached.has("components/Sidebar.tsx")).toBe(true);
     const deferred = [
-      "ActivityPanel", "ApprovalModeSelector", "ArchivedBotsPanel", "BotChatSheet", "BotProjects", "BotSettingsDialog",
-      "BulkSelectBar", "CallRecordRow", "CallSheet", "CarvedAvatar", "CitationUI", "CommandPalette", "ComputerPanel",
-      "EmptyChatShell", "GroupView", "GuidedTour", "InspectorPanel", "KeyboardShortcutsModal", "LiveCallBar",
-      "LocalVmWorkspace", "ModelPickerImpl", "NewBotDialog", "NoEngines", "NotificationsPanel", "PhoneAppDialog",
-      "PhoneSetupFlow", "PlacesRail", "PluginsPanel", "RemoteAgentSettingsPanel", "remote-desktop-panel",
-      "RoutineCalendarPage", "RoutineRunCard", "RoutinesPage", "SettingsModal", "SettingsPrimitives", "ShareTeamDialog",
-      "SidebarBotMenu", "SidebarGroupThreadList", "SidebarTeamMenu", "SidebarThreadRow", "TeamLibraryPanel",
-      "TeamMapPage", "TriggersPage", "UpdateBanner", "UpdateIndicatorBody", "VoiceSetupDialogBody", "WebPanelPage",
-      "WebhookTrigger", "room-panel/RoomPanel",
+      "ActivityPanel", "BotChatSheet", "BotSettingsDialog", "ComputerPanel", "EmptyChatShell", "GroupView", "GuidedTour",
+      "InspectorPanel", "KeyboardShortcutsModal", "LocalVmWorkspace", "NewBotDialog", "NoEngines", "NotificationsPanel",
+      "PhoneAppDialog", "PhoneSetupFlow", "PluginsPanel", "published-apps/PublishedAppsPage", "skill-burger/SkillBurgersPage",
+      "RemoteAgentSettingsPanel", "remote-desktop-panel", "RoutineCalendarPage", "RoutinesPage", "SettingsModal",
+      "ShareTemplateDialog", "ImportDialog", "TeamLibraryPanel", "TeamMapPage", "team-files/TeamFilesPage", "TriggersPage",
+      "WebhookTrigger", "room-panel/RoomPanel", "TeamDialog", "TeamSettingsDialog", "VoiceSetupDialog", "usage/TraceView",
+      "CommandAllowlistDialog", "WorkspaceBackupSettings", "WebPanelPage",
     ].map((name) => `components/${name}.tsx`);
     expect(deferred.filter((file) => reached.has(file))).toEqual([]);
-    expect(reached.has("lib/team-import.ts"), "the team library brings the YAML parser in").toBe(false);
+    expect(reached.has("lib/template-details.ts"), "the team library brings the YAML parser in").toBe(false);
+    expect(reached.has("../shared/browser-mates.ts")).toBe(true);
+    expect(reached.has("../shared/logins.ts"), "saved logins bring the public-suffix list in").toBe(false);
   });
 
   it("the sign-in page leaves the app out", () => {
