@@ -13,6 +13,8 @@ const WHATS_NEW = DESKTOP_NOTICES[0];
 /** A locale code such as "de" or "pt-br", or "" for following the system. */
 const LANGUAGE = /^(?:[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2})?$/i;
 const isLanguage = value => typeof value === "string" && value.length <= 24 && LANGUAGE.test(value);
+const BOT_HOMES = Object.freeze(["local", "remote"]);
+const isBotHome = value => BOT_HOMES.includes(value);
 
 /** Security: a write that fails (a full disk, a kill mid-write) leaves the last whole record, analytics opt-out included.
  * A file another tool saved with a byte-order mark (Notepad on Windows) still reads. */
@@ -40,7 +42,8 @@ function parse(raw) {
     ...(typeof record.talkShortcut === "boolean" ? { talkShortcut: record.talkShortcut } : {}),
     ...(isTalkKey(record.talkKey) ? { talkKey: record.talkKey } : {}),
     ...(typeof record.railHidden === "boolean" ? { railHidden: record.railHidden } : {}),
-    ...(typeof record.windowFrame === "boolean" ? { windowFrame: record.windowFrame } : {}) };
+    ...(typeof record.windowFrame === "boolean" ? { windowFrame: record.windowFrame } : {}),
+    ...(isBotHome(record.botHome) ? { botHome: record.botHome } : {}) };
 }
 
 /** A record that cannot be written is still kept for this launch. */
@@ -88,6 +91,13 @@ export function createDesktopPrefs({ read, write }) {
     setWindowFrame(on) {
       const windowFrame = on !== false;
       if ((current().windowFrame !== false) !== windowFrame) save({ ...current(), windowFrame });
+    },
+    /** null until the person picks whether their bots live here or on a server. */
+    botHome: () => current().botHome ?? null,
+    setBotHome(choice) {
+      if (!isBotHome(choice)) return false;
+      if (current().botHome !== choice) save({ ...current(), botHome: choice });
+      return true;
     },
   };
 }
@@ -147,4 +157,8 @@ export function registerDesktopPrefs({ prefs: given, ipcMain, read, write, page,
     try { frame?.changed(); } catch {}
     return frameState();
   }));
+  ipcMain.on("desktop-bot-home:read", event => {
+    try { event.returnValue = page(event) === "local" ? store().botHome() : null; } catch { event.returnValue = null; }
+  });
+  ipcMain.handle("desktop-bot-home:set", from("desktop-bot-home:set", ["local"], (_, choice) => store().setBotHome(choice)));
 }

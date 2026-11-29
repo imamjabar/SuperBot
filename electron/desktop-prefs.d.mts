@@ -25,6 +25,11 @@ export interface DesktopLanguageBridge {
   /** A pick made on another page of this desktop. */
   onChange(listener: (language: string) => void): () => void;
 }
+/** Where the person chose to run their bots: on this computer or on a server. This computer's page only. */
+export interface DesktopBotHomeBridge {
+  choice(): "local" | "remote" | null;
+  set(choice: "local" | "remote"): Promise<boolean>;
+}
 export interface DesktopPrefs {
   seen(): string[];
   markSeen(id: string): void;
@@ -45,6 +50,9 @@ export interface DesktopPrefs {
   /** True until the person turns the window's frame off. */
   windowFrame(): boolean;
   setWindowFrame(on: boolean): void;
+  /** null until the person chooses where their bots live. */
+  botHome(): "local" | "remote" | null;
+  setBotHome(choice: unknown): boolean;
 }
 /** The window's frame, this desktop's choice, as Settings reads and changes it. */
 export interface WindowFrameState {

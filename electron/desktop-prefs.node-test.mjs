@@ -90,12 +90,12 @@ function desktopMain({ page = event => event.page, config = () => WELCOMED, reco
   });
   const ask = (channel, page, ...args) => handlers.get(channel)({ page, sender: `${page}-page` }, ...args);
   const answer = channel => page => { const event = { page }; listeners.get(channel)(event); return event.returnValue; };
-  return { ask, read: answer("desktop-analytics:read"), language: answer("desktop-language:read"), told, channels: [...handlers.keys()], saved: () => saved };
+  return { ask, read: answer("desktop-analytics:read"), language: answer("desktop-language:read"), botHome: answer("desktop-bot-home:read"), told, channels: [...handlers.keys()], saved: () => saved };
 }
 
 test("every page of this desktop's window reads and records the same notices; nothing else is answered", async () => {
   const main = desktopMain();
-  assert.deepEqual(main.channels, ["desktop-notices:state", "desktop-notices:seen", "desktop-profile:system-name", "desktop-analytics:set", "desktop-language:set", "window-frame:state", "window-frame:set"]);
+  assert.deepEqual(main.channels, ["desktop-notices:state", "desktop-notices:seen", "desktop-profile:system-name", "desktop-analytics:set", "desktop-language:set", "window-frame:state", "window-frame:set", "desktop-bot-home:set"]);
   for (const page of ["local", "server"]) assert.deepEqual(await main.ask("desktop-notices:state", page), { seen: [] });
   await main.ask("desktop-notices:seen", "server", POPUP);
   assert.deepEqual(await main.ask("desktop-notices:state", "local"), { seen: [POPUP] });
@@ -364,4 +364,27 @@ test("Settings reads and changes the window's frame on any page of the window; o
   assert.deepEqual(await handlers.get("window-frame:set")({}, false), { on: false, restart: false }, "no window yet");
   asking = null;
   assert.throws(() => handlers.get("window-frame:set")({}, true), /only available in this app's window/);
+});
+
+test("botHome choice is saved for this computer's page only, validated, and survives a restart", async () => {
+  const main = desktopMain();
+  assert.equal(main.botHome("local"), null);
+  assert.equal(main.botHome("server"), null);
+  assert.equal(await main.ask("desktop-bot-home:set", "local", "remote"), true);
+  assert.equal(main.botHome("local"), "remote");
+  assert.equal(main.botHome("server"), null, "remote pages never read botHome");
+  assert.equal(await main.ask("desktop-bot-home:set", "local", "invalid"), false);
+  assert.throws(() => main.ask("desktop-bot-home:set", "server", "local"), /only available in this app's window/);
+
+  const restarted = desktopMain({ record: main.saved() });
+  assert.equal(restarted.botHome("local"), "remote");
+  assert.equal(await restarted.ask("desktop-bot-home:set", "local", "local"), true);
+  assert.equal(desktopMain({ record: restarted.saved() }).botHome("local"), "local");
+
+  const localPage = preload(LOCAL);
+  assert.equal(typeof localPage.bridge.desktopBotHome.choice, "function");
+  assert.equal(await localPage.bridge.desktopBotHome.set("local"), true);
+  assert.equal(localPage.bridge.desktopBotHome.choice(), "local");
+  assert.deepEqual(localPage.invoked, [["desktop-bot-home:set", "local"]]);
+  assert.equal(preload(VPS).bridge.desktopBotHome, undefined, "remote pages do not receive desktopBotHome");
 });

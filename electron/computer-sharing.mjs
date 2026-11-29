@@ -177,7 +177,7 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
   const describe = async env => {
     const [auth, descriptor] = await Promise.all([request(env, "/api/auth/session"), request(env, "/.well-known/superbot/environment")]);
     if (auth.kind !== "session" || !uuid(auth.id) || !uuid(descriptor.environmentId)) throw new Error("Complete server pairing or sign-in first");
-    if (descriptor.capabilities?.sharedComputers !== true) throw new Error("Update this server to enable computer sharing");
+    if (descriptor.capabilities?.sharedComputers !== true) throw new Error("Your server doesn't accept shared computers yet. Turn on Shared computers in its settings.");
     return { info: { sessionId: auth.id, environmentId: descriptor.environmentId }, edits: descriptor.capabilities?.fileEdits === true };
   };
   const supportsEdits = new Set();
