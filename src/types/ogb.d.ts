@@ -46,7 +46,7 @@ const __APP_VERSION__: string;
     };
     dictation: {
       available: boolean;
-      engine: "apple-speech" | "fish-audio" | "web-speech" | "none";
+      engine: "apple-speech" | "fish-audio" | "web-speech" | "server-whisper" | "none";
       onDevice: boolean;
       reasonCode?: string;
     };

@@ -335,6 +335,8 @@ start_stack() {
   fi
 
   ok "SuperBot is healthy"
+  run_docker compose "${COMPOSE_ARGS[@]}" --profile whisper build whisper
+  run_docker compose "${COMPOSE_ARGS[@]}" --profile whisper create --no-build whisper
 }
 
 expose_tailscale() {

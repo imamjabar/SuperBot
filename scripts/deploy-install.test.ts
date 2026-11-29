@@ -152,6 +152,8 @@ describe.skipIf(process.platform === "win32")("deploy/install.sh", () => {
       "up -d --no-deps --no-build --force-recreate omb",
       "up -d --no-deps --no-build --force-recreate caddy",
       "http://127.0.0.1:8080/api/health",
+      "--profile whisper build whisper",
+      "--profile whisper create --no-build whisper",
       "tailscale serve --bg --https=443 http://127.0.0.1:8080",
       "superbot-update.timer",
       "dist-server/openmausbot.js pair",

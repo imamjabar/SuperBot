@@ -1,5 +1,6 @@
 import type { AppConfig } from "../config.ts";
 import { voiceCredential } from "../included-services.ts";
+import { whisperConfigured } from "../whisper-stt.ts";
 import * as chatterbox from "./chatterbox.ts";
 import * as elevenlabs from "./elevenlabs.ts";
 import * as grok from "./grok.ts";
@@ -78,6 +79,7 @@ export function describeVoice(cfg: AppConfig) {
     model: provider === "gemini" ? (cfg.tts?.model || gemini.DEFAULT_GEMINI_MODEL) : provider === "chatterbox" ? (cfg.tts?.model ?? "") : "",
     ...(provider === "fish" ? { fishModel: cfg.tts?.fishModel ?? fish.DEFAULT_FISH_MODEL } : {}),
     ...(included ? { included: true as const } : {}),
+    ...(whisperConfigured() ? { whisper: true as const } : {}),
   };
 }
 
