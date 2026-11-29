@@ -366,6 +366,7 @@ const bridge = {
   exportDiagnostics: () => ipcRenderer.invoke("desktop:export-diagnostics"),
   saveFile: (filePath) => invokeWithPlainError("desktop:save-file", filePath),
   revealInFolder: (filePath) => ipcRenderer.invoke("desktop:reveal-file", filePath),
+  openFolder: (folderPath) => ipcRenderer.invoke("desktop:open-folder", folderPath),
   openHtmlInBrowser: (source, name) => invokeWithPlainError("desktop:open-html", source, name),
   // This app's own logs folder (server.log, desktop-crashes.log, updater.log); the page names no path.
   openLogsFolder: () => ipcRenderer.invoke("desktop:open-logs"),
@@ -373,6 +374,10 @@ const bridge = {
     state: () => ipcRenderer.invoke("open-at-login:state"),
     set: on => on !== true || isLocalPage || navigator.userActivation?.isActive === true
       ? ipcRenderer.invoke("open-at-login:set", on === true) : Promise.reject(new Error("Turn on the switch to open SuperBot at login.")),
+  },
+  alwaysOnHome: {
+    state: () => ipcRenderer.invoke("always-on-home:state"),
+    set: (on) => ipcRenderer.invoke("always-on-home:set", on === true),
   },
   setCredential: (name, value) => ipcRenderer.invoke("credential:set", name, value),
 
@@ -407,6 +412,11 @@ const bridge = {
       const handler = (_event, computerId) => cb(computerId);
       ipcRenderer.on("workspaces:open-settings", handler);
       return () => ipcRenderer.removeListener("workspaces:open-settings", handler);
+    },
+    onStatus: (cb) => {
+      const handler = (_event, status) => cb(status);
+      ipcRenderer.on("environments:status", handler);
+      return () => ipcRenderer.removeListener("environments:status", handler);
     },
   },
   organization: process.argv.includes("--omb-company-desktop=1") ? {
@@ -490,6 +500,7 @@ const bridge = {
       languageListeners.add(listener);
       return () => { languageListeners.delete(listener); };
     },
+    shown: language => { ipcRenderer.send("desktop-language:shown", String(language)); },
   },
   desktopBotHome: {
     choice: () => {
