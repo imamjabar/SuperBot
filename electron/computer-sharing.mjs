@@ -11,7 +11,8 @@ import { createLendingActivity, describeSharedOperation } from "./lending-activi
 import { cuaUnavailable, SCREEN_LOCKED } from "./lent-screen-failures.mjs";
 import { createLentScreenPresence } from "./lent-screen-presence.mjs";
 import { BACKGROUND_HEADERS } from "./place-inbox-watch.mjs";
-import { shareableDrive } from "./shared-drives.mjs";
+import { isSystemDrive, shareableDrive } from "./shared-drives.mjs";
+import { allowedServerOrigin } from "./server-address.mjs";
 import { ownServerRefusal } from "./own-server-refusal.mjs";
 
 export const SHARING_NOT_SIGNED_IN = "SHARING_NOT_SIGNED_IN";
@@ -91,8 +92,8 @@ export async function existingFolders(folders, validate) {
   return found.filter(Boolean);
 }
 
-/** `homeEdits`: the home folder keeps the editing it asks for; otherwise it is always lent read only. */
-export async function validateSharedFolders(folders, { homeEdits = false } = {}) {
+/** `homeEdits`: the home folder and system drive keep the editing they ask for; otherwise they are lent read only. */
+export async function validateSharedFolders(folders, { homeEdits = false, platform = process.platform } = {}) {
   if (!Array.isArray(folders) || folders.length > 20) throw Object.assign(new Error("Choose at most 20 shared folders"), { code: "TOO_MANY" });
   const result = [];
   const enclosing = await enclosingHomeIdentities();
@@ -100,15 +101,11 @@ export async function validateSharedFolders(folders, { homeEdits = false } = {})
     if (!uuid(folder?.id) || typeof folder.path !== "string" || !path.isAbsolute(folder.path) || typeof folder.write !== "boolean") throw Object.assign(new Error("Choose folders using the desktop folder picker"), { code: "NOT_PICKED" });
     const canonical = await fsp.realpath(folder.path);
     if (!(await fsp.stat(canonical)).isDirectory()) throw Object.assign(new Error("Choose a folder, not a file"), { code: "NOT_FOLDER" });
-    // The home folder, everything above it and the system disk are never shared. A separate drive (an external disk, a data
-    // disk on a server, a drive letter) may be shared whole; any other mount point is still refused.
-    // The home folder itself is lent only when asked for by name (`home: true`); anything above it, and the system disk,
-    // are refused whatever is asked. Security: with editing, a write through it still never reaches its hidden files,
-    // Library or AppData (insideHomeSettings), where shell start-up files and ~/.ssh live.
     const home = folder.home === true && await isHomeFolder(canonical);
-    if (!home && (enclosing.has(await identify(canonical)) || ((await volumeRoot(canonical)) && !(await shareableDrive(canonical))))) throw Object.assign(new Error("Choose specific folders or a separate drive, not the entire computer or home folder"), { code: "HOME_OR_ROOT" });
+    const system = !home && folder.system === true && await isSystemDrive(canonical, platform);
+    if (!home && !system && (enclosing.has(await identify(canonical)) || ((await volumeRoot(canonical)) && !(await shareableDrive(canonical))))) throw Object.assign(new Error("Choose specific folders or a separate drive, not the entire computer or home folder"), { code: "HOME_OR_ROOT" });
     if (result.some(entry => entry.id === folder.id || entry.path === canonical)) continue;
-    result.push({ id: folder.id, path: canonical, name: path.basename(canonical).slice(0, 120), write: home && !homeEdits ? false : folder.write, ...(home ? { home: true } : {}) });
+    result.push({ id: folder.id, path: canonical, name: path.basename(canonical).slice(0, 120), write: (home || system) && !homeEdits ? false : folder.write, ...(home ? { home: true } : {}), ...(system ? { system: true } : {}) });
   }
   return result;
 }
@@ -174,8 +171,7 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
     fs.renameSync(temporary, file); records = next;
   };
   const request = async (env, route, body, signal, secret) => {
-    const origin = new URL(env.origin);
-    if (origin.protocol !== "https:" && !(origin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))) throw new Error("Computer sharing requires an HTTPS server address");
+    if (!allowedServerOrigin(env.origin)) throw new Error("Computer sharing needs the server's HTTPS address, or one on your own network");
     const response = await fetchImpl(`${env.origin}${route}`, {
       method: body === undefined ? "GET" : "POST", credentials: "include", redirect: "error", cache: "no-store",
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(35_000)]) : AbortSignal.timeout(10_000),
@@ -197,11 +193,15 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
       request(env, "/.well-known/superbot/environment"),
     ]);
     if (!authResult.ok) {
+      if (required && descriptor.capabilities?.sharedComputers !== true) throw new Error("Your server doesn't accept shared computers yet. Turn on Shared computers in its settings.");
       if (authResult.error?.status === 401 || authResult.error?.status === 403) throw new SharingNotSignedInError();
       throw authResult.error;
     }
     const auth = authResult.value;
-    if (auth.kind !== "session" || !uuid(auth.id) || !uuid(descriptor.environmentId)) throw new SharingNotSignedInError();
+    if (auth.kind !== "session" || !uuid(auth.id) || !uuid(descriptor.environmentId)) {
+      if (required && descriptor.capabilities?.sharedComputers !== true) throw new Error("Your server doesn't accept shared computers yet. Turn on Shared computers in its settings.");
+      throw new SharingNotSignedInError();
+    }
     const offered = { ...descriptor.capabilities, ...(ownServerSession(auth) && auth.lending && typeof auth.lending === "object" ? auth.lending : {}) };
     if (required && offered.sharedComputers !== true) throw new Error("Your server doesn't accept shared computers yet. Turn on Shared computers in its settings.");
     return { supported: offered.sharedComputers === true, auth, info: { sessionId: auth.id, environmentId: descriptor.environmentId }, edits: offered.fileEdits === true };

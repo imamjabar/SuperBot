@@ -8,9 +8,25 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { chromeDataDirs, DEVTOOLS_FILE, parseDevtoolsActivePort } from "./device-chrome.mjs";
 import { DESKTOP_PORTS } from "./desktop-ports.mjs";
 import { commandPath } from "./shell-path.mjs";
+
+const DEVTOOLS_FILE = "DevToolsActivePort";
+
+function chromeDataDirs({ platform, home = "", localAppData = "" }) {
+  if (platform === "win32") return localAppData ? ["Google/Chrome/User Data", "Google/Chrome SxS/User Data", "BraveSoftware/Brave-Browser/User Data"].map((dir) => path.win32.join(localAppData, dir)) : [];
+  if (!home) return [];
+  if (platform === "darwin") return ["Google/Chrome", "Google/Chrome Canary", "BraveSoftware/Brave-Browser"].map((dir) => path.posix.join(home, "Library/Application Support", dir));
+  return ["google-chrome", "google-chrome-unstable", "BraveSoftware/Brave-Browser"].map((dir) => path.posix.join(home, ".config", dir));
+}
+
+function parseDevtoolsActivePort(text) {
+  const [first, second] = String(text).split(/\r?\n/);
+  if (!/^\d{1,5}$/.test(first ?? "")) return null;
+  const port = Number(first);
+  if (port < 1 || port > 65535 || !/^\/devtools\/browser\/[A-Za-z0-9-]+$/.test(second ?? "")) return null;
+  return { port, path: second };
+}
 
 export const LENT_MCP_ACTIONS = new Set(["mcp_tools", "mcp_call"]);
 /** Where a tools/call's `_meta` says which bot and conversation made it, as the Cloud says: a hint for the MCP server,
