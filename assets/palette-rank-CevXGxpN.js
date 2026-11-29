@@ -1,0 +1,1 @@
+function e(e,t){let n=t.trim().toLowerCase();if(!n)return[...e];let r=[],i=[];for(let t of e){let e=t.name.toLowerCase();e.startsWith(n)?r.push(t):e.includes(n)&&i.push(t)}return[...r,...i]}export{e as t};

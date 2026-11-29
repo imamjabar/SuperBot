@@ -1,0 +1,1 @@
+function e(e){let t=Math.max(0,Math.floor(e/1e3));if(t<60)return`${t}s`;let n=Math.floor(t/60),r=t%60;return`${n}m ${String(r).padStart(2,`0`)}s`}export{e as t};

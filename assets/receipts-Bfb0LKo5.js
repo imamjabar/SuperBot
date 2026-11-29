@@ -1,0 +1,1 @@
+function e(e){return e.kind===`digest`||e.kind===`compaction`||e.kind===`call`}function t(t){if(t){for(let n=t.length-1;n>=0;--n)if(!e(t[n]))return t[n]}}export{t as n,e as t};

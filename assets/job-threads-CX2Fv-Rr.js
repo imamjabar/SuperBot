@@ -1,0 +1,1 @@
+function e(e){return!(!e||e.task!==!0&&e.openedBy?.reportsBack!==!0)}function t(e,t){return!e||e.task===!0?!1:!!(e.openedBy?.reportsBack&&t&&e.openedBy.botId===t)}export{e as n,t};

@@ -1,0 +1,1 @@
+import{i as e}from"./rolldown-runtime-COiEfhsA.js";import{xr as t}from"./icons-a8baOKdT.js";var n=e(t(),1);function r(){let[e,t]=(0,n.useState)(null);return(0,n.useEffect)(()=>window.ogb?.updater?.onState(t),[]),window.ogb?.updater?e:null}export{r as t};

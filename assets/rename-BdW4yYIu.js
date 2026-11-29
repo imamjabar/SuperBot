@@ -1,0 +1,1 @@
+function e(e,t){let n=t.trim();return!n||n===e?null:n}export{e as t};

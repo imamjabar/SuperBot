@@ -1,0 +1,1 @@
+import{i as e}from"./desktop-DIixjQYw.js";function t(t=e().windowChrome){return t===`mac-inset`||t===`win-caption`?56:24}function n(){return{"--glass-popup-top":`${t()}px`}}export{n as t};

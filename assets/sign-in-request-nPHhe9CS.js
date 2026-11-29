@@ -1,0 +1,1 @@
+function e(e){return e.done!==!0&&e.cancelled!==!0&&e.superseded!==!0&&e.answeredInChat!==!0}function t(e){return e.done===!0?`done`:e.cancelled===!0?`cancelled`:null}export{e as n,t};

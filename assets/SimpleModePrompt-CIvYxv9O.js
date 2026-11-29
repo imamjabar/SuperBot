@@ -1,0 +1,1 @@
+export{n as SimpleModePrompt}from"./SimpleModePrompt-BSNX0H18.js";

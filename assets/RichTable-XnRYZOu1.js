@@ -1,0 +1,1 @@
+export{t as RichTable}from"./RichTable-CBy7Q6Nb.js";

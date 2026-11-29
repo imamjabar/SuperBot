@@ -1,0 +1,1 @@
+var e=[`failed`,`missed`];function t(t){return e.includes(t.status)}export{t};

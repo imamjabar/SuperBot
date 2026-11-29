@@ -1,0 +1,1 @@
+function e(e){return!e?.requestId||e.answered||e.dismissed||e.expired?null:e.skillRequest||e.routineRequest||e.profileRequest||e.modelRequest||e.teamSetupRequest||e.mcpRequest||e.quotaSwitch||e.lendingLift?`review`:e.tool?`approval`:`question`}export{e as t};

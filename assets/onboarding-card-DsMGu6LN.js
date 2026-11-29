@@ -1,0 +1,1 @@
+function e(e){return e.kind===`options`&&!!e.card&&!e.card.requestId}function t(t,n){if(!e(t)||!t.card)return!1;if(t.card.dismissed||t.card.answered)return!0;let r=n.findIndex(e=>e.id===t.id);return r<0?!1:n.slice(r+1).some(e=>e.role===`user`&&e.kind===`text`)}export{t as n,e as t};

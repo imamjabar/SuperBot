@@ -1,0 +1,1 @@
+export{r as makeNewBot}from"./new-bot-CmfMTg4x.js";

@@ -1,0 +1,1 @@
+import{i as e}from"./rolldown-runtime-COiEfhsA.js";import{xr as t}from"./icons-a8baOKdT.js";import{dt as n,l as r,n as i}from"./store-CKhn-w3M.js";var a=e(t(),1),o=({dispatch:e,state:t})=>({dispatch:e,state:()=>t});function s(){return(0,a.useContext)(n)??o(r())}function c(){let e=(0,a.useContext)(n);if(e)return e;let t=(0,a.use)(i);return t&&o(t)}export{s as n,c as t};

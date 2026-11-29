@@ -1,0 +1,1 @@
+var e=/[(*_~[{<'"\u2018\u201c\u3008\u300a\u300c\u300e\u3010\uff08]/u;function t(t,n){if(n===0)return!0;let r=t[n-1];return/\s/u.test(r)||e.test(r)}function n(e){return e!==void 0&&/^[\p{L}\p{N}\p{M}_]/u.test(e)}export{n,t};

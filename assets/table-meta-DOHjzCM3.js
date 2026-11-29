@@ -1,0 +1,1 @@
+var e=10485760;function t(e){return/\.csv$/i.test(e)?`,`:/\.tsv$/i.test(e)?`	`:null}export{t as n,e as t};
