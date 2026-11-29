@@ -651,45 +651,60 @@ describe("screen reader announcements", () => {
   });
 });
 
-describe("job thread view", () => {
+const { awayFromMainThread, openBot } = await import("@/state/store");
+const { setOneMainChat } = await import("@/lib/one-main-chat");
 
-  it("renders JobViewFooter in place of the composer when viewing an own job thread", () => {
-    const jobBot: Bot = {
-      ...bot,
-      threadId: "job-1",
-      tasks: [
-        { threadId: "main", title: "Chief", createdAt: 1 },
-        { threadId: "job-1", title: "Subtask", createdAt: 2, openedBy: { botId: bot.id, name: bot.name, at: 2, reportsBack: true } },
-      ],
-    };
-    const markup = renderToStaticMarkup(createElement(ChatView, { bot: jobBot }));
-    expect(markup).toContain('data-testid="job-view-footer"');
-    expect(markup).toContain("Work view, read-only. Reply in your chat.");
-    expect(markup).toContain("Back to your chat");
-    expect(markup).not.toContain("<textarea");
-    expect(markup).not.toContain('data-testid="citation-toolbar"');
+describe("task and job thread views", () => {
+  it("shows Composer with Add a reply placeholder and TaskHeader (not JobViewFooter) on task threads", () => {
+    for (const taskEntry of [
+      { threadId: "job-1", title: "Subtask", createdAt: 2, task: true as const },
+      { threadId: "job-1", title: "Subtask", createdAt: 2, openedBy: { botId: bot.id, name: bot.name, at: 2, reportsBack: true as const } },
+    ]) {
+      const taskBot: Bot = {
+        ...bot,
+        threadId: "job-1",
+        mainThreadId: "main",
+        tasks: [
+          { threadId: "main", title: "Chief", createdAt: 1 },
+          taskEntry,
+        ],
+      };
+      setOneMainChat(true);
+      try {
+        const markup = renderToStaticMarkup(createElement(ChatView, { bot: taskBot }));
+        expect(markup).not.toContain('data-testid="job-view-footer"');
+        expect(markup).toContain('data-testid="task-header"');
+        expect(markup).toContain("<textarea");
+        expect(markup).toContain('placeholder="Add a reply"');
+      } finally {
+        setOneMainChat(false);
+      }
+    }
   });
 
   it("hides JobViewFooter, dims the transcript, and locks the composer during a cache-miss switch", () => {
     const switchingBot: Bot = {
       ...bot,
-      threadId: "job-1",
+      threadId: "older",
+      mainThreadId: "main",
       switchingTo: "main",
       tasks: [
         { threadId: "main", title: "Chief", createdAt: 1 },
-        { threadId: "job-1", title: "Subtask", createdAt: 2, openedBy: { botId: bot.id, name: bot.name, at: 2, reportsBack: true } },
+        { threadId: "older", title: "Older chat", createdAt: 2 },
       ],
     };
-    const markup = renderToStaticMarkup(createElement(ChatView, { bot: switchingBot }));
-    expect(markup).not.toContain('data-testid="job-view-footer"');
-    expect(markup).toMatch(/class="glass-scroller-content[^"]*transition-opacity[^"]*opacity-60[^"]*"[^>]*role="log"[^>]*aria-busy="true"/);
-    expect(markup).toMatch(/<textarea[^>]*disabled=""[^>]*aria-busy="true"/);
-    expect(markup).not.toContain("Finish group setup");
+    setOneMainChat(true);
+    try {
+      const markup = renderToStaticMarkup(createElement(ChatView, { bot: switchingBot }));
+      expect(markup).not.toContain('data-testid="job-view-footer"');
+      expect(markup).toMatch(/class="glass-scroller-content[^"]*transition-opacity[^"]*opacity-60[^"]*"[^>]*role="log"[^>]*aria-busy="true"/);
+      expect(markup).toMatch(/<textarea[^>]*disabled=""[^>]*aria-busy="true"/);
+      expect(markup).not.toContain("Finish group setup");
+    } finally {
+      setOneMainChat(false);
+    }
   });
 });
-
-const { awayFromMainThread, openBot } = await import("@/state/store");
-const { setOneMainChat } = await import("@/lib/one-main-chat");
 
 describe("the way back to the bot's own conversation", () => {
   const visiting: Bot = {

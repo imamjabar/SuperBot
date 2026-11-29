@@ -122,6 +122,7 @@ export function Composer({
   onConsumeReply,
   onRestoreReply,
   locked: setupLocked = false,
+  placeholderOverride,
 }: {
   bot?: Bot;
   group?: Group;
@@ -133,6 +134,7 @@ export function Composer({
   onConsumeReply?: () => void;
   onRestoreReply?: (message: Message, threadId: string, quote?: string) => void;
   locked?: boolean;
+  placeholderOverride?: string;
 }) {
   const switching = Boolean(profile?.switchingTo && profile.switchingTo !== profile.threadId);
   const bot = profile ? currentTaskBot(profile, profile.switchingTo ?? profile.threadId) : undefined;
@@ -920,9 +922,9 @@ export function Composer({
             simple: !advanced, locked: setupLocked, approval: blocking, attaching: attachmentPending, listening: recording,
             replying: Boolean(replyTo), busy, canSteer: steersNow, queued: pendingCount > 0, busyName, sendLabel, group, members: members ?? [],
             jevOn: jevRoomRoutingOn(state.config), goal: channelMode === "goal", botName: bot?.name ?? "",
-            setupHint: group ? null : setupRequestPlaceholder(bot, threadId),
+            setupHint: group ? null : setupRequestPlaceholder(bot, threadId), placeholderOverride,
           })}
-          aria-label={t("composer.placeholder.bot", { name: group ? group.name : (bot?.name ?? "") })}
+          aria-label={placeholderOverride ?? t("composer.placeholder.bot", { name: group ? group.name : (bot?.name ?? "") })}
             className={cn(
               "block max-h-[9rem] w-full resize-none overflow-y-auto bg-transparent placeholder:text-ink-tertiary focus:outline-none",
               !simpleDock && "px-1 text-body",

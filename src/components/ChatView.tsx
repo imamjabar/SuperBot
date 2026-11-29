@@ -106,7 +106,7 @@ import { cn } from "@/lib/cn";
 import { activeLocale, t } from "@/lib/i18n";
 import { COMPACT_BUBBLE } from "@/lib/compact-chip";
 import { isStatusActivity, turnDurations, workedLabel } from "@/lib/activity-runs";
-import { groupTranscriptWithPeerExchanges, ownJobNoise } from "@/lib/peer-exchange"; import { isOwnJobThread } from "@/lib/job-threads"; import { personWritesHere, useOneMainChat } from "@/lib/one-main-chat";
+import { groupTranscriptWithPeerExchanges, ownJobNoise } from "@/lib/peer-exchange"; import { isOwnJobThread, isTaskThread } from "@/lib/job-threads"; import { personWritesHere, useOneMainChat } from "@/lib/one-main-chat"; import { isTaskOpenChip } from "@/lib/tasks"; import { TaskHeader } from "./tasks/TaskHeader";
 import { PeerExchangeRow } from "./PeerExchangeRow";
 import { StatusActivityRow } from "@/components/StatusActivityRow";
 import { CancelledTurnRow } from "./CancelledTurnRow";
@@ -895,7 +895,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
   const hasMore = Boolean(bot.hasMore);
   const speakerViewer = null;
   const oneChat = useOneMainChat();
-  const currentTask = bot.tasks?.find((task) => task.threadId === bot.threadId), jobView = isOwnJobThread(currentTask, bot.id) || !personWritesHere({ threadId: bot.threadId, mainThreadId: profile.mainThreadId }, oneChat), switching = Boolean(bot.switchingTo && bot.switchingTo !== bot.threadId);
+  const currentTask = bot.tasks?.find((task) => task.threadId === bot.threadId), taskView = isTaskThread(currentTask), jobView = !taskView && (isOwnJobThread(currentTask, bot.id) || !personWritesHere({ threadId: bot.threadId, mainThreadId: profile.mainThreadId }, oneChat)), switching = Boolean(bot.switchingTo && bot.switchingTo !== bot.threadId);
   const rows = useMemo<ChatRows>(
     () => ({ botId: bot.id, threadId: bot.threadId, botName: bot.name, botColor: bot.color, voiceId: bot.voice, tts, localVoice, hasMore, bots, mentionPeers, mentionPerson: { profileName: state.config?.profile?.name }, focus, showToolCalls, locale, dispatch, onBranch, bubbleStyle, conversational: isConversational(bot.replyStyle), simple: !advanced, openedAt, speakerViewer, readOnlyJob: jobView }),
     [bot.id, bot.threadId, bot.name, bot.color, bot.voice, tts, localVoice, hasMore, bots, mentionPeers, state.config?.profile?.name, focus, showToolCalls, locale, dispatch, onBranch, bubbleStyle, bot.replyStyle, advanced, openedAt, speakerViewer, jobView],
@@ -956,7 +956,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
   }, [lastMessage?.id, lastMessage?.role, lastMessage?.kind]);
   const teammatesWorking = !advanced && !bot.busy && Boolean(bot.waitingForTeammates) && ownRunningJobs(bot).length === 0;
   const presenceVisible = waiting || popping !== null || teammatesWorking;
-  const visibleWindowed = useMemo(() => (!advanced ? windowedMessages.filter((m) => !ownJobNoise(m, bot)) : windowedMessages), [windowedMessages, advanced, bot]);
+  const visibleWindowed = useMemo(() => (!advanced ? windowedMessages.filter((m) => isTaskOpenChip(m, bots) || !ownJobNoise(m, bot)) : windowedMessages), [windowedMessages, advanced, bot, bots]);
   const lastShownRow = visibleWindowed.findLast((message) => !quietRow(message, showToolCalls));
   const presenceUnderBubble = Boolean(lastShownRow && isBotTextRow(lastShownRow, bot.id));
   const announcement = useMemo((): TranscriptSnapshot => {
@@ -995,6 +995,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
       <GlassScrollFrame className="flex-1 [--glass-tint:var(--color-app)]">
       {/* z-[25]: above the room set-up card (z-20), below the CallOverlay (z-30). */}
       <GlassBar edge="top" fade={!remoteClient} className="z-[25]">
+      {taskView && currentTask ? <TaskHeader bot={profile} task={currentTask} /> : (
       <div
         {...headerDragProps}
         className={cn(
@@ -1115,8 +1116,9 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
         </div>
         </div>
       </div>
+      )}
 
-      {(advanced || remoteClient) && <BotActivityPicker bot={bot} />}
+      {!taskView && (advanced || remoteClient) && <BotActivityPicker bot={bot} />}
       {routineExecution && <div className="mx-5 mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-hairline/40 bg-inset px-3 py-2 text-caption text-ink-secondary">
         <span className="min-w-0 flex-1 truncate">{t("routines.executionDetails", { name: routineExecution.routineName })}</span>
         {canOpenResults && resultsThreadId && <button type="button" onClick={() => openThread(dispatch, { botId: bot.id, threadId: resultsThreadId }, state)} className="rounded px-2 py-1 text-accent hover:bg-raised">{t("routines.results.back")}</button>}
@@ -1269,6 +1271,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
       <Composer
         key={bot.switchingTo ?? bot.threadId}
         bot={profile}
+        placeholderOverride={taskView ? t("tasks.replyPlaceholder") : undefined}
         replyTo={replyTo}
         replyQuote={replyQuote}
         onClearReply={clearReply}

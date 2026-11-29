@@ -76,6 +76,8 @@ import { isSidebarToggle } from "@/lib/keyboard-shortcuts";
 import { SidebarRailSeparator, SimpleRailFooter } from "./SidebarSimpleRail";
 import { useBotUnread } from "./unread-notice";
 import { attentionJumpAction, attentionUnpinAction, crossBotAttentionThreads, crossBotPinnedThreads, runningRoutineRun, SidebarBotActivity, sidebarBotActivityTasks, sidebarBotStatus } from "./SidebarBotActivity";
+import { SidebarTasksRow } from "./tasks/SidebarTasksRow";
+import { isTaskThread } from "@/lib/job-threads";
 import { SidebarNoBots, SidebarTileGrid } from "./SidebarTiles";
 const LazyBotContextMenu = lazyComponent(async () => (await import("./SidebarBotMenu")).BotContextMenu);
 import { AvatarActivityDot, RowDot, RowStatusText, rowSurface } from "./SidebarRowMarkers";
@@ -466,7 +468,8 @@ export function botRowProps(
   bot: Bot,
   layout: Pick<BotRowProps, "density" | "query" | "onMenu" | "renameRequest" | "botDrag" | "botDrop" | "botDragging">,
 ): BotRowProps {
-  const selected = state.activeView === "chat" && state.selectedId === bot.id;
+  const viewingTask = isTaskThread(bot.tasks?.find((task) => task.threadId === bot.threadId));
+  const selected = state.activeView === "chat" && state.selectedId === bot.id && !viewingTask;
   const reveal = state.revealThread;
   return {
     ...layout,
@@ -1093,6 +1096,7 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
           />
         </div>
       </div>}
+      {!phone && <SidebarTasksRow density={density} rail={rail} simpleDesk={simpleDesk} />}
       {universalPins && pinnedBots.length > 0 && !simpleDesk && (
         <div
           data-sidebar-universal-pins=""

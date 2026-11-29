@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { isArchived, orderedSidebarThreads, orderedThreadList, threadRecency, threadUpdatedLabel } from "@/lib/sidebar-threads";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { localizedTaskTitle } from "@/lib/task-title";
+import { isTaskThread } from "@/lib/job-threads";
 
 export function sidebarBotActivityTasks(bot: Bot, queued: Record<string, unknown[]>, archivedApprovals = false): Array<Task & { queued: boolean }> {
   const tasks = bot.tasks ?? [{
@@ -15,7 +16,7 @@ export function sidebarBotActivityTasks(bot: Bot, queued: Record<string, unknown
     waitingForTeammates: bot.waitingForTeammates,
   }];
   return tasks.map((task) => ({ ...task, queued: Boolean(queued[task.threadId]?.length) }))
-    .filter((task) => !task.routineRunId)
+    .filter((task) => !task.routineRunId && !isTaskThread(task))
     .filter((task) => !isArchived(task) || (archivedApprovals && task.activity === "waiting-on-you"))
     .filter((task) => task.activity === "waiting-on-you" || task.activity === "working" || task.busy || task.waitingForTeammates === true || task.queued || task.unread);
 }
@@ -41,7 +42,7 @@ export function threadsWhenTreeHidden(bot: Bot, queued: Record<string, unknown[]
   const attention = sidebarBotActivityTasks(bot, queued);
   const seen = new Set(attention.map((task) => task.threadId));
   const pinned = (bot.tasks ?? [])
-    .filter((task) => task.pinned === true && !task.routineRunId && !seen.has(task.threadId))
+    .filter((task) => task.pinned === true && !task.routineRunId && !isTaskThread(task) && !seen.has(task.threadId))
     .map((task) => ({ ...task, queued: Boolean(queued[task.threadId]?.length) }));
   return orderedThreadList([...attention, ...pinned]);
 }
@@ -140,7 +141,7 @@ export function crossBotPinnedThreads(bots: Bot[], groups: Group[], queued: Reco
     ...bots
       .filter((bot) => !bot.hidden)
       .flatMap((bot): FlatAttentionEntry[] => (bot.tasks ?? [])
-        .filter((task) => task.pinned === true && !task.routineRunId)
+        .filter((task) => task.pinned === true && !task.routineRunId && !isTaskThread(task))
         .map((task) => ({ ...task, queued: Boolean(queued[task.threadId]?.length), botId: bot.id, botName: bot.name }))),
     ...groups
       .flatMap((group): FlatAttentionEntry[] => {

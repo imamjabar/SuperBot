@@ -313,4 +313,16 @@ describe("threadsWaitingOnPerson", () => {
     expect(threadsWaitingOnPerson(ivy, { i5: [{}] }).map((one) => one.threadId).sort()).toEqual(["i1", "i2"]);
     expect(threadsWaitingOnPerson(bot("q", "Quiet", "q0", [task("q0", "Read", {}), task("q1", "Read too", {})]), {})).toEqual([]);
   });
+
+  it("keeps task threads out of sidebar bot rows because they live in Tasks", () => {
+    const chief = bot("chief", "Chief", "c0", [
+      task("c0", "Main chat", {}),
+      task("c1", "Task waiting", { task: true, activity: "waiting-on-you", unread: true, pinned: true }),
+      task("c2", "Report-back task", { openedBy: { botId: "chief", name: "Chief", at: 1, reportsBack: true }, busy: true, unread: true }),
+    ]);
+    expect(sidebarBotActivityTasks(chief, {})).toEqual([]);
+    expect(threadsWhenTreeHidden(chief, {})).toEqual([]);
+    expect(threadsWaitingOnPerson(chief, {})).toEqual([]);
+    expect(crossBotPinnedThreads([chief], [], {})).toEqual([]);
+  });
 });
