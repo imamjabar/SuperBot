@@ -16,6 +16,8 @@ allowBuilds:
   electron: true # postinstall downloads the Electron dist
   esbuild: true # postinstall validates the platform binary
   electron-winstaller: false # unused — Windows builds ship NSIS
+  core-js: false # postinstall only prints a funding banner
+  protobufjs: false # postinstall only checks its own version
 onlyBuiltDependencies:
   - electron
   - esbuild
