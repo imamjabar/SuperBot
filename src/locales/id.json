@@ -6824,5 +6824,19 @@
   "tasks.helperStatus.failed": "Gagal",
   "tasks.helperStatus.cancelled": "Dibatalkan",
   "tasks.helperStatus.resume": "Melanjutkan",
-  "tasks.badge.needsInput": "{count} perlu masukan"
+  "tasks.badge.needsInput": "{count} perlu masukan",
+  "settings.simple.computer.whereBotsLive": "Tempat bot Anda berjalan",
+  "computer.mac.permission.simpleTitle": "Izinkan bot menggunakan layar Mac ini",
+  "vm.simple.privateDesktop.title": "Desktop privat di {host} ini (lanjutan)",
+  "vm.simple.privateDesktop.subtitle": "Desktop Linux terpisah di Docker tempat bot bekerja secara terisolasi dari file Anda.",
+  "vm.simple.summary.line": "Bot dapat menggunakan: {places}",
+  "vm.simple.summary.browser": "Browser",
+  "vm.simple.summary.browserOff": "Browser (mati)",
+  "vm.simple.summary.macScreen": "Layar Mac ini",
+  "vm.simple.summary.macScreenNeedsPermission": "Layar Mac ini (perlu izin)",
+  "vm.simple.summary.computerScreen": "Layar komputer ini",
+  "vm.simple.summary.privateDesktop": "Desktop privat",
+  "vm.simple.summary.privateDesktopOff": "Desktop privat (mati)",
+  "vm.simple.summary.cloud": "Desktop cloud",
+  "vm.simple.summary.vps": "Desktop VPS"
 }

@@ -5917,5 +5917,19 @@
   "tasks.helperStatus.failed": "失敗",
   "tasks.helperStatus.cancelled": "キャンセル",
   "tasks.helperStatus.resume": "再開中",
-  "tasks.badge.needsInput": "確認待ち {count}件"
+  "tasks.badge.needsInput": "確認待ち {count}件",
+  "settings.simple.computer.whereBotsLive": "ボットの実行先",
+  "computer.mac.permission.simpleTitle": "ボットにこの Mac の画面操作を許可",
+  "vm.simple.privateDesktop.title": "この {host} のプライベートデスクトップ（詳細）",
+  "vm.simple.privateDesktop.subtitle": "ファイルから隔離された Docker 内の専用 Linux デスクトップでボットが作業します。",
+  "vm.simple.summary.line": "ボットが利用可能: {places}",
+  "vm.simple.summary.browser": "ブラウザ",
+  "vm.simple.summary.browserOff": "ブラウザ（オフ）",
+  "vm.simple.summary.macScreen": "この Mac の画面",
+  "vm.simple.summary.macScreenNeedsPermission": "この Mac の画面（権限が必要）",
+  "vm.simple.summary.computerScreen": "このコンピューターの画面",
+  "vm.simple.summary.privateDesktop": "プライベートデスクトップ",
+  "vm.simple.summary.privateDesktopOff": "プライベートデスクトップ（オフ）",
+  "vm.simple.summary.cloud": "クラウドデスクトップ",
+  "vm.simple.summary.vps": "VPS デスクトップ"
 }

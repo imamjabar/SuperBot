@@ -4139,5 +4139,19 @@
   "tasks.helperStatus.failed": "失敗",
   "tasks.helperStatus.cancelled": "已取消",
   "tasks.helperStatus.resume": "恢復中",
-  "tasks.badge.needsInput": "{count} 項需要回覆"
+  "tasks.badge.needsInput": "{count} 項需要回覆",
+  "settings.simple.computer.whereBotsLive": "機器人的執行位置",
+  "computer.mac.permission.simpleTitle": "允許機器人使用這部 Mac 的螢幕",
+  "vm.simple.privateDesktop.title": "這部 {host} 上的私密桌面（進階）",
+  "vm.simple.privateDesktop.subtitle": "Docker 中獨立的 Linux 桌面，讓機器人在與你的檔案隔離的環境中工作。",
+  "vm.simple.summary.line": "機器人可使用：{places}",
+  "vm.simple.summary.browser": "瀏覽器",
+  "vm.simple.summary.browserOff": "瀏覽器（已關閉）",
+  "vm.simple.summary.macScreen": "這部 Mac 的螢幕",
+  "vm.simple.summary.macScreenNeedsPermission": "這部 Mac 的螢幕（需要權限）",
+  "vm.simple.summary.computerScreen": "這部電腦的螢幕",
+  "vm.simple.summary.privateDesktop": "私密桌面",
+  "vm.simple.summary.privateDesktopOff": "私密桌面（已關閉）",
+  "vm.simple.summary.cloud": "雲端桌面",
+  "vm.simple.summary.vps": "VPS 桌面"
 }

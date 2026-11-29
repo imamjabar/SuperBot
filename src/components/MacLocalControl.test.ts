@@ -33,6 +33,17 @@ describe("Mac local computer status", () => {
     expect(markup).not.toContain("Relaunch SuperBot</button>");
   });
 
+  it("uses the plain screen title in Simple mode while keeping permission buttons", () => {
+    fixture.localComputer = { available: false, message: "Accessibility required; grant access in System Settings" } as DesktopCapabilities["localComputer"];
+    const simpleMarkup = renderToStaticMarkup(createElement(MacLocalControl, { simple: true }));
+    expect(simpleMarkup).toContain("Let bots use this Mac&#x27;s screen");
+    expect(simpleMarkup).not.toContain("Allow control of this computer");
+    expect(simpleMarkup).toContain("Open Accessibility Settings");
+
+    const advancedMarkup = renderToStaticMarkup(createElement(MacLocalControl));
+    expect(advancedMarkup).toContain("Allow control of this computer");
+  });
+
   it("does not offer host repair actions to a remote renderer", () => {
     fixture.localComputer = { available: false, status: "unavailable", reasonCode: "remote-server" } as DesktopCapabilities["localComputer"];
     expect(renderToStaticMarkup(createElement(MacLocalControl))).toBe("");

@@ -6824,5 +6824,19 @@
   "tasks.helperStatus.failed": "Failed",
   "tasks.helperStatus.cancelled": "Cancelled",
   "tasks.helperStatus.resume": "Resuming",
-  "tasks.badge.needsInput": "{count} needing input"
+  "tasks.badge.needsInput": "{count} needing input",
+  "settings.simple.computer.whereBotsLive": "Where your bots live",
+  "computer.mac.permission.simpleTitle": "Let bots use this Mac's screen",
+  "vm.simple.privateDesktop.title": "Private desktop on this {host} (advanced)",
+  "vm.simple.privateDesktop.subtitle": "A separate Linux desktop in Docker for bots to work in, isolated from your files.",
+  "vm.simple.summary.line": "Bots can use: {places}",
+  "vm.simple.summary.browser": "Browser",
+  "vm.simple.summary.browserOff": "Browser (off)",
+  "vm.simple.summary.macScreen": "This Mac's screen",
+  "vm.simple.summary.macScreenNeedsPermission": "This Mac's screen (needs permission)",
+  "vm.simple.summary.computerScreen": "This computer's screen",
+  "vm.simple.summary.privateDesktop": "Private desktop",
+  "vm.simple.summary.privateDesktopOff": "Private desktop (off)",
+  "vm.simple.summary.cloud": "Cloud desktops",
+  "vm.simple.summary.vps": "VPS desktops"
 }

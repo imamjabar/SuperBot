@@ -2515,5 +2515,19 @@
   "tasks.helperStatus.failed": "Échec",
   "tasks.helperStatus.cancelled": "Annulée",
   "tasks.helperStatus.resume": "Reprise",
-  "tasks.badge.needsInput": "{count} en attente de réponse"
+  "tasks.badge.needsInput": "{count} en attente de réponse",
+  "settings.simple.computer.whereBotsLive": "Où vivent vos bots",
+  "computer.mac.permission.simpleTitle": "Autoriser les bots à utiliser l'écran de ce Mac",
+  "vm.simple.privateDesktop.title": "Bureau privé sur ce {host} (avancé)",
+  "vm.simple.privateDesktop.subtitle": "Un bureau Linux séparé dans Docker où les bots travaillent de façon isolée de vos fichiers.",
+  "vm.simple.summary.line": "Les bots peuvent utiliser : {places}",
+  "vm.simple.summary.browser": "Navigateur",
+  "vm.simple.summary.browserOff": "Navigateur (désactivé)",
+  "vm.simple.summary.macScreen": "Écran de ce Mac",
+  "vm.simple.summary.macScreenNeedsPermission": "Écran de ce Mac (autorisation requise)",
+  "vm.simple.summary.computerScreen": "Écran de cet ordinateur",
+  "vm.simple.summary.privateDesktop": "Bureau privé",
+  "vm.simple.summary.privateDesktopOff": "Bureau privé (arrêté)",
+  "vm.simple.summary.cloud": "Bureaux cloud",
+  "vm.simple.summary.vps": "Bureaux VPS"
 }

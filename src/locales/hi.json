@@ -2368,5 +2368,19 @@
   "tasks.helperStatus.failed": "विफल",
   "tasks.helperStatus.cancelled": "रद्द",
   "tasks.helperStatus.resume": "पुनः आरंभ",
-  "tasks.badge.needsInput": "{count} को इनपुट चाहिए"
+  "tasks.badge.needsInput": "{count} को इनपुट चाहिए",
+  "settings.simple.computer.whereBotsLive": "आपके बॉट कहाँ चलते हैं",
+  "computer.mac.permission.simpleTitle": "बॉट्स को इस Mac की स्क्रीन उपयोग करने दें",
+  "vm.simple.privateDesktop.title": "इस {host} पर निजी डेस्कटॉप (उन्नत)",
+  "vm.simple.privateDesktop.subtitle": "Docker में एक अलग Linux डेस्कटॉप जहाँ बॉट आपकी फ़ाइलों से अलग होकर काम करते हैं।",
+  "vm.simple.summary.line": "बॉट उपयोग कर सकते हैं: {places}",
+  "vm.simple.summary.browser": "ब्राउज़र",
+  "vm.simple.summary.browserOff": "ब्राउज़र (बंद)",
+  "vm.simple.summary.macScreen": "इस Mac की स्क्रीन",
+  "vm.simple.summary.macScreenNeedsPermission": "इस Mac की स्क्रीन (अनुमति आवश्यक)",
+  "vm.simple.summary.computerScreen": "इस कंप्यूटर की स्क्रीन",
+  "vm.simple.summary.privateDesktop": "निजी डेस्कटॉप",
+  "vm.simple.summary.privateDesktopOff": "निजी डेस्कटॉप (बंद)",
+  "vm.simple.summary.cloud": "क्लाउड डेस्कटॉप",
+  "vm.simple.summary.vps": "VPS डेस्कटॉप"
 }
