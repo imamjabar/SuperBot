@@ -2,6 +2,24 @@
 
 From a blank Linux server to SuperBot running on it around the clock, reachable from your laptop, the desktop app and your phone, with your bots working while every laptop is closed. It assumes nothing beyond being able to open a terminal and paste commands. About twenty minutes, most of it waiting.
 
+## Quick install (recommended)
+
+On a fresh Ubuntu 22.04/24.04 or Debian 12 VPS (2+ GB RAM, 10+ GB free disk, `sudo` user), run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/imamjabar/SuperBot/main/deploy/install.sh | bash
+```
+
+What this command does:
+
+- Checks OS, CPU architecture (`x86_64` / `arm64`), RAM, and free disk space, then installs Docker Engine and the Compose plugin if missing.
+- Installs Tailscale and signs your VPS into your tailnet (supports `TS_AUTHKEY` for headless login, or `--no-tailscale` to keep SuperBot on `127.0.0.1` behind an SSH tunnel).
+- Clones SuperBot into `~/SuperBot`, pulls the CI-built web and server bundles (`web-dist` and `server-dist`), creates a mode-600 `.env` and `compose.override.yaml`, and starts the stack.
+- Waits for `http://127.0.0.1:8080/api/health`, exposes SuperBot privately on your tailnet over HTTPS via `tailscale serve`, and installs a systemd timer running `deploy/superbot-web-pull.sh` for automatic updates.
+- Prints your private `https://<machine>.<tailnet>.ts.net` address and a one-time pairing link to paste into SuperBot on your Mac (**On my server (VPS)**). Re-run `bash ~/SuperBot/deploy/install.sh` anytime to update (or `bash ~/SuperBot/deploy/uninstall.sh` to remove it).
+
+Need a public Cloudflare tunnel, your own domain with Caddy, or a manual Node setup? Use one of the longer paths below ([Path A](#path-a-a-public-address-with-one-command), [Path B](#path-b-your-own-domain-with-docker), or [Path C](#path-c-only-your-tailscale-network)).
+
 Three ways to make the server reachable are covered. Pick one; the rest of the guide is the same.
 
 | | You need | Who can reach it | Best for |
