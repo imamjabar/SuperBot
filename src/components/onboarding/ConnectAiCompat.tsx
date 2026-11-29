@@ -57,7 +57,7 @@ function checkErrorMessage(reason: Extract<ModelsResponse, { ok: false }>["reaso
   }
 }
 
-function CompatForm({ onConnected }: { onConnected?: () => void }) {
+export function CompatForm({ onConnected, className = "mx-4 mb-3.5" }: { onConnected?: () => void; className?: string }) {
   const { state, dispatch } = useStore();
   const viewerEmail = useViewerEmail();
   const [url, setUrl] = useState(state.config?.openaiCompat?.url ?? "");
@@ -184,7 +184,7 @@ function CompatForm({ onConnected }: { onConnected?: () => void }) {
   };
 
   return (
-    <form onSubmit={(event) => void connect(event)} data-compat-form="" className="mx-4 mb-3.5 flex flex-col gap-3 rounded-xl bg-inset p-3">
+    <form onSubmit={(event) => void connect(event)} data-compat-form="" className={cn("flex flex-col gap-3 rounded-xl bg-inset p-3", className)}>
       <div className="flex flex-col gap-1.5">
         <label htmlFor="compat-base-url" className="text-caption font-medium text-ink">{t("onboarding.compat.baseUrl")}</label>
         <input

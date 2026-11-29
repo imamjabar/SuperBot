@@ -404,31 +404,39 @@ describe("Settings → AI in Simple mode", () => {
     instanceId, driverKind, displayName: instanceId, cliDefault: instanceId,
     snapshot: { state: "available", authenticated }, models: { default: "model", options: [] }, ...extra,
   });
-  const simple = (open = false) => {
+  const simple = () => {
     vi.stubGlobal("window", {});
     vi.stubGlobal("navigator", { userAgent: "Linux" });
     fixture.bots = [];
-    return renderToStaticMarkup(createElement(EnginesSettings, { simple: true, more: { id: "ai-more", open, onToggle: () => {} } }));
+    return renderToStaticMarkup(createElement(EnginesSettings, { simple: true }));
   };
   const rows = (html: string) => [...html.matchAll(/data-simple-engine="([^"]+)"/g)].map((match) => match[1]);
 
-  it("lists each ready provider, and each one signed in by subscription, as a row with Manage or Set up", () => {
+  it("lists only ready and mid-setup providers in Your AI, with a connected count chip and Add an AI button", () => {
     fixture.instances = [
       engine("claude", "claudeAgent", true),
       engine("codex", "codexAgent", false, { authentication: { method: "device-code" } }),
       engine("kimi", "kimiAgent", false),
+      engine("mistral", "mistral", false, { access: "api", snapshot: { state: "unavailable" } }),
     ];
     const html = simple();
     expect(html).toContain(">Your AI</h3>");
+    expect(html).toContain("1 connected");
+    expect(html).toContain("Add an AI");
     expect(rows(html)).toEqual(["claude", "codex"]);
-    expect(html).toMatch(/data-simple-engine="claude"[\s\S]*?>Manage<\/button>/);
-    expect(html).toMatch(/data-simple-engine="codex"[\s\S]*?>Set up<\/button>/);
+    expect(html).toMatch(/data-simple-engine="codex"[\s\S]*?Sign-in needed[\s\S]*?Sign in/);
+    expect(html).not.toContain("Needs setup");
     expect(html).not.toContain("Model providers and accounts");
   });
 
-  it("folds every other provider under More AI providers, with the count", () => {
-    fixture.instances = [engine("claude", "claudeAgent", true), engine("kimi", "kimiAgent", false), engine("mistral", "mistral", false)];
-    expect(simple()).toMatch(/aria-expanded="false"[^>]*>[\s\S]*?More AI providers \(2\)/);
-    expect(simple(true)).toContain('data-engine-card="kimi"');
+  it("shows the empty state when no AI is connected", () => {
+    fixture.instances = [
+      engine("kimi", "kimiAgent", false),
+      engine("mistral", "mistral", false, { access: "api", snapshot: { state: "unavailable" } }),
+    ];
+    const html = simple();
+    expect(rows(html)).toEqual([]);
+    expect(html).toContain("No AI connected yet. Your bots need one to answer.");
+    expect(html).toContain("Add an AI");
   });
 });

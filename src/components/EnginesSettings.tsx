@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 
 import { api, useStore, type InstanceInfo } from "@/state/store";
@@ -15,8 +15,7 @@ import { AntigravityFreeSpace } from "./AntigravityFreeSpace";
 import { CacheKeepWarmSettings } from "./CacheKeepWarmSettings";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Select } from "./Select";
-import { SettingsDisclosureRow, SettingsGroup, SettingsRows } from "./SettingsPrimitives";
-import { InstanceProviderMark } from "./ProviderIcons";
+import { SimpleAiSettings } from "./ai-settings/SimpleAiSettings";
 
 interface ProbeResult {
   ok: boolean;
@@ -183,7 +182,7 @@ function CustomPicker({ instance, cliDefault, onClose, onSaved }: {
 }
 
 /** The executable behind an engine: its path, Claude's self-update, and a reset to the default. */
-function EngineAdvanced({ instance }: { instance: InstanceInfo }) {
+export function EngineAdvanced({ instance }: { instance: InstanceInfo }) {
   const { refreshInstances } = useStore();
   const [open, setOpen] = useState(false);
   const cliMotion = useMenuMotion(open);
@@ -403,63 +402,6 @@ function EngineRow({ instance, bare = false }: { instance: InstanceInfo; bare?: 
   );
 }
 
-function simpleStatus(instance: InstanceInfo, ready: boolean): string {
-  if (ready) return instance.snapshot.authenticated === true && instance.snapshot.account?.email ? instance.snapshot.account.email : t("onboarding.engines.ready");
-  return instance.snapshot.state === "available" && instance.snapshot.authenticated === false ? t("model.signInRequired") : t("onboarding.engines.needsSetup");
-}
-
-function SimpleEngines({ rows, isReady, renderEngine, more }: {
-  rows: InstanceInfo[];
-  isReady: (instance: InstanceInfo) => boolean;
-  renderEngine: (instance: InstanceInfo, bare?: boolean) => ReactNode;
-  more: { id: string; open: boolean; onToggle: () => void };
-}) {
-  const [opened, setOpened] = useState<string | null>(null);
-  const featured = rows.filter((instance) => isReady(instance) || instance.authentication !== undefined);
-  const others = rows.filter((instance) => !featured.includes(instance));
-  return (
-    <>
-      <SettingsGroup label={t("settings.simple.ai.yours")} actions={<RefreshEngines />}>
-        <SettingsRows>
-          {featured.map((instance) => {
-            const ready = isReady(instance), open = opened === instance.instanceId;
-            return (
-              <div key={instance.instanceId} data-simple-engine={instance.instanceId} className="group">
-                <div className="flex min-h-11 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5">
-                  <span className="flex min-w-[min(100%,15rem)] flex-1 items-center gap-3">
-                    <InstanceProviderMark instance={instance} size={14} subtle />
-                    <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="truncate text-body-sm leading-5 text-ink">{instance.displayName}</span>
-                      <span className="truncate text-small leading-[18px] text-ink-secondary">{simpleStatus(instance, ready)}</span>
-                    </span>
-                  </span>
-                  <button type="button" aria-expanded={open} className="ui-button ml-auto shrink-0" onClick={() => setOpened(open ? null : instance.instanceId)}>
-                    {t(open ? "common.done" : ready ? "settings.simple.ai.manage" : "settings.simple.ai.setUp")}
-                  </button>
-                </div>
-                {open && <div className="px-4 pb-3">{renderEngine(instance, true)}</div>}
-              </div>
-            );
-          })}
-        </SettingsRows>
-      </SettingsGroup>
-      {others.length > 0 && (
-        <SettingsDisclosureRow
-          title={t("settings.simple.ai.more", { count: String(others.length) })}
-          trailing={<span aria-hidden="true" className="flex items-center -space-x-1">
-            {others.slice(0, 4).map((instance) => (
-              <span key={instance.instanceId} className="flex size-[18px] items-center justify-center rounded-full bg-menu"><InstanceProviderMark instance={instance} size={14} subtle /></span>
-            ))}
-          </span>}
-          {...more}
-        >
-          <EngineSections instances={others} isReady={isReady} renderEngine={(instance) => renderEngine(instance)} />
-        </SettingsDisclosureRow>
-      )}
-    </>
-  );
-}
-
 /** Providers someone hid: listed apart, folded, each one click from coming back. */
 export function HiddenEngines() {
   const { state, refreshInstances } = useStore();
@@ -503,7 +445,10 @@ export function HiddenEngines() {
   );
 }
 
-export function EnginesSettings({ simple = false, more }: { simple?: boolean; more?: { id: string; open: boolean; onToggle: () => void } }) {
+export function EnginesSettings({ simple = false, onSubViewChange }: {
+  simple?: boolean;
+  onSubViewChange?: (inSubView: boolean) => void;
+}) {
   const { state } = useStore();
   // Leaving Settings ends the "now uses the copy SuperBot installed" lines.
   useEffect(() => forgetAppCopySwitches, []);
@@ -527,7 +472,20 @@ export function EnginesSettings({ simple = false, more }: { simple?: boolean; mo
       : <EngineRow instance={instance} bare={bare} />;
   };
 
-  if (simple && more) return <SimpleEngines rows={rows} isReady={isReady} renderEngine={renderEngine} more={more} />;
+  if (simple) {
+    return (
+      <SimpleAiSettings
+        rows={rows}
+        groups={groups}
+        groupOf={groupOf}
+        isReady={isReady}
+        renderEngine={renderEngine}
+        renderAdvanced={(instance) => <EngineAdvanced instance={instance} />}
+        hiddenEngines={<HiddenEngines />}
+        onSubViewChange={onSubViewChange}
+      />
+    );
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-6 pb-2">

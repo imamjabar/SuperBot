@@ -62,6 +62,7 @@ import { Select } from "./Select";
 import { SavedStepsRow } from "./SavedStepsRow";
 import { BrowserProfilesRow, ColorUserBubblesRow, AdvancedModeRow, ExperimentalFeaturesRow, LanguageRow, NewBotEffortRow, PinnedCirclesRow, ReplayTourRow, RunCardRow, SendKeyRow, ToolCallsRow, UniversalPinsRow, UpdatesRow } from "./AppSettingsRows";
 import { SIMPLE_ADVANCED_ONLY, SimpleAiPage, SimpleBillingPage, SimpleComputerPage, SimpleGeneralPage, SimpleLooksPage, SimpleUpdatesPage, type Disclose, type SimpleDisclosureId } from "./SettingsSimplePages";
+import { SIMPLE_OTHER_KEY_SECTIONS } from "./ai-settings/ai-catalog";
 
 // labelKey, not a label: t() reads the active pack when called, so a label resolved at module scope would freeze the
 // boot language.
@@ -214,7 +215,13 @@ export function SettingsModal() {
 
   const [folds, setFolds] = useState<Partial<Record<SimpleDisclosureId, boolean>>>({});
   const keyFocus = useKeyFocus();
-  useEffect(() => { if (keyFocus) setFolds((current) => current["ai-keys"] ? current : { ...current, "ai-keys": true }); }, [keyFocus]);
+  useEffect(() => {
+    if (!keyFocus) return;
+    const entry = keyFocus.row ? KEY_CATALOG.find((candidate) => candidate.id === keyFocus.row) : undefined;
+    if (!entry || SIMPLE_OTHER_KEY_SECTIONS.includes(entry.section)) {
+      setFolds((current) => current["ai-keys"] ? current : { ...current, "ai-keys": true });
+    }
+  }, [keyFocus]);
   const disclose: Disclose = (id) => {
     const open = q !== "" || (folds[id] ?? SIMPLE_FOLDED[requested] === id);
     return { id, open, onToggle: () => setFolds((current) => ({ ...current, [id]: !open })) };
@@ -411,7 +418,7 @@ export function SettingsModal() {
       case "general": return looks
         ? <SimpleLooksPage onBack={() => { setLooks(false); setReveal("appearance"); }} />
         : <SimpleGeneralPage has={has} peopleOpen={section === "people"} onLooks={() => setLooks(true)} />;
-      case "ai": return <SimpleAiPage has={has} disclose={disclose} connections={renderSection("connections")} />;
+      case "ai": return <SimpleAiPage has={has} disclose={disclose} connections={<KeysPage sections={SIMPLE_OTHER_KEY_SECTIONS} />} />;
       case "computer": return <SimpleComputerPage has={has} remoteAccess={remoteAccess} servers={renderSection("desktopWorkspaces")} disclose={disclose} />;
       case "billing": return <SimpleBillingPage has={has} disclose={disclose} />;
       case "updates": return <SimpleUpdatesPage remoteActive={remoteActive} />;

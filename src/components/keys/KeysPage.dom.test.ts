@@ -239,5 +239,17 @@ describe("the OpenAI-compatible server row", () => {
     expect(row("anthropic")!.querySelector("[data-key-engine-check]")?.textContent).toBe("Check installation");
     expect(row("anthropic")!.querySelector("[data-key-check]")?.textContent).toBe("Test key again");
   });
+
+  it("limits visible sections and search results when filtered via sections prop", () => {
+    render(() => createElement(KeysPage, { key: "filtered", sections: ["voice", "computers", "apps", "helpers"] as const }));
+    expect([...host.querySelectorAll<HTMLElement>("[data-keys-section]")].map((element) => element.dataset.keysSection))
+      .toEqual(["voice", "computers", "apps", "helpers"]);
+    expect(row("openai")).toBeNull();
+    expect(row("anthropic")).toBeNull();
+    expect(row("openaiCompat")).toBeNull();
+    expect(row("lmStudio")).toBeNull();
+    type(host.querySelector<HTMLInputElement>("[data-keys-search]")!, "mistral");
+    expect(rowsShown()).toEqual([]);
+  });
 });
 
