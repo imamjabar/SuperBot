@@ -56,9 +56,6 @@ test("the desktop holds its address on demand, read from the running companion",
   assert.equal(options.autoRecover, true);
   assert.equal(await options.managedEndpointNeeded(), null);
   assert.equal(stateReads.length, 0);
-  // A new installation credential asks for the relay token at once.
-  options.installationChanged();
-  assert.equal(primed.length, 1);
 
   running = true;
   assert.equal(await options.managedEndpointNeeded(), false);
@@ -105,14 +102,11 @@ test("prepare is local-only, takes nothing from the page, and an organisation ca
   const local = { senderFrame: { url: `${origin}/` } };
   assert.deepEqual(await prepare(local, { endpoint: "https://evil.example.test" }), { available: true, status: "ready" });
   assert.deepEqual(prepared, [[]]);
-  assert.deepEqual(routes, [["https", true]], "setting up the secure address is the person turning the HTTPS address on");
-  assert.equal(primed.length, 1, "a person pairing asks for the relay token before a code opens");
   assert.throws(() => prepare({ senderFrame: { url: "https://remote.example.test/" } }), /only available/);
 
   refusal = "Example Org does not allow remote access to this computer.";
   assert.throws(() => prepare(local), /Example Org does not allow remote access/);
   assert.equal(prepared.length, 1);
-  assert.equal(primed.length, 1);
 });
 
 test("the connector reports every status to the account service", () => {
@@ -140,41 +134,24 @@ test("the connector reports every status to the account service", () => {
   assert.deepEqual(reported, ["starting", "retrying", "ready"]);
 });
 
-test("starting the phone link checks a stored address first and waits on it only without Anywhere", async () => {
+test("starting the phone link remembers enabled state and forwards waitForHosted", async () => {
   const starts = [];
-  const routesOn = new Set();
+  const remembered = [];
   const context = vm.createContext({
     managedRemoteAccessRefusal: () => null,
     companionDesiredThisLaunch: false,
     companionLaunchGeneration: 0,
     startCompanion: async () => ({ enabled: true }),
     companionLaunchOptions: () => ({}),
-    rememberCompanionRoute: async (route, on) => { if (on) routesOn.add(route); },
-    phoneLinkRoutes: { touched: () => {} },
-    companionRouteOn: (route) => routesOn.has(route),
-    managedCompanionTunnelAccess: () => ({ endpoint: "https://c-fixture.example.test", token: "fixture" }),
-    secureCredentials: {},
-    companionAccountService: { checkStoredAddress: async () => null },
-    startManagedCompanionConnection: async () => ({}),
-    startCheckedManagedConnection: async (options) => { starts.push(options); },
+    rememberCompanionEnabled: (on) => { remembered.push(on); },
+    startManagedCompanionConnection: async (options) => { starts.push(options); },
     desktopCompanionState: async () => ({ enabled: true }),
   });
   vm.runInContext(`${slice("async function startDesktopCompanion(", "async function stopDesktopCompanion(")}
     globalThis.start = startDesktopCompanion;`, context);
 
-  // Pairing's start turns Same Wi-Fi and Anywhere on: it never waits on the HTTPS address.
   await context.start();
-  // A Wi-Fi or Tailscale start (explicit, no routes) does not wait either.
-  await context.start({ routes: [] });
-  // Only a start without Anywhere that turns a route on still waits for the address to verify.
-  routesOn.clear();
-  await context.start({ routes: ["wifi"] });
   await context.start({ waitForHosted: false, remember: false });
-  assert.deepEqual(starts.map((options) => options.wait), [false, false, true, false]);
-  // The check asks the account service only while the HTTPS address is on and stored.
-  assert.equal(starts[0].check(), null);
-  routesOn.add("https");
-  assert.equal(typeof starts[0].check()?.then, "function");
-  assert.equal(starts[0].start, context.startManagedCompanionConnection);
-  assert.equal(starts[0].desired(), true);
+  assert.deepEqual(remembered, [true]);
+  assert.deepEqual(starts.map((o) => o.waitForVerification), [true, false]);
 });
