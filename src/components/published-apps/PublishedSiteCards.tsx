@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { memoInLocale } from "@/lib/locale-memo";
 import { askAboutSite, useKnownPublishedApps } from "@/lib/own-published-apps";
-import { showAppBesideChat } from "@/lib/page-open";
+import { showAppBesideChat, usePagesUrl } from "@/lib/page-open";
 import { publishedSiteLinks, type SiteCardLink } from "@/lib/published-site-links";
 import { isLiveReply } from "@/state/live-reply";
 import type { Message } from "@/state/store";
@@ -54,11 +54,11 @@ function useNewestFor(links: readonly SiteCardLink[], messageId: string, at: num
  * full screen on a phone) and Open in browser. Any other site stays a plain link. Nothing while the reply streams, and
  * nothing on a published page's or a template's own card. */
 export const PublishedSiteCards = memoInLocale(function PublishedSiteCards({ message }: { message: Message }) {
-  const apps = useKnownPublishedApps();
+  const apps = useKnownPublishedApps(), pagesUrl = usePagesUrl();
   const done = message.role === "bot" && message.kind === "text" && !message.publishedPage && !message.template && !isLiveReply(message);
   const text = done ? message.text ?? "" : "";
   const origin = typeof window === "undefined" ? undefined : window.location?.origin;
-  const { cards, unknown } = useMemo(() => (text && origin ? publishedSiteLinks(text, origin, apps) : { cards: [], unknown: [] }), [text, origin, apps]);
+  const { cards, unknown } = useMemo(() => (text && origin ? publishedSiteLinks(text, origin, apps, pagesUrl) : { cards: [], unknown: [] }), [text, origin, apps, pagesUrl]);
   useEffect(() => { for (const href of unknown) askAboutSite(href); }, [unknown]);
   const shown = useNewestFor(cards, message.id, message.at ?? 0);
   if (shown.length === 0) return null;
