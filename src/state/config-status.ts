@@ -83,6 +83,8 @@ export interface ConfigStatus {
     model?: string;
     /** Fish Audio speech model; present only while Fish is the provider. */
     fishModel?: "s2.1-pro" | "s2.1-pro-free";
+    /** Server-side Whisper dictation is configured (`OMB_WHISPER_URL`). */
+    whisper?: boolean;
   };
   /** The decision model: switches and whether a key is on file. The key
    * itself never comes back. `enabled` is the switch as it takes effect

@@ -14,7 +14,7 @@ What this command does:
 
 - Checks OS, CPU architecture (`x86_64` / `arm64`), RAM, and free disk space, then installs Docker Engine and the Compose plugin if missing.
 - Installs Tailscale and signs your VPS into your tailnet (supports `TS_AUTHKEY` for headless login, or `--no-tailscale` to keep SuperBot on `127.0.0.1` behind an SSH tunnel).
-- Clones SuperBot into `~/SuperBot`, pulls the CI-built web and server bundles (`web-dist` and `server-dist`), creates a mode-600 `.env` and `compose.override.yaml`, and starts the stack.
+- Clones SuperBot into `~/SuperBot`, pulls the CI-built web and server bundles (`web-dist` and `server-dist`), creates a mode-600 `.env` and `compose.override.yaml`, starts SuperBot, and prebuilds the on-demand `whisper` container (stopped at rest; starts on first dictation and stops again after 10 idle minutes).
 - Waits for `http://127.0.0.1:8080/api/health`, exposes SuperBot privately on your tailnet over HTTPS via `tailscale serve`, and installs a systemd timer running `deploy/superbot-web-pull.sh` for automatic updates.
 - Prints your private `https://<machine>.<tailnet>.ts.net` address and a one-time pairing link to paste into SuperBot on your Mac (**On my server (VPS)**). Re-run `bash ~/SuperBot/deploy/install.sh` anytime to update (or `bash ~/SuperBot/deploy/uninstall.sh` to remove it).
 

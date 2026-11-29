@@ -1,7 +1,8 @@
 import { directMessageSent, roomMessageSent } from "@/lib/product-events";
 import { useComposerDictation } from "@/lib/use-composer-dictation";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
-import { Mic, Paperclip, Square } from "lucide-react";
+import { Paperclip, Square } from "lucide-react";
+import { ComposerMicControl } from "./ComposerMicControl";
 import { useStore, visibleMessages, currentTaskBot, type Bot, type Group, type InstanceInfo, type Message } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
@@ -234,7 +235,7 @@ export function Composer({
     },
     [text, editText, editAttachments],
   );
-  const { recording, ready: micReady, speechError, toggle: toggleMic, stop: stopDictation } = useComposerDictation({ draftId, text, onText: editText });
+  const { recording, starting: dictationStarting, transcribing, ready: micReady, showMicMenu, usingServerWhisper, hasWebSpeech, hasWhisper, speechError, speechNotice, toggle: toggleMic, stop: stopDictation } = useComposerDictation({ draftId, text, onText: editText });
   const [caret, setCaret] = useState(0);
   const shellRef = useRef<HTMLDivElement>(null);
   const tall = useTallPill(shellRef, simpleDock);
@@ -720,6 +721,16 @@ export function Composer({
           {speechError}
         </div>
       )}
+      {speechNotice && (
+        <div role="status" className="pointer-events-auto mb-2 w-full rounded-lg border border-hairline/40 bg-raised px-3 py-1.5 text-caption text-ink-secondary">
+          {speechNotice}
+        </div>
+      )}
+      {(dictationStarting || transcribing) && (
+        <div role="status" className="pointer-events-auto mb-2 w-full rounded-lg border border-hairline/40 bg-raised px-3 py-1.5 text-caption text-ink-secondary">
+          {dictationStarting ? t("composer.dictation.starting") : t("composer.dictation.transcribing")}
+        </div>
+      )}
       <div className="pointer-events-auto relative w-full">
         <OutboxFailedStrip draftId={draftId} onRetry={retryFailedSend} onEdit={editFailedSend} />
         <SlashCommandMenu listRef={commandListRef} motion={commandMotion} commands={commandCandidates} highlight={highlight}
@@ -946,20 +957,9 @@ export function Composer({
           </button>
         )}
         {!locked && !busy && micReady && (
-          <button
-            onClick={toggleMic}
-            aria-label={recording ? t("composer.dictation.stop") : t("composer.dictation.start")}
-            className={cn(
-              "flex shrink-0 items-center justify-center rounded-full",
-              simpleDock ? "size-7" : "size-8",
-              recording
-                ? "animate-pulse bg-danger/20 text-danger"
-                : advanced || singleRow ? "text-ink-secondary hover:bg-raised hover:text-ink" : SIMPLE_CONTROL,
-            )}
-            title={recording ? t("composer.dictation.stopHint") : t("composer.dictation.hint")}
-          >
-            <Mic size={16} strokeWidth={1.75} absoluteStrokeWidth className="[&_rect]:fill-current" />
-          </button>
+          <ComposerMicControl recording={recording} transcribing={dictationStarting || transcribing} showMenu={showMicMenu} usingServerWhisper={usingServerWhisper}
+            hasWebSpeech={hasWebSpeech} hasWhisper={hasWhisper} simpleDock={simpleDock}
+            idleClassName={advanced || singleRow ? "text-ink-secondary hover:bg-raised hover:text-ink" : SIMPLE_CONTROL} onToggle={toggleMic} />
         )}
         {hasContent && !locked && (
           <ComposerSendButton compact={simpleDock} waits={Boolean(group && busy && !canSteer)} label={sendNames.label} title={sendNames.title} look={slot.button}

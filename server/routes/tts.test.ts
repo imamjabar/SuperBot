@@ -52,34 +52,55 @@ describe("voice routes", () => {
 });
 
 describe("transcribe route", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  const prevWhisperUrl = process.env.OMB_WHISPER_URL;
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    if (prevWhisperUrl === undefined) delete process.env.OMB_WHISPER_URL;
+    else process.env.OMB_WHISPER_URL = prevWhisperUrl;
+  });
   const withKey = { tts: { fishKey: "fish-key" } } as AppConfig;
   const upload = (bytes: Buffer, type = "audio/wav") =>
     Object.assign(Readable.from([bytes]), { headers: { "content-type": type, "content-length": String(bytes.byteLength) } }) as never;
 
   it("refuses anything but WAV audio", async () => {
+    delete process.env.OMB_WHISPER_URL;
     const { answers } = await call("POST", "/api/tts/transcribe", {}, withKey, upload(Buffer.from("x"), "application/json"));
     expect(answers).toEqual([[400, { error: "content-type must be audio/wav" }]]);
   });
 
-  it("asks for a Fish key when none is saved", async () => {
+  it("asks for a Fish key when none is saved and Whisper is not configured", async () => {
+    delete process.env.OMB_WHISPER_URL;
     const { answers } = await call("POST", "/api/tts/transcribe", {}, {} as AppConfig, upload(Buffer.from("x")));
     expect(answers[0]![0]).toBe(409);
     expect((answers[0]![1] as { error: string }).error).toContain("Fish Audio key");
   });
 
   it("refuses audio over the cap", async () => {
+    delete process.env.OMB_WHISPER_URL;
     const { answers } = await call("POST", "/api/tts/transcribe", {}, withKey, upload(Buffer.alloc(TRANSCRIBE_MAX_BYTES + 1)));
     expect(answers[0]![0]).toBe(413);
   });
 
-  it("returns the text Fish heard", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ text: "hi bot" }), { status: 200 })));
+  it("returns the text Fish heard when Whisper is not configured", async () => {
+    process.env.OMB_WHISPER_URL = "";
+    const mockFetch = vi.fn(async () => new Response(JSON.stringify({ text: "hi bot" }), { status: 200 }));
+    vi.stubGlobal("fetch", mockFetch);
     const { answers } = await call("POST", "/api/tts/transcribe", {}, withKey, upload(Buffer.from("RIFF")));
     expect(answers).toEqual([[200, { text: "hi bot" }]]);
+    expect(String((mockFetch.mock.calls[0] as unknown[])[0])).toContain("/v1/asr");
+  });
+
+  it("uses Whisper without a key when OMB_WHISPER_URL is configured", async () => {
+    process.env.OMB_WHISPER_URL = "http://whisper:8080";
+    const mockFetch = vi.fn(async () => new Response(JSON.stringify({ text: "  spoken locally  " }), { status: 200 }));
+    vi.stubGlobal("fetch", mockFetch);
+    const { answers } = await call("POST", "/api/tts/transcribe", {}, {} as AppConfig, upload(Buffer.from("RIFF")));
+    expect(answers).toEqual([[200, { text: "spoken locally" }]]);
+    expect((mockFetch.mock.calls[0] as unknown[])[0]).toBe("http://whisper:8080/inference");
   });
 
   it("answers 502 with Fish's message when Fish fails", async () => {
+    delete process.env.OMB_WHISPER_URL;
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ message: "nope" }), { status: 401 })));
     const { answers } = await call("POST", "/api/tts/transcribe", {}, withKey, upload(Buffer.from("RIFF")));
     expect(answers[0]![0]).toBe(502);

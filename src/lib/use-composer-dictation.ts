@@ -2,9 +2,21 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useDesktopCapabilities } from "@/components/DesktopCapabilities";
 import { withOpenSettings } from "@/components/OpenSystemSettings";
 import { useStore } from "@/state/store";
+import { getDictationEngineChoice, useDictationPrefs } from "./dictation-prefs";
 import { t } from "./i18n";
-import { fishSpeech } from "./fish-speech";
-import { listensHere, speechBridge } from "./speech";
+import { fishSpeech, type SpeechPhase } from "./fish-speech";
+import {
+  consumeWhisperNotice,
+  effectiveDictationEngine,
+  isPlainBrowserHost,
+  listensHere,
+  setServerWhisperAvailable,
+  speechBridge,
+  useServerWhisperForSession,
+  whisperListeningReady,
+} from "./speech";
+import { webSpeech } from "./web-speech";
+import { whisperSpeech } from "./whisper-speech";
 
 export function useComposerDictation({ draftId, text, onText }: {
   draftId: string;
@@ -12,25 +24,41 @@ export function useComposerDictation({ draftId, text, onText }: {
   onText: (text: string) => void;
 }) {
   const { capabilities } = useDesktopCapabilities();
-  const ready = listensHere(capabilities, useStore().state.config);
+  const config = useStore().state.config;
+  useDictationPrefs();
+  const hasWhisper = whisperListeningReady(config);
+  setServerWhisperAvailable(hasWhisper);
+  const ready = listensHere(capabilities, config);
+  const engine = effectiveDictationEngine(capabilities, config);
+  const showMicMenu = (isPlainBrowserHost(capabilities) && hasWhisper) || engine === "server-whisper";
   const [recording, setRecording] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [speechError, setSpeechError] = useState<ReactNode>(null);
+  const [speechNotice, setSpeechNotice] = useState<ReactNode>(null);
+  const configRef = useRef(config);
+  configRef.current = config;
   const draft = useRef({ id: draftId, text });
   draft.current = { id: draftId, text };
   const session = useRef({ draftId: "", base: "" });
   const cancel = useRef<(() => void) | null>(null);
-  // Fish Audio hears the clip only at its end, so stopping the mic must finish it.
+  // Upload bridges (Fish Audio and Whisper) hear the clip only at its end, so stopping the mic must finish it.
   const finish = useRef<(() => void) | null>(null);
   const stop = useCallback(() => {
     cancel.current?.();
     setRecording(false);
+    setStarting(false);
+    setTranscribing(false);
   }, []);
 
   useEffect(() => {
     if (!recording) return;
-    const bridge = speechBridge();
+    const bridge = speechBridge(configRef.current);
     if (!bridge || session.current.draftId !== draftId) {
       setRecording(false);
+      setStarting(false);
+      setTranscribing(false);
       return;
     }
     setSpeechError(null);
@@ -42,9 +70,20 @@ export function useComposerDictation({ draftId, text, onText }: {
       active = false;
       void bridge.speechStop();
       setRecording(false);
+      setStarting(false);
+      setTranscribing(false);
     };
     cancel.current = cancelSession;
-    finish.current = bridge === fishSpeech ? () => void fishSpeech.speechFinish() : null;
+    const isUploadBridge = bridge === fishSpeech || bridge === whisperSpeech;
+    finish.current = isUploadBridge ? () => void bridge.speechFinish?.() : null;
+    const offPhase =
+      "onSpeechPhase" in bridge && typeof bridge.onSpeechPhase === "function"
+        ? bridge.onSpeechPhase((phase: SpeechPhase) => {
+            if (!active) return;
+            setStarting(phase === "starting");
+            setTranscribing(phase === "transcribing");
+          })
+        : null;
     const offTranscript = bridge.onSpeechTranscript((line) => {
       if (!active || draft.current.id !== draftId) return;
       if (draft.current.text !== lastText) {
@@ -58,8 +97,23 @@ export function useComposerDictation({ draftId, text, onText }: {
     });
     const offEnd = bridge.onSpeechEnd(({ code, reason, message }) => {
       if (!active || draft.current.id !== draftId) return;
+      if (
+        code === 1 &&
+        bridge === webSpeech &&
+        (reason === "network" || reason === "service-not-allowed") &&
+        getDictationEngineChoice() === "auto" &&
+        whisperListeningReady(configRef.current)
+      ) {
+        active = false;
+        useServerWhisperForSession();
+        if (consumeWhisperNotice()) setSpeechNotice(t("composer.dictation.usingWhisper"));
+        setRetryNonce((n) => n + 1);
+        return;
+      }
       active = false;
       setRecording(false);
+      setStarting(false);
+      setTranscribing(false);
       if (code === 2) {
         setSpeechError(t("composer.dictation.macOnly"));
       } else if (code === 1) {
@@ -76,6 +130,7 @@ export function useComposerDictation({ draftId, text, onText }: {
     return () => {
       if (cancel.current === cancelSession) cancel.current = null;
       finish.current = null;
+      offPhase?.();
       offTranscript();
       offEnd();
       if (active) {
@@ -83,18 +138,33 @@ export function useComposerDictation({ draftId, text, onText }: {
         void bridge.speechStop();
       }
     };
-  }, [recording, draftId, onText]);
+  }, [recording, retryNonce, draftId, onText]);
 
   const toggle = () => {
-    if (!ready || !speechBridge()) {
+    if (!ready || !speechBridge(config)) {
       setSpeechError(t("composer.dictation.unavailable"));
     } else if (recording) {
+      if (starting || transcribing) return;
       if (finish.current) finish.current();
       else stop();
     } else {
+      setSpeechNotice(null);
       session.current = { draftId, base: text };
       setRecording(true);
     }
   };
-  return { recording, ready, speechError, toggle, stop };
+  return {
+    recording,
+    starting,
+    transcribing,
+    ready,
+    showMicMenu,
+    usingServerWhisper: engine === "server-whisper",
+    hasWebSpeech: capabilities.dictation.engine === "web-speech",
+    hasWhisper,
+    speechError,
+    speechNotice,
+    toggle,
+    stop,
+  };
 }

@@ -25,6 +25,9 @@ services:
       OMB_PAGES_PUBLIC_URL: ${OMB_PAGES_PUBLIC_URL:-}
       OMB_PUBLIC_URL: ${OMB_PUBLIC_URL:-http://localhost:${OMB_HTTP_PORT:-8080}}
       OMB_WEBHOOK_PUBLIC_URL: ${OMB_WEBHOOK_PUBLIC_URL:-${OMB_PUBLIC_URL:-http://localhost:${OMB_HTTP_PORT:-8080}}}
+      OMB_WHISPER_URL: ${OMB_WHISPER_URL-http://whisper:8080}
+      OMB_WHISPER_CONTAINER: ${OMB_WHISPER_CONTAINER:-superbot-whisper}
+      OMB_WHISPER_IDLE_MINUTES: ${OMB_WHISPER_IDLE_MINUTES:-10}
     healthcheck:
       test:
         - CMD
@@ -62,9 +65,25 @@ services:
       - ./deploy/local/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+  whisper:
+    profiles:
+      - whisper
+    container_name: ${OMB_WHISPER_CONTAINER:-superbot-whisper}
+    build:
+      context: ./deploy/whisper
+    image: ${OMB_WHISPER_IMAGE:-superbot-whisper:latest}
+    restart: "no"
+    volumes:
+      - whisper_models:/models
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1536M
 volumes:
   data:
     external: ${OMB_DATA_EXTERNAL:-false}
     name: ${OMB_DATA_VOLUME:-${COMPOSE_PROJECT_NAME:-superbot}_data}
   caddy_data:
   caddy_config:
+  whisper_models:

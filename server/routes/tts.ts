@@ -5,6 +5,7 @@ import { redactSecretsInText } from "../redact.ts";
 import * as fish from "../tts/fish.ts";
 import * as tts from "../tts/index.ts";
 import { toUtterances, VOICE_FIRST_BLOCK_MAX_CHARS } from "../tts/speech-text.ts";
+import * as whisper from "../whisper-stt.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 
 /** About six minutes of 16 kHz mono 16-bit PCM. */
@@ -79,8 +80,9 @@ export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
         req.resume();
         return json(res, 400, { error: "content-type must be audio/wav" });
       }
+      const useWhisper = whisper.whisperConfigured();
       const key = cfg.tts?.fishKey;
-      if (!key) {
+      if (!useWhisper && !key) {
         req.resume();
         return json(res, 409, { error: "Add a Fish Audio key in Settings → API keys to talk to your bots here." });
       }
@@ -102,7 +104,22 @@ export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
       });
       if (!audio) return json(res, 413, { error: `audio exceeds ${TRANSCRIBE_MAX_BYTES} bytes` });
       try {
-        return json(res, 200, { text: await fish.transcribe(audio, mime, key) });
+        const language = url.searchParams.get("language")?.trim() || undefined;
+        const text = useWhisper
+          ? await whisper.transcribe(audio, mime, language)
+          : await fish.transcribe(audio, mime, key!);
+        return json(res, 200, { text });
+      } catch (e) {
+        return json(res, 502, { error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    if (method === "POST" && path === "/api/tts/whisper/warm") {
+      if (!whisper.whisperConfigured()) {
+        return json(res, 409, { error: "Whisper is not configured on this server." });
+      }
+      try {
+        await whisper.warmWhisper();
+        return json(res, 200, { status: "ready" });
       } catch (e) {
         return json(res, 502, { error: e instanceof Error ? e.message : String(e) });
       }
