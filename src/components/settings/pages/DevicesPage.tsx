@@ -179,7 +179,8 @@ export function DevicesPage() {
   const phoneConnected = devices.some((device) => device.kind === "phone" && device.status === "online");
   useEffect(() => { if (loaded) setDevicesSignal({ place: signalPlace, needsYou, phoneConnected }); }, [loaded, signalPlace, needsYou, phoneConnected]);
 
-  const olderPhones = ctx.here && c.state && showTunnelRetiredNotice(c.account, c.state) ? olderAppPhones(c.state).map((phone) => phone.id) : NO_PHONES;
+  const accountForNotice = c.account ? { tunnelRetired: (c.account as { tunnelRetired?: true }).tunnelRetired } : null;
+  const olderPhones = ctx.here && c.state && showTunnelRetiredNotice(accountForNotice, c.state) ? olderAppPhones(c.state).map((phone) => phone.id) : NO_PHONES;
   const updateAll = useUpdateAllOnPage({ enabled: ctx.here, devices, olderPhones });
   const updateButton = updateAll.button;
   const isAdding = adding !== null;
@@ -201,7 +202,7 @@ export function DevicesPage() {
     try {
       switch (action.type) {
         case "switch": await environments?.switch(action.placeId); return;
-        case "retry": await environments?.retry?.(action.placeId); break;
+        case "retry": return;
         case "pair-again": setOpen(device.id); setPairing(true); return;
         case "copy-address": await copyText(action.address); return;
         case "copy-update": setOpen(device.id); setPairing(false); return;
@@ -284,7 +285,7 @@ export function DevicesPage() {
       tailnetAddress={companion?.tailnetShare?.origin ?? null} start={adding.start} viaKeys={adding.keys} onBack={leave} onConnected={refresh}
       phoneSteps={phoneSteps} advanced={ctx.advanced} setSub={setSub}
       canConnectServer={Boolean(workspaces?.add)} onCheck={() => void check()} checking={c.busy}
-      onGetCloud={workspaces?.add ? () => { setAdding(null); dispatch({ type: "toggleAppSettings", open: false }); void workspaces.add?.("cloud"); } : null} />;
+      onGetCloud={null} />;
   }
 
   const here = devices.find((device) => device.here)!;
@@ -312,10 +313,10 @@ export function DevicesPage() {
   const canAddPhone = ctx.here ? !policy : !teamMember && access.pairingCodes !== false && pairingBlockedReason(access.session) !== "chat-only";
   const state = ctx.here ? c.state : null;
   const phoneNotes: ReactNode = ctx.here ? <>
-    {state && showTunnelRetiredNotice(c.account, state) && <p role="status" data-devices-notice="tunnel-retired" className="px-4 text-[12px] leading-4 text-warning">{t("remote.devices.retiredShort")}</p>}
+    {state && showTunnelRetiredNotice(accountForNotice, state) && <p role="status" data-devices-notice="tunnel-retired" className="px-4 text-[12px] leading-4 text-warning">{t("remote.devices.retiredShort")}</p>}
     {phoneBlocked && <p role="status" data-phone-policy="" className="px-4 text-[12px] leading-4 text-ink-secondary">{phoneBlocked}</p>}
   </> : <ServerPhoneNotes session={access.session} pairingCodes={access.pairingCodes} team={config?.team?.name ?? null}
-    teamBlocked={policy ? t("policy.teamRemoteBlocked", { organization: policy }) : null} />;
+    teamBlocked={phoneBlocked} />;
   const startPhone = (ask: PairAsk) => startAdding("phone", PHONES_ADD, ask);
   const error = failure ?? (ctx.here ? c.error ?? state?.error ?? null : null);
   const noticeLine = notice && <DevicesNotice text={notice.text} onDismiss={() => setNotice(null)} />;

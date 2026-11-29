@@ -20,10 +20,10 @@ export function useSettingsPlace(): SettingsPlace {
   const team = config?.team?.name;
   if (pageIsThisComputer()) {
     const name = place ? windowPlaceName(place, undefined) : t("rail.thisComputer");
-    return { name, kind: "computer", color: place?.color ?? null, named: Boolean(place?.profileName) };
+    return { name, kind: "computer", color: place?.color ?? null, named: Boolean(place && "profileName" in place && place.profileName) };
   }
   if (config?.cloudHome) {
-    const name = place ? windowPlaceName(place, team) : team || t("cloudSetup.myCloud");
+    const name = place ? windowPlaceName(place, team) : team || t("rail.thisComputer");
     return { name, kind: team ? "team" : "cloud", color: place?.color ?? null, named: true };
   }
   const name = place?.name || (typeof location === "undefined" ? "" : location.host) || t("rail.thisComputer");

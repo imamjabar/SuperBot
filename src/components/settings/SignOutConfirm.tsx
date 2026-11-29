@@ -28,7 +28,7 @@ export function SignOutConfirm({ here, cloud, browser = false, onConfirm, onClos
         </button>
       </>}>
       <p className="text-[13px] leading-[18px] text-ink-secondary">{line}</p>
-      {failed && <p role="alert" className="text-[12px] leading-4 text-danger">{t("cloudAccount.actionFailed")}</p>}
+      {failed && <p role="alert" className="text-[12px] leading-4 text-danger">{t("common.tryAgain")}</p>}
     </SettingsDialog>
   );
 }

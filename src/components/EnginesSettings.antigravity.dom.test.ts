@@ -39,7 +39,6 @@ vi.mock("@/state/store", async (original) => ({
   },
 }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => true }));
-vi.mock("@/state/team-people", async (original) => ({ ...await original<typeof import("@/state/team-people")>(), useTeamPeople: () => null }));
 import { AiSignInSettings, EnginesSettings } from "./EnginesSettings";
 
 function google(instanceId: string, displayName: string, snapshot: Partial<InstanceInfo["snapshot"]> = {}, extra: Partial<InstanceInfo> = {}): InstanceInfo {
