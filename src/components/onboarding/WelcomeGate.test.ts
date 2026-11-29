@@ -165,6 +165,16 @@ describe("who gets the welcome flow", () => {
     store.state = { ...store.state, appSettingsOpen: false };
     expect(gate(LOCAL_VIEWER).tree?.type).toBe(WelcomeFlow);
   });
+
+  it("steps aside while Settings is open on API keys or AI setup from Connect an AI, and returns after", () => {
+    vi.stubGlobal("window", LOCAL_PAGE);
+    for (const section of ["connections", "engines"] as const) {
+      store.state = { ...store.state, appSettingsOpen: true, appSettingsSection: section };
+      expect(gate(LOCAL_VIEWER).tree, section).toBeNull();
+    }
+    store.state = { ...store.state, appSettingsOpen: false, appSettingsSection: "connections" };
+    expect(gate(LOCAL_VIEWER).tree?.type).toBe(WelcomeFlow);
+  });
 });
 
 describe("useWelcomeViewer", () => {

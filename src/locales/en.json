@@ -6775,5 +6775,9 @@
   "pdf.loadFailed": "Could not open this PDF. Check your connection and try again, or download the original.",
   "pdf.pageCount": "{count} pages",
   "pdf.pageNumber": "Page {page}",
-  "chat.askAboutThis": "Ask about this"
+  "chat.askAboutThis": "Ask about this",
+  "server.chat.noAi": "Connect an AI in Settings → AI before sending a message.",
+  "keys.row.checkInstall": "Check installation",
+  "keys.row.testAgain": "Test key again",
+  "onboarding.meet.openSignIn": "Open sign-in page"
 }

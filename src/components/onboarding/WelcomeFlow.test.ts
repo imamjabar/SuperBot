@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { introStaged, stageIntro, useChiefStepOpen } from "@/lib/default-bot";
 import { setLocale } from "@/lib/i18n";
+import { productName } from "@/lib/brand";
 import { EMPTY_ONBOARDING, MET_CHIEF_HINT, WELCOME_VERSION } from "@/lib/onboarding";
 import { saveWelcomeDraft } from "@/lib/welcome-draft";
 import type { InstanceInfo } from "@/state/store";
@@ -99,7 +100,7 @@ afterEach(async () => {
 describe("a new install's first run", () => {
   it("is two screens with an AI already working: Next, then Create, and it lands in the Chief's chat", async () => {
     await show();
-    expect(host.querySelector("h1")?.textContent).toBe("Meet MausBot");
+    expect(host.querySelector("h1")?.textContent).toBe(`Meet ${productName()}`);
     expect(host.querySelector("[data-demo-composer]")?.textContent, "reduced motion shows the whole sentence").toContain("Hand off any task to your team of bots");
     for (const gone of ["Step 1", "Back", "Skip", "Your name", "Connect an AI", "Set up later"]) expect(text()).not.toContain(gone);
     expect(button("Next")!.disabled).toBe(false);
@@ -167,7 +168,7 @@ describe("with no AI working yet", () => {
   it("keeps the screen's shape: the pill signs in, and the line under it offers other ways or later", async () => {
     f.state = { ...f.state, instances: [signIn()] };
     await show();
-    expect(host.querySelector("h1")?.textContent).toBe("Meet MausBot");
+    expect(host.querySelector("h1")?.textContent).toBe(`Meet ${productName()}`);
     expect(button("Next")).toBeUndefined();
     expect(button("Sign in with Claude")).toBeDefined();
     expect(button("Other ways to connect")).toBeDefined();
@@ -188,7 +189,7 @@ describe("with no AI working yet", () => {
     expect(dialog.querySelector('[data-engine-setup="claude"]')).not.toBeNull();
     await act(async () => { dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(host.querySelector("[data-connect-ai]")).toBeNull();
-    expect(text(), "Escape closed the dialog only").toContain("Meet MausBot");
+    expect(text(), "Escape closed the dialog only").toContain(`Meet ${productName()}`);
   });
 
   it("says why an AI didn't answer its test, under the pill and in the dialog with Check again", async () => {
@@ -229,11 +230,33 @@ describe("with no AI working yet", () => {
     await show();
     await key("Enter");
     expect(host.querySelector("[data-connect-ai]"), "Enter pressed Connect Claude").not.toBeNull();
-    expect(text()).toContain("Meet MausBot");
+    expect(text()).toContain(`Meet ${productName()}`);
     await act(async () => { host.querySelector("[data-connect-ai]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await key("Escape");
     await tick(100);
     expect(text()).toContain("Introducing your Chief of Staff");
+  });
+
+  it("offers Open sign-in page and Cancel inside the paste-code slot, and Escape cancels without skipping Meet", async () => {
+    vi.stubGlobal("open", vi.fn());
+    f.api.mockImplementation(async (path: string, init?: { body?: string }) => {
+      if (path === "/api/instances/claude/auth/start") {
+        return { auth: { phase: "waiting", flowId: "flow-1", authorizationUrl: "https://claude.ai/oauth/authorize?code=true", expiresAt: null } };
+      }
+      if (path === "/api/instances/claude/auth/cancel") return { ok: true };
+      return path === "/api/instances" ? { instances: f.state.instances } : JSON.parse(init?.body ?? "{}");
+    });
+    f.state = { ...f.state, instances: [signIn()] };
+    await show();
+    await press("Sign in with Claude");
+    const paste = host.querySelector("[data-sign-in=paste]")!;
+    expect(paste).not.toBeNull();
+    expect(paste.querySelector('a[href="https://claude.ai/oauth/authorize?code=true"]')?.textContent).toBe("Open sign-in page");
+    expect(button("Cancel")).toBeDefined();
+    await act(async () => { paste.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(host.querySelector("[data-sign-in=paste]")).toBeNull();
+    expect(button("Sign in with Claude")).toBeDefined();
+    expect(text(), "Escape cancelled paste-code only, not Meet").toContain(`Meet ${productName()}`);
   });
 });
 

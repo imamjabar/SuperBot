@@ -18,7 +18,7 @@ type Slot =
   | { kind: "start" }
   | { kind: "busy" }
   | { kind: "waiting"; flowId: string; link: string | null }
-  | { kind: "paste"; flowId: string }
+  | { kind: "paste"; flowId: string; link: string | null }
   | { kind: "code"; flowId: string; code: string; link: string | null };
 
 /** How the first screen's pill connects `instance`: in place for a website sign-in or an install the app does itself,
@@ -76,7 +76,7 @@ export function useSignInPill(instance: InstanceInfo | undefined) {
       if (method === "paste-code") {
         const link = claudeSignInLink(auth.authorizationUrl);
         if (link) await openExternalLink(link).catch(() => {});
-        setSlot({ kind: "paste", flowId: auth.flowId });
+        setSlot({ kind: "paste", flowId: auth.flowId, link });
       } else if (method === "browser-pkce") {
         const link = chatgptPlanLink(auth.authorizationUrl);
         if (link) await openExternalLink(link).catch(() => {});
@@ -126,35 +126,83 @@ export function useSignInPill(instance: InstanceInfo | undefined) {
     };
   }, [polling, base, done, provider]);
 
-  return { slot, error, install, start, submit };
+  const cancel = () => {
+    const flowId = "flowId" in slot ? slot.flowId : null;
+    setSlot({ kind: "start" });
+    setError(null);
+    if (flowId && id) void api(`${base}/auth/cancel`, { method: "POST", body: JSON.stringify({ flowId }) }).catch(() => {});
+  };
+
+  return { slot, error, install, start, submit, cancel };
 }
 
 type PillState = ReturnType<typeof useSignInPill>;
 
-function CodeSlot({ code }: { code: string }) {
+function SignInSlotActions({ link, onCancel }: { link: string | null; onCancel: () => void }) {
+  return (
+    <p className="mt-2 flex items-center justify-center gap-1.5 text-caption leading-4 text-ink-secondary">
+      {link && (
+        <>
+          <a
+            href={link}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(event) => {
+              if (window.ogb?.openExternal) { event.preventDefault(); void openExternalLink(link).catch(() => {}); }
+            }}
+            className="rounded transition-colors hover:text-ink"
+          >
+            {t("onboarding.meet.openSignIn")}
+          </a>
+          <span aria-hidden="true"> · </span>
+        </>
+      )}
+      <button type="button" onClick={onCancel} className="rounded transition-colors hover:text-ink">
+        {t("common.cancel")}
+      </button>
+    </p>
+  );
+}
+
+function CodeSlot({ code, link, onCancel }: { code: string; link: string | null; onCancel: () => void }) {
   const { state, copy } = useCopyFeedback(code);
   return (
-    <div data-sign-in="code" className="flex h-9 w-[288px] max-w-full items-center justify-between rounded-[18px] border-[0.5px] border-ink/10 bg-composer pl-4 pr-1">
-      <span className="font-mono text-body tracking-[0.08em] text-ink">{code}</span>
-      <button type="button" onClick={copy} aria-label={t("engineSetup.copy")} title={t("engineSetup.copy")}
-        className="flex size-7 items-center justify-center rounded-full text-ink-secondary hover:bg-ink/[0.06] hover:text-ink">
-        {state === "copied" ? <Check size={14} /> : <Copy size={14} />}
-      </button>
+    <div
+      data-sign-in="code"
+      className="w-[288px] max-w-full"
+      onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); } }}
+    >
+      <div className="flex h-9 w-full items-center justify-between rounded-[18px] border-[0.5px] border-ink/10 bg-composer pl-4 pr-1">
+        <span className="font-mono text-body tracking-[0.08em] text-ink">{code}</span>
+        <button type="button" onClick={copy} aria-label={t("engineSetup.copy")} title={t("engineSetup.copy")}
+          className="flex size-7 items-center justify-center rounded-full text-ink-secondary hover:bg-ink/[0.06] hover:text-ink">
+          {state === "copied" ? <Check size={14} /> : <Copy size={14} />}
+        </button>
+      </div>
+      <SignInSlotActions link={link} onCancel={onCancel} />
     </div>
   );
 }
 
-function PasteSlot({ name, onSubmit }: { name: string; onSubmit: (code: string) => void }) {
+function PasteSlot({ name, link, onSubmit, onCancel }: { name: string; link: string | null; onSubmit: (code: string) => void; onCancel: () => void }) {
   const [code, setCode] = useState("");
   return (
-    <form data-sign-in="paste" className="relative w-[288px] max-w-full" onSubmit={(event) => { event.preventDefault(); onSubmit(code); }}>
-      <input autoFocus value={code} onChange={(event) => setCode(event.target.value)} aria-label={t("onboarding.meet.paste", { name })}
-        placeholder={t("onboarding.meet.paste", { name })}
-        className="h-9 w-full rounded-[18px] border-[0.5px] border-ink/10 bg-composer pl-4 pr-10 text-body-sm leading-5 text-ink placeholder:text-ink-tertiary" />
-      <button type="submit" disabled={!code.trim()} aria-label={t("onboarding.meet.pasteSubmit")} title={t("onboarding.meet.pasteSubmit")}
-        className="absolute right-1 top-1 flex size-7 items-center justify-center rounded-full bg-ink text-app disabled:opacity-40">
-        <ArrowUp size={14} strokeWidth={2} />
-      </button>
+    <form
+      data-sign-in="paste"
+      className="w-[288px] max-w-full"
+      onSubmit={(event) => { event.preventDefault(); onSubmit(code); }}
+      onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel(); } }}
+    >
+      <div className="relative w-full">
+        <input autoFocus value={code} onChange={(event) => setCode(event.target.value)} aria-label={t("onboarding.meet.paste", { name })}
+          placeholder={t("onboarding.meet.paste", { name })}
+          className="h-9 w-full rounded-[18px] border-[0.5px] border-ink/10 bg-composer pl-4 pr-10 text-body-sm leading-5 text-ink placeholder:text-ink-tertiary" />
+        <button type="submit" disabled={!code.trim()} aria-label={t("onboarding.meet.pasteSubmit")} title={t("onboarding.meet.pasteSubmit")}
+          className="absolute right-1 top-1 flex size-7 items-center justify-center rounded-full bg-ink text-app disabled:opacity-40">
+          <ArrowUp size={14} strokeWidth={2} />
+        </button>
+      </div>
+      <SignInSlotActions link={link} onCancel={onCancel} />
     </form>
   );
 }
@@ -168,7 +216,7 @@ export function SignInPill({ pill, instance, waiting, onDialog }: {
   waiting: boolean;
   onDialog: () => void;
 }) {
-  const { slot, install, start, submit } = pill;
+  const { slot, install, start, submit, cancel } = pill;
   const name = instance?.displayName ?? "";
   if (waiting || slot.kind === "busy" || slot.kind === "waiting") {
     const link = slot.kind === "waiting" ? slot.link : null;
@@ -179,8 +227,8 @@ export function SignInPill({ pill, instance, waiting, onDialog }: {
       </button>
     );
   }
-  if (slot.kind === "paste") return <PasteSlot name={name} onSubmit={(code) => void submit(code)} />;
-  if (slot.kind === "code") return <CodeSlot code={slot.code} />;
+  if (slot.kind === "paste") return <PasteSlot name={name} link={slot.link} onSubmit={(code) => void submit(code)} onCancel={cancel} />;
+  if (slot.kind === "code") return <CodeSlot code={slot.code} link={slot.link} onCancel={cancel} />;
   const way = pillWay(instance);
   const label = way === "install" ? t("onboarding.meet.install", { name })
     : way === "sign-in" ? t("onboarding.meet.signIn", { name })

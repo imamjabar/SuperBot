@@ -50,7 +50,7 @@ export function WelcomeGate({ viewer }: { viewer: WelcomeViewer | null }) {
       legacyDone: emailGateDone(),
       canSave: viewer.canSave,
     });
-  if (state.appSettingsOpen && ["desktopWorkspaces", "organization"].includes(state.appSettingsSection)) return null;
+  if (state.appSettingsOpen && ["desktopWorkspaces", "organization", "connections", "engines"].includes(state.appSettingsSection)) return null;
   if (!state.welcomeOpen && !due) return null;
   const fallback = state.bots.find((b) => !b.hidden && b.chiefOfStaff) ?? state.bots.find((b) => !b.hidden) ?? null;
   const replay = state.welcomeOpen && !due;

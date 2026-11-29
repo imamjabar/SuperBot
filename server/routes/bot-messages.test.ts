@@ -170,10 +170,15 @@ describe("editing a message with no AI", () => {
     expect(state.started).toEqual([]);
   });
 
-  it("keeps its own words off a team", async () => {
-    const { store, threadId, edit } = await fixture({ registry: { get: () => undefined }, noAiRefusal: () => null });
+  it("keeps its own words off a team when a named provider is gone, and sends a localized no_ai refusal when no AI was chosen yet", async () => {
+    const { store, bot, threadId, edit } = await fixture({ registry: { get: () => undefined }, noAiRefusal: () => null });
     const sent = store.appendMessage(threadId, { role: "user", kind: "text", text: "Hello" });
     expect((await edit(sent.id, { threadId, text: "Hello again" })).body.error).toContain("is unavailable");
+    store.patchBot(bot.id, { modelSelection: { instanceId: "", model: "" } });
+    expect(await edit(sent.id, { threadId, text: "Hello again" })).toMatchObject({
+      status: 409,
+      body: { code: "no_ai", error: "Connect an AI in Settings → AI before sending a message." },
+    });
   });
 });
 

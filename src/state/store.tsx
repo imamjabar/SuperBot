@@ -723,7 +723,7 @@ export type Action =
   | { type: "botPatched"; bot: BotAnnouncement }
   | { type: "messageAdded"; threadId: string; message: Message }
   | { type: "messagePatched"; threadId: string; message: Message }
-  | { type: "optimisticMessageRemoved"; threadId: string; sendId: string; restoreLeafId?: string | null }
+  | { type: "optimisticMessageRemoved"; threadId: string; sendId: string; restoreLeafId?: string | null; restoreCardId?: string }
   | { type: "computerStart"; botId: string; start: ComputerStart | null }
   | ({ type: "computerControl"; botId: string } & ComputerControlState)
   | { type: "dataSheet"; sheet: DataSheet; tables?: DataTable[] }
@@ -1266,9 +1266,10 @@ export function reducer(state: AppState, action: Action): AppState {
             ? (action.restoreLeafId !== undefined ? action.restoreLeafId : (optimistic.parentId ?? null))
             : current.activeLeafId,
         }));
+        const restored = action.restoreCardId ? patchCard(cleared, bot.id, action.restoreCardId, { dismissed: undefined }) : cleared;
         const task = bot.tasks?.find((candidate) => candidate.threadId === action.threadId);
-        const kept = cleared.bots.find((candidate) => candidate.id === bot.id)?.messages ?? [];
-        return rewindThreadUpdatedAt(cleared, action.threadId, kept, task?.createdAt ?? 0, bot.hasMore ? optimistic.optimisticThreadOrderAt : undefined);
+        const kept = restored.bots.find((candidate) => candidate.id === bot.id)?.messages ?? [];
+        return rewindThreadUpdatedAt(restored, action.threadId, kept, task?.createdAt ?? 0, bot.hasMore ? optimistic.optimisticThreadOrderAt : undefined);
       }
       const group = state.groups.find((candidate) => candidate.threadId === action.threadId);
       const optimistic = group?.messages.find((message) => message.id === id);
@@ -2398,7 +2399,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             });
           break;
         case "send": {
-          if (quizBeforeSend) persistCard(action.botId, quizBeforeSend.id, { dismissed: true });
           const threadId =
             action.threadId ?? stateRef.current.bots.find((bot) => bot.id === action.botId)?.threadId;
           const sendId = action.sendId ?? randomUuid();
@@ -2410,6 +2410,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               }), arrived))
             .then((sent) => {
               outbox.acknowledge(sendId);
+              if (quizBeforeSend) persistCard(action.botId, quizBeforeSend.id, { dismissed: true });
               if (!("body" in sent)) return;
               const body = sent.body;
               if (body?.message && typeof body.threadId === "string") {
@@ -2436,7 +2437,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             })
             .catch((error) => {
               if (threadId) {
-                rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId });
+                rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId, ...(quizBeforeSend ? { restoreCardId: quizBeforeSend.id } : {}) });
               }
               showError(error);
               action.onError?.(error);

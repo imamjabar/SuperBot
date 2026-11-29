@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Search } from "lucide-react";
-import { useStore, type ConfigStatus } from "@/state/store";
+import { useStore, type ConfigStatus, type InstanceInfo } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { scrollParent, scrollWithin } from "@/lib/scroll-within";
 import { t } from "@/lib/i18n";
 import { LiveProviderSettings } from "../LiveProviderSettings";
 import { BuiltInReplyWait, LmStudioServer, OtherOpenAiCompatServers } from "../OpenAiCompatServers";
-import { KEY_CATALOG, KEY_SECTIONS, keyMatches, savedState, type KeyEntry, type KeyId, type KeySectionId } from "./key-catalog";
+import { KEY_CATALOG, KEY_SECTIONS, keyForInstance, keyMatches, savedState, type KeyEntry, type KeyId, type KeySectionId } from "./key-catalog";
 import { finishKeyFocus, useKeyFocus, type KeyFocusRequest } from "./key-focus";
 import { AnthropicEveryClaudeBot, OpenAiCompatUrl, OpenCodeProviderKeys, VpsConnection } from "./KeyPanels";
 import { KEY_ROW, KeyRow, MaskedKey, RowHeading, type KeyStatus } from "./KeyRow";
@@ -26,10 +26,19 @@ const EXTRAS: Partial<Record<KeyId, () => ReactNode>> = {
   liveKey: () => <LiveProviderSettings />,
 };
 
-function connected(entry: KeyEntry, config: ConfigStatus | null | undefined): boolean {
+function connected(
+  entry: KeyEntry,
+  config: ConfigStatus | null | undefined,
+  instances: readonly InstanceInfo[] = [],
+  failedKeys?: ReadonlySet<KeyId>,
+): boolean {
   if (entry.kind === "uses") return false;
   const saved = savedState(entry, config);
-  return saved.configured;
+  if (!saved.configured) return false;
+  if (failedKeys?.has(entry.id)) return false;
+  const rejected = instances.some((instance) => instance.access === "api" && keyForInstance(instance.instanceId) === entry.id
+    && instance.snapshot.state === "available" && instance.snapshot.authenticated === false);
+  return !rejected;
 }
 
 function PanelRow({ entry }: { entry: KeyEntry }) {
@@ -69,19 +78,26 @@ function ElsewhereRow({ entry }: { entry: KeyEntry }) {
   );
 }
 
-export function KeyCatalogRow({ entry }: { entry: KeyEntry }) {
-  if (entry.kind === "uses" && entry.uses) return <KeyRow id={entry.uses} row={entry.id} />;
+export function KeyCatalogRow({ entry, onCheckStatus }: { entry: KeyEntry; onCheckStatus?: (id: KeyId, failed: boolean) => void }) {
+  if (entry.kind === "uses" && entry.uses) return <KeyRow id={entry.uses} row={entry.id} onCheckStatus={onCheckStatus} />;
   if (entry.kind === "panel") return <PanelRow entry={entry} />;
   if (entry.kind === "elsewhere") return <ElsewhereRow entry={entry} />;
-  return <KeyRow id={entry.id}>{EXTRAS[entry.id]?.()}</KeyRow>;
+  return <KeyRow id={entry.id} onCheckStatus={onCheckStatus}>{EXTRAS[entry.id]?.()}</KeyRow>;
 }
 
-function KeySection({ id, rows, open, onToggle }: { id: KeySectionId; rows: KeyEntry[]; open: boolean; onToggle: () => void }) {
+function KeySection({ id, rows, open, onToggle, failedKeys, onCheckStatus }: {
+  id: KeySectionId;
+  rows: KeyEntry[];
+  open: boolean;
+  onToggle: () => void;
+  failedKeys: ReadonlySet<KeyId>;
+  onCheckStatus: (id: KeyId, failed: boolean) => void;
+}) {
   const { state } = useStore();
   const section = KEY_SECTIONS.find((candidate) => candidate.id === id)!;
   const headId = useId();
   const bodyId = useId();
-  const count = rows.filter((entry) => connected(entry, state.config)).length;
+  const count = rows.filter((entry) => connected(entry, state.config, state.instances, failedKeys)).length;
   return (
     <section data-keys-section={id} aria-labelledby={headId} className={CARD}>
       <button
@@ -99,7 +115,7 @@ function KeySection({ id, rows, open, onToggle }: { id: KeySectionId; rows: KeyE
         <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 text-ink-secondary transition-transform motion-reduce:transition-none", open && "rotate-90")} />
       </button>
       <div id={bodyId} hidden={!open} className="flex flex-col gap-0.5 border-t border-hairline/40 px-1 py-1.5 in-data-[settings-look=simple]:border-t-[0.5px] in-data-[settings-look=simple]:border-(--settings-edge)">
-        {rows.map((entry) => <KeyCatalogRow key={entry.id} entry={entry} />)}
+        {rows.map((entry) => <KeyCatalogRow key={entry.id} entry={entry} onCheckStatus={onCheckStatus} />)}
       </div>
     </section>
   );
@@ -120,6 +136,14 @@ function landOn(page: HTMLElement | null, request: KeyFocusRequest, section: Key
 export function KeysPage() {
   const { state } = useStore();
   const [query, setQuery] = useState("");
+  const [failedKeys, setFailedKeys] = useState<ReadonlySet<KeyId>>(() => new Set());
+  const onCheckStatus = (id: KeyId, failed: boolean) => setFailedKeys((current) => {
+    if (current.has(id) === failed) return current;
+    const next = new Set(current);
+    if (failed) next.add(id);
+    else next.delete(id);
+    return next;
+  });
   const [open, setOpen] = useState<ReadonlySet<KeySectionId>>(() => new Set(
     KEY_SECTIONS.filter((section) => section.id === "ai" || KEY_CATALOG.some((entry) => entry.section === section.id && connected(entry, state.config)))
       .map((section) => section.id),
@@ -182,6 +206,8 @@ export function KeysPage() {
           id={id}
           rows={sectionRows}
           open={q !== "" || open.has(id)}
+          failedKeys={failedKeys}
+          onCheckStatus={onCheckStatus}
           onToggle={() => setOpen((current) => {
             const next = new Set(current);
             if (next.has(id)) next.delete(id);

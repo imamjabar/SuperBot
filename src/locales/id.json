@@ -6775,5 +6775,9 @@
   "pdf.loadFailed": "Tidak dapat membuka PDF ini. Periksa koneksi kamu dan coba lagi, atau unduh file aslinya.",
   "pdf.pageCount": "{count} halaman",
   "pdf.pageNumber": "Halaman {page}",
-  "chat.askAboutThis": "Tanya tentang ini"
+  "chat.askAboutThis": "Tanya tentang ini",
+  "server.chat.noAi": "Hubungkan AI di Pengaturan → AI sebelum mengirim pesan.",
+  "keys.row.checkInstall": "Periksa instalasi",
+  "keys.row.testAgain": "Uji kunci lagi",
+  "onboarding.meet.openSignIn": "Buka halaman masuk"
 }

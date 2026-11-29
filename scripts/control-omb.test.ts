@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 
 import { verificationServerEnvironment } from "./control-omb.ts";
+import { parseUiLaunch } from "./testing/control-omb-ui.ts";
 
 const childEnv = (parentEnv: NodeJS.ProcessEnv) => verificationServerEnvironment(parentEnv, join(tmpdir(), "omb-fixture-env"), 9100);
 
@@ -68,5 +69,13 @@ describe("the fixture's @devs reports", () => {
       expect(childEnv({ OMB_BUG_REPORT_URL: url }).OMB_BUG_REPORT_URL, url).toBe(closed);
     }
     expect(childEnv({}).OMB_BUG_REPORT_URL).toBe(closed);
+  });
+});
+
+describe("ui launch --first-run", () => {
+  it("defaults to false and accepts --first-run on the full threads entry only", () => {
+    expect(parseUiLaunch([]).firstRun).toBe(false);
+    expect(parseUiLaunch(["--first-run"])).toMatchObject({ entryName: "threads", firstRun: true });
+    expect(() => parseUiLaunch(["--first-run", "--entry", "settings"])).toThrow(/--first-run requires/);
   });
 });

@@ -83,6 +83,7 @@ export function KeyRow({
   row: rowId,
   via = "settings",
   onSaved,
+  onCheckStatus,
   bare = false,
   rejected: rejectedHere,
   className,
@@ -92,6 +93,7 @@ export function KeyRow({
   row?: KeyId;
   via?: KeyVia;
   onSaved?: (configured: boolean) => void;
+  onCheckStatus?: (id: KeyId, failed: boolean) => void;
   bare?: boolean;
   rejected?: boolean;
   className?: string;
@@ -162,10 +164,14 @@ export function KeyRow({
         setWorks(check.ok);
         setVerdict(check.ok ? check.text : null);
         setProblem(check.ok ? null : check.text);
+        onCheckStatus?.(entry.id, !check.ok);
       }
       return check.result;
     } catch (cause) {
-      if (mine === generation.current) setProblem(errorText(cause));
+      if (mine === generation.current) {
+        setProblem(errorText(cause));
+        onCheckStatus?.(entry.id, true);
+      }
       return "unverified";
     }
   };
@@ -243,6 +249,7 @@ export function KeyRow({
       dispatch({ type: "configStatus", config: status });
       setReplacing(false);
       setDraft("");
+      onCheckStatus?.(entry.id, false);
       onSaved?.(target.saved(status).configured);
       keyRemoved(target.analytics, via);
     } catch (cause) {
@@ -376,7 +383,7 @@ export function KeyRow({
                 <code className="select-all break-all rounded-md bg-inset px-2 py-1 font-mono text-caption text-ink">{installCommand}</code>
                 <button type="button" data-key-engine-check className="cursor-pointer self-start text-ink-secondary hover:text-ink hover:underline disabled:opacity-50" disabled={enginesChecking}
                   onClick={() => void checkEngines()}>
-                  {enginesChecking ? t("common.checking") : t("common.checkAgain")}
+                  {enginesChecking ? t("common.checking") : t("keys.row.checkInstall")}
                 </button>
                 {engineCheckError && <p role="alert" className="text-danger">{t("engineSetup.checkFailed", { reason: engineCheckError })}</p>}
               </div>
@@ -393,7 +400,7 @@ export function KeyRow({
                 )}
                 {!editing && target.test && (
                   <button type="button" data-key-check className="cursor-pointer text-ink-secondary hover:text-ink hover:underline disabled:opacity-50" disabled={busy !== null} onClick={() => void recheck()}>
-                    {t("common.checkAgain")}
+                    {t(installCommand && missingEngine ? "keys.row.testAgain" : "common.checkAgain")}
                   </button>
                 )}
               </div>
