@@ -1429,6 +1429,7 @@
   "chat.copyMessageId": "Kopiuj ID wiadomości",
   "chat.copyMessageDone": "Skopiowano",
   "chat.copyMessageFailed": "Kopiowanie nie powiodło się",
+  "chat.selectTextHint": "Naciśnij i przytrzymaj, aby rozpocząć zaznaczanie, a następnie przeciągnij uchwyty.",
   "chat.showRawMarkdown": "Pokaż surowy Markdown",
   "chat.showRenderedMarkdown": "Pokaż wyrenderowany Markdown",
   "chat.retry": "Spróbuj ponownie",

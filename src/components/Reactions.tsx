@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent } from "react";
 import { SmilePlus } from "lucide-react";
 import { REACTIONS, type Reaction } from "../../shared/reactions";
 import { ACTION_ICON, messageActionClass } from "@/components/MessageActions";
@@ -6,7 +6,7 @@ import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
-import { api, type Bot, type Message } from "@/state/store";
+import { api, type Action, type Bot, type Message } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 
 const LABEL: Record<Reaction, LocaleKey> = {
@@ -18,7 +18,7 @@ const LABEL: Record<Reaction, LocaleKey> = {
   "👀": "chat.reaction.looking",
 };
 
-const labelOf = (emoji: string) => (Object.hasOwn(LABEL, emoji) ? t(LABEL[emoji as Reaction]) : emoji);
+export const reactionLabel = (emoji: string) => (Object.hasOwn(LABEL, emoji) ? t(LABEL[emoji as Reaction]) : emoji);
 
 type Entry = NonNullable<Message["reactions"]>[number];
 const sameEntry = (a: Entry | null | undefined, b: Entry | null | undefined) => a?.emoji === b?.emoji && a?.at === b?.at;
@@ -32,8 +32,7 @@ function withOwn(message: Message, by: string, entry: Entry | null | undefined):
 const newestTap = new Map<string, number>();
 let taps = 0;
 
-function useReaction(threadId: string, message: Message) {
-  const { dispatch } = useStoreRef();
+export function useMessageReaction(threadId: string, message: Message, dispatch: Dispatch<Action>) {
   const me = "user";
   const latest = useRef(message);
   useLayoutEffect(() => { latest.current = message; });
@@ -60,6 +59,10 @@ function useReaction(threadId: string, message: Message) {
       .finally(() => { if (newest()) newestTap.delete(key); });
   };
   return { me, mine, react };
+}
+
+export function useReaction(threadId: string, message: Message) {
+  return useMessageReaction(threadId, message, useStoreRef().dispatch);
 }
 
 export function ReactAction({ threadId, message }: { threadId: string; message: Message }) {
@@ -139,8 +142,8 @@ export function ReactAction({ threadId, message }: { threadId: string; message: 
               key={emoji}
               type="button"
               aria-pressed={mine === emoji}
-              aria-label={labelOf(emoji)}
-              title={labelOf(emoji)}
+              aria-label={reactionLabel(emoji)}
+              title={reactionLabel(emoji)}
               onClick={() => {
                 react(emoji);
                 close(true);
@@ -181,7 +184,7 @@ function Chips({ threadId, message, bots = [], align = "start" }: ChipProps) {
   return (
     <div role="group" aria-label={t("chat.reactions")} className={cn("mt-1 flex flex-wrap gap-1", align === "end" ? "justify-end" : "justify-start")}>
       {shown.map(({ emoji, people, fresh }) => {
-        const label = t("chat.reaction.chip", { reaction: labelOf(emoji), people: people.join(", ") });
+        const label = t("chat.reaction.chip", { reaction: reactionLabel(emoji), people: people.join(", ") });
         const chip = cn(
           "flex items-center gap-1 rounded-full border px-2 py-0.5 text-small leading-5",
           fresh && "animate-pop-in",

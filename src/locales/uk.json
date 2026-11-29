@@ -672,6 +672,7 @@
   "inspector.run.screen": "Спостережено екран",
   "inspector.run.response": "Відповідь записано",
   "chat.copyMessage": "Копіювати повідомлення",
+  "chat.selectTextHint": "Натисніть і утримуйте, щоб почати виділення, а потім перетягніть маркери.",
   "chat.showRawMarkdown": "Показати сирий markdown",
   "chat.showRenderedMarkdown": "Показати оброблений markdown",
   "chat.retry": "Повторити",

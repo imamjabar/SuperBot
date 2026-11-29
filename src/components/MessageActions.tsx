@@ -1,10 +1,14 @@
-import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Check, Copy, Ellipsis, Reply, TextCursor, X } from "lucide-react";
+import type { Reaction } from "../../shared/reactions";
 import { popoverClosesOnKey, usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { cn } from "@/lib/cn";
 import { copyText, useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { MENU_ITEM, MENU_SHEET } from "./menu-recipe";
+import { MessageFocusSheet, moveMenuFocus } from "./MessageFocusSheet";
+import { extractBubbleText, SelectTextSheet } from "./SelectTextSheet";
 
 export const ACTION_ICON = { size: 17, strokeWidth: 1.5 } as const;
 
@@ -33,37 +37,11 @@ const OWN_LONG_PRESS = `${INTERACTIVE}, img, video, audio, canvas, pre, [data-re
 const LONG_PRESS_MS = 450;
 /** On a row carrying it, a touch long-press opens the message menu: styles.css stops the browser's word selection there. */
 export const PRESS_MENU = "data-press-menu";
-/** Set while "Select text" has the row's bubbles selected; styles.css lets the text be selected again. */
-const SELECTING = "data-selecting";
+
+export type MessagePressReact = { mine: string | null; react: (emoji: Reaction) => void };
 
 /** The long-press menu of a message: Reply, Copy and Select text first, then the rest of its "…" menu. */
-export type MessagePress = { onReply: () => void; copy: string };
-
-function selectBubbles(row: HTMLElement): (() => void) | null {
-  const bubbles = row.querySelectorAll("[data-chat-bubble]");
-  const selection = window.getSelection();
-  if (!bubbles.length || !selection) return null;
-  row.setAttribute(SELECTING, "");
-  const range = document.createRange();
-  range.setStartBefore(bubbles[0]!);
-  range.setEndAfter(bubbles[bubbles.length - 1]!);
-  selection.removeAllRanges();
-  selection.addRange(range);
-  const stop = () => {
-    row.removeAttribute(SELECTING);
-    document.removeEventListener("selectionchange", ended);
-    window.removeEventListener("pointerdown", away, true);
-  };
-  const ended = () => { if (selection.isCollapsed) stop(); };
-  const away = (event: PointerEvent) => {
-    if (event.target instanceof Node && row.contains(event.target)) return;
-    selection.removeAllRanges();
-    stop();
-  };
-  document.addEventListener("selectionchange", ended);
-  window.addEventListener("pointerdown", away, true);
-  return stop;
-}
+export type MessagePress = { onReply: () => void; copy: string; react?: MessagePressReact };
 
 function focusVisible(target: EventTarget | null): boolean {
   try {
@@ -94,29 +72,37 @@ export function MessageActions({
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const [menuOpen, setMenuOpen] = useState<false | "more" | "press">(false);
-  const stopSelecting = useRef<(() => void) | null>(null);
-  const pressItems = (): MessageMenuItem[] => !pressActions ? items : [
+  const [selectText, setSelectText] = useState<string | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const primaryPressItems: MessageMenuItem[] = menuOpen === "press" && pressActions ? [
     { key: "reply", icon: <Reply {...ACTION_ICON} />, label: t("chat.reply"), onSelect: pressActions.onReply },
     ...(pressActions.copy.trim() ? [{ key: "copy", icon: <Copy {...ACTION_ICON} />, label: t("chat.copyMessage"), onSelect: () => { void copyText(pressActions.copy); } }] : []),
-    { key: "select", icon: <TextCursor {...ACTION_ICON} />, label: t("chat.selectText"), onSelect: () => {
-      stopSelecting.current?.();
-      setTapped(false);
-      stopSelecting.current = rowRef.current ? selectBubbles(rowRef.current) : null;
-    } },
-    ...items.filter((item) => item.key !== "reply" && item.key !== "copy"),
-  ];
-  const offered = menuOpen === "press" ? pressItems() : items;
+    {
+      key: "select",
+      icon: <TextCursor {...ACTION_ICON} />,
+      label: t("chat.selectText"),
+      onSelect: () => {
+        setTapped(false);
+        setSelectText(extractBubbleText(rowRef.current, pressActions.copy));
+      },
+    },
+  ] : [];
+  const secondaryPressItems = menuOpen === "press"
+    ? items.filter((item) => item.key !== "reply" && item.key !== "copy")
+    : [];
+  const offered = menuOpen === "press" ? [...primaryPressItems, ...secondaryPressItems] : items;
   const pressMenu = Boolean(pressActions);
   // use() may run conditionally: a closed menu has no reason to follow the turn.
   const busy = menuOpen && offered.some((item) => item.idleOnly) ? use(ChatBusyContext) : false;
-  const menu = busy ? offered.filter((item) => !item.idleOnly) : offered;
+  const desktopMenu = menuOpen === "more" && busy ? items.filter((item) => !item.idleOnly) : items;
+  const pressSecondary = busy ? secondaryPressItems.filter((item) => !item.idleOnly) : secondaryPressItems;
   const [hovered, setHovered] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [tapped, setTapped] = useState(false);
   const [menuAbove, setMenuAbove] = useState(false);
   const [menuFlipped, setMenuFlipped] = useState(false);
   const mirrored = side === "user";
-  const shown = forceOpen || menuOpen || hovered || keyboardFocus || tapped;
+  const shown = forceOpen || menuOpen === "more" || hovered || keyboardFocus || tapped;
 
   useEffect(() => {
     const row = rootRef.current?.closest<HTMLElement>(`[${MESSAGE_ROW}]`) ?? rootRef.current;
@@ -138,11 +124,13 @@ export function MessageActions({
       if (press) clearTimeout(press.timer);
       const ownPress = event.target instanceof Element && event.target.closest(OWN_LONG_PRESS);
       const held = () => {
-        setTapped(true);
-        if (pressMenu && !ownPress && !row.hasAttribute(SELECTING)) {
+        if (pressMenu && !ownPress) {
           menuFromPress = true;
+          returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           setMenuOpen("press");
+          return;
         }
+        setTapped(true);
       };
       press = { x: event.clientX, y: event.clientY, at: Date.now(), timer: setTimeout(held, LONG_PRESS_MS) };
     };
@@ -153,7 +141,7 @@ export function MessageActions({
       event.preventDefault();
     };
     const nativeMenu = (event: Event) => {
-      if (pressMenu && !row.hasAttribute(SELECTING) && !(event.target instanceof Element && event.target.closest(OWN_LONG_PRESS))
+      if (pressMenu && !(event.target instanceof Element && event.target.closest(OWN_LONG_PRESS))
         && (event as PointerEvent).pointerType === "touch") event.preventDefault();
     };
     const move = (event: PointerEvent) => {
@@ -189,7 +177,6 @@ export function MessageActions({
     row.addEventListener("touchend", lift, { passive: false });
     return () => {
       if (press) clearTimeout(press.timer);
-      stopSelecting.current?.();
       row.removeAttribute(PRESS_MENU);
       row.removeEventListener("contextmenu", nativeMenu);
       row.removeEventListener("touchend", lift);
@@ -205,13 +192,13 @@ export function MessageActions({
   }, [pressMenu]);
 
   usePopoverDismiss(tapped && !menuOpen, rowRef, () => setTapped(false));
-  usePopoverDismiss(menuOpen !== false, rootRef, () => {
+  usePopoverDismiss(menuOpen === "more", rootRef, () => {
     setMenuOpen(false);
     if (rootRef.current?.contains(document.activeElement)) moreRef.current?.focus();
   });
 
   useLayoutEffect(() => {
-    if (!menuOpen) return;
+    if (menuOpen !== "more") return;
     const menuBox = menuRef.current?.getBoundingClientRect();
     const more = (moreRef.current ?? rootRef.current)?.getBoundingClientRect();
     if (menuBox && more) setMenuAbove(more.bottom + 4 + menuBox.height > window.innerHeight - 8 && more.top - 4 - menuBox.height > 8);
@@ -226,18 +213,6 @@ export function MessageActions({
     }
     menuRef.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
   }, [menuOpen]);
-
-  const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
-    const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)") ?? [])];
-    const index = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next = event.key === "ArrowDown" ? index + 1 : event.key === "ArrowUp" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : null;
-    if (next === null || !items.length) {
-      if (event.key === "Tab") setMenuOpen(false);
-      return;
-    }
-    event.preventDefault();
-    items[(next + items.length) % items.length]?.focus();
-  };
 
   return (
     <div
@@ -258,11 +233,11 @@ export function MessageActions({
       }}
     >
       {children}
-      {menu.length > 0 && (
+      {items.length > 0 && (
         <button
           ref={moreRef}
           type="button"
-          onClick={() => setMenuOpen((value) => value ? false : "more")}
+          onClick={() => setMenuOpen((value) => value === "more" ? false : "more")}
           aria-label={t("chat.messageActions")}
           title={t("chat.messageActions")}
           aria-haspopup="menu"
@@ -273,20 +248,20 @@ export function MessageActions({
           <Ellipsis {...ACTION_ICON} aria-hidden="true" />
         </button>
       )}
-      {menuOpen && (
+      {menuOpen === "more" && (
         <div
           ref={menuRef}
           id={menuId}
           role="menu"
           aria-label={t("chat.messageActions")}
-          onKeyDown={moveFocus}
+          onKeyDown={(event) => moveMenuFocus(menuRef.current, event, () => setMenuOpen(false))}
           className={cn(
             "absolute z-40 min-w-52 max-w-[calc(100vw-2rem)] overflow-hidden", MENU_SHEET,
             menuAbove ? "bottom-full mb-1" : "top-full mt-1",
             mirrored !== menuFlipped ? "end-0" : "start-0",
           )}
         >
-          {menu.map((item) => (
+          {desktopMenu.map((item) => (
             <button
               key={item.key}
               type="button"
@@ -294,10 +269,9 @@ export function MessageActions({
               disabled={item.disabled}
               title={item.title}
               onClick={() => {
-                const from = menuOpen;
                 setMenuOpen(false);
                 item.onSelect();
-                if (from === "more") moreRef.current?.focus();
+                moreRef.current?.focus();
               }}
               className={cn(MENU_ITEM, "text-start text-ink hover:bg-menu-hover focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60")}
             >
@@ -306,6 +280,25 @@ export function MessageActions({
             </button>
           ))}
         </div>
+      )}
+      {menuOpen === "press" && typeof document !== "undefined" && createPortal(
+        <MessageFocusSheet
+          row={rowRef.current}
+          side={side}
+          primaryItems={primaryPressItems}
+          secondaryItems={pressSecondary}
+          react={pressActions?.react}
+          onClose={() => setMenuOpen(false)}
+        />,
+        document.body,
+      )}
+      {selectText !== null && typeof document !== "undefined" && createPortal(
+        <SelectTextSheet
+          text={selectText}
+          returnFocus={returnFocusRef.current && returnFocusRef.current !== document.body ? returnFocusRef.current : moreRef.current}
+          onClose={() => setSelectText(null)}
+        />,
+        document.body,
       )}
     </div>
   );

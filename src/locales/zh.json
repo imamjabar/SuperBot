@@ -1628,6 +1628,7 @@
   "chat.copyMessageId": "复制消息 ID",
   "chat.copyMessageDone": "已复制",
   "chat.copyMessageFailed": "复制失败",
+  "chat.selectTextHint": "长按开始选择，然后拖动选择柄。",
   "chat.showRawMarkdown": "显示原始 Markdown",
   "chat.showRenderedMarkdown": "显示渲染后的 Markdown",
   "chat.retry": "重试",

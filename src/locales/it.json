@@ -1401,6 +1401,7 @@
   "chat.copyMessageId": "Copia ID messaggio",
   "chat.copyMessageDone": "Copiato",
   "chat.copyMessageFailed": "Copia non riuscita",
+  "chat.selectTextHint": "Tieni premuto per iniziare a selezionare, poi trascina i selettori.",
   "chat.showRawMarkdown": "Mostra il markdown grezzo",
   "chat.showRenderedMarkdown": "Mostra il markdown formattato",
   "chat.retry": "Riprova",

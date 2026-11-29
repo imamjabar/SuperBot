@@ -540,6 +540,7 @@
   "chat.timeline.title": "निष्पादन की समयरेखा",
   "chat.timeline.titleRunning": "निष्पादन की समयरेखा · चल रही है",
   "chat.copyMessage": "संदेश कॉपी करें",
+  "chat.selectTextHint": "चुनना शुरू करने के लिए दबाकर रखें, फिर हैंडल खींचें।",
   "chat.retry": "फिर कोशिश करें",
   "chat.error.signedOut": "{name} में अभी साइन इन नहीं किया गया है। नीचे साइन इन करें, फिर अपना संदेश दोबारा भेजें।",
   "chat.error.details": "विवरण",

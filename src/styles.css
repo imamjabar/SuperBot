@@ -1108,15 +1108,15 @@
 
 /* iOS Safari honours only the -webkit- forms of user-select and touch-callout. */
 @media (hover: none), (pointer: coarse) {
-  [data-press-menu]:not([data-selecting]) [data-chat-bubble] {
+  [data-press-menu] [data-chat-bubble] {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
   }
-  [data-press-menu]:not([data-selecting]) [data-chat-bubble] :is(a, img, video, pre, [data-reply-table]) {
+  [data-press-menu] [data-chat-bubble] :is(a, img, video, pre, [data-reply-table]) {
     -webkit-touch-callout: default;
   }
-  [data-press-menu]:not([data-selecting]) [data-chat-bubble] :is(pre, [data-reply-table]) {
+  [data-press-menu] [data-chat-bubble] :is(pre, [data-reply-table]) {
     -webkit-user-select: text;
     user-select: text;
   }
