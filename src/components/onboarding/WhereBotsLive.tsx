@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ArrowLeft, FolderPlus, Laptop, Loader2, Server, X } from "lucide-react";
-import { formatLendingError, saveBotHomeChoice } from "@/lib/bot-home";
+import { formatLendingError, isNotSignedInError, saveBotHomeChoice } from "@/lib/bot-home";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 
@@ -87,8 +87,14 @@ export function WhereBotsLive({
   const connectToServer = async (target: { id: string; origin?: string; url?: string }) => {
     if (!environmentsBridge) return;
     if (lendThisMac && sharingBridge) {
-      const granted = await sharingBridge.save(target.id, { folders, terminal: true, computer: false });
-      if (granted === null) return;
+      const grant = { folders, terminal: true, computer: false };
+      try {
+        const granted = await sharingBridge.save(target.id, grant);
+        if (granted === null) return;
+      } catch (cause) {
+        if (!isNotSignedInError(cause) || !sharingBridge.queue) throw cause;
+        await sharingBridge.queue(target.id, grant);
+      }
     }
     await saveBotHomeChoice("remote");
     const pairingUrl = target.url && target.origin && target.url !== target.origin ? target.url : undefined;

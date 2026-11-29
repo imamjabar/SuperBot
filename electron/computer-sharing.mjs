@@ -13,6 +13,16 @@ import { createLentScreenPresence } from "./lent-screen-presence.mjs";
 import { BACKGROUND_HEADERS } from "./place-inbox-watch.mjs";
 import { shareableDrive } from "./shared-drives.mjs";
 
+export const SHARING_NOT_SIGNED_IN = "SHARING_NOT_SIGNED_IN";
+
+export class SharingNotSignedInError extends Error {
+  constructor(message = "Complete server pairing or sign-in first") {
+    super(message);
+    this.name = "SharingNotSignedInError";
+    this.code = SHARING_NOT_SIGNED_IN;
+  }
+}
+
 const uuid = value => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value);
 const DATA_VOLUME = "/System/Volumes/Data";
 const identify = async candidate => { const info = await fsp.stat(candidate, { bigint: true }); return `${info.dev}:${info.ino}`; };
@@ -175,9 +185,17 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
     return json;
   };
   const describe = async env => {
-    const [auth, descriptor] = await Promise.all([request(env, "/api/auth/session"), request(env, "/.well-known/superbot/environment")]);
-    if (auth.kind !== "session" || !uuid(auth.id) || !uuid(descriptor.environmentId)) throw new Error("Complete server pairing or sign-in first");
+    const [authResult, descriptor] = await Promise.all([
+      request(env, "/api/auth/session").then(value => ({ ok: true, value }), error => ({ ok: false, error })),
+      request(env, "/.well-known/superbot/environment"),
+    ]);
     if (descriptor.capabilities?.sharedComputers !== true) throw new Error("Your server doesn't accept shared computers yet. Turn on Shared computers in its settings.");
+    if (!authResult.ok) {
+      if (authResult.error?.status === 401 || authResult.error?.status === 403) throw new SharingNotSignedInError();
+      throw authResult.error;
+    }
+    const auth = authResult.value;
+    if (auth.kind !== "session" || !uuid(auth.id) || !uuid(descriptor.environmentId)) throw new SharingNotSignedInError();
     return { info: { sessionId: auth.id, environmentId: descriptor.environmentId }, edits: descriptor.capabilities?.fileEdits === true };
   };
   const supportsEdits = new Set();

@@ -86,6 +86,7 @@ import environmentsModule from "./environments.cjs";
 import localOriginModule from "./local-origin.cjs";
 import { buildApplicationMenu } from "./menu.mjs";
 import { createComputerSharing, isHomeFolder, validateSharedFolders } from "./computer-sharing.mjs";
+import { createPendingComputerSharing } from "./pending-computer-sharing.mjs";
 import { createHostScreenLease } from "./host-screen-lease.mjs";
 import { acquireDataDirLease } from "./data-dir-lease.mjs";
 import { switchLocalEnvironment } from "./environment-switch.mjs";
@@ -1332,7 +1333,16 @@ ipcMain.on("desktop:unread-count", (event, value) => {
 const { LOCAL_ID, activeEnvironment, activeRemote, allowedOrigins, bootEnvironmentDir, parseHostedWorkspaceLink, savedPlace, startupEnvironmentDir, withActive, withEnvironment, withLocalEnvironment, withMicrophone, withPlaceColor, withoutEnvironment, workspaceMenuTemplate, workspaceNavigationAllowed, workspaceSenderAllowed, workspaceSummary, workspaceWindowTitle } = environmentsModule;
 let environmentsState = { environments: [], activeId: LOCAL_ID };
 let computerSharing;
+let pendingComputerSharing;
 const sharingPrompts = new Set();
+
+function pendingSharing() {
+  pendingComputerSharing ??= createPendingComputerSharing({
+    file: path.join(app.getPath("userData"), "computer-sharing-pending.json"),
+    validate: validateSharedFolders,
+  });
+  return pendingComputerSharing;
+}
 
 function sharingController() {
   computerSharing ??= createComputerSharing({
@@ -1361,6 +1371,10 @@ async function offerComputerSharing(win) {
   try {
     const info = await sharingController().observe(env);
     if (!info || win.isDestroyed() || activeEnvironment(environmentsState)?.id !== env.id || new URL(win.webContents.getURL()).origin !== env.origin) return;
+    if (pendingSharing().has(env.id)) {
+      await pendingSharing().apply(env, { sharing: sharingController(), log: slog });
+      return;
+    }
     const choice = await dialog.showMessageBox(win, {
       type: "question", message: `Share this computer with ${env.name}?`,
       detail: "Let this server’s bots use folders and capabilities you choose while this desktop app is running. Nothing is shared unless you enable it. You can change this later in Settings → Servers.",
@@ -1730,6 +1744,7 @@ async function forgetEnvironment(id, purge = false, confirmed = false) {
     if (response !== 0) return;
   }
   sharingController().forget(env);
+  pendingSharing().delete(env.id);
   remoteMicrophoneRefused.delete(env.origin);
   const wasActive = environmentsState.activeId === id;
   if (purge === true && env.kind === "local") {
@@ -2421,12 +2436,18 @@ installPlaceLook({ ipcMain, guard: workspaceOnly, place: () => savedPlace(enviro
 ipcMain.handle("sharing:state", localWorkspaceOnly("sharing:state", async (_event, id) => {
   return sharingController().state(savedWorkspace(id).id);
 }));
+ipcMain.handle("sharing:queue", localWorkspaceOnly("sharing:queue", async (_event, id, input) => {
+  const env = savedWorkspace(id);
+  return pendingSharing().queue(env.id, { folders: input?.folders, terminal: input?.terminal === true, computer: false });
+}));
 const lendingDialogs = createLendingDialogs({ dialog, window: () => mainWindow, validate: validateSharedFolders, isHome: isHomeFolder });
 ipcMain.handle("sharing:folder", localWorkspaceOnly("sharing:folder", async () => {
   return lendingDialogs.chooseFolder("Choose a folder or drive to share");
 }));
 ipcMain.handle("sharing:revoke", localWorkspaceOnly("sharing:revoke", async (_event, id) => {
-  return sharingController().revoke(savedWorkspace(id));
+  const env = savedWorkspace(id);
+  pendingSharing().delete(env.id);
+  return sharingController().revoke(env);
 }));
 // What that server's bots did here: the local log, never a server's claim.
 ipcMain.handle("sharing:activity", localWorkspaceOnly("sharing:activity", async (_event, id) => {

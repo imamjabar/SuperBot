@@ -185,14 +185,16 @@ test("setBotsWorking coerces to boolean and onQuitGuardHint subscribes/unsubscri
   assert.deepEqual(received, [{ visible: true, message: "Bots are still working: press ⌘Q again to quit" }]);
 });
 
-test("environments.saveFromLink and environments.switch forward expected IPC channels", async () => {
+test("environments.saveFromLink, environments.switch, and computerSharing.queue forward expected IPC channels", async () => {
   const before = invocations.length;
   await exposed.api.environments.saveFromLink("https://superbot.example.ts.net", "VPS");
   await exposed.api.environments.switch("vps-1");
   await exposed.api.environments.switch("vps-1", "https://superbot.example.ts.net/pair#code=ABCD-EFGH-JKLM");
+  await exposed.api.computerSharing.queue("vps-1", { folders: [], terminal: true, computer: false });
   assert.deepEqual(invocations.slice(before), [
     ["environments:save-from-link", "https://superbot.example.ts.net", "VPS"],
     ["environments:switch", "vps-1"],
     ["environments:switch", "vps-1", "https://superbot.example.ts.net/pair#code=ABCD-EFGH-JKLM"],
+    ["sharing:queue", "vps-1", { folders: [], terminal: true, computer: false }],
   ]);
 });

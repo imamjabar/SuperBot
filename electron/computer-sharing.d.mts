@@ -18,6 +18,11 @@ export interface LendingActivityEntry {
   ok: boolean;
   error?: string;
 }
+export const SHARING_NOT_SIGNED_IN: "SHARING_NOT_SIGNED_IN";
+export class SharingNotSignedInError extends Error {
+  code: "SHARING_NOT_SIGNED_IN";
+  constructor(message?: string);
+}
 export function isHomeFolder(target: string): Promise<boolean>;
 export function existingFolders<T>(folders: unknown[], validate: (folders: unknown[]) => Promise<T[]>): Promise<T[]>;
 export function validateSharedFolders(folders: unknown): Promise<SharedFolder[]>;

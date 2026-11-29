@@ -440,6 +440,7 @@ const bridge = {
     state: id => ipcRenderer.invoke("sharing:state", id),
     chooseFolder: () => ipcRenderer.invoke("sharing:folder"),
     save: (id, grant) => ipcRenderer.invoke("sharing:save", id, grant),
+    queue: (id, grant) => ipcRenderer.invoke("sharing:queue", id, grant),
     revoke: id => ipcRenderer.invoke("sharing:revoke", id),
     activity: id => ipcRenderer.invoke("sharing:activity", id),
   },

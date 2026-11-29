@@ -46,6 +46,7 @@
   "computerSharing",
   "computerSharing.activity",
   "computerSharing.chooseFolder",
+  "computerSharing.queue",
   "computerSharing.revoke",
   "computerSharing.save",
   "computerSharing.state",

@@ -75,6 +75,7 @@ function stubDesktop({
     state: vi.fn(),
     chooseFolder: vi.fn().mockResolvedValue(null),
     save: vi.fn().mockResolvedValue({ enabled: true, folders: [], terminal: true, computer: false }),
+    queue: vi.fn().mockResolvedValue({ folders: [], terminal: true, computer: false }),
     revoke: vi.fn(),
     activity: vi.fn(),
     ...sharingOverrides,
@@ -245,10 +246,52 @@ describe("WhereBotsLive", () => {
     await flush();
 
     expect(computerSharing.save).toHaveBeenCalled();
+    expect(computerSharing.queue).not.toHaveBeenCalled();
     expect(environments.switch).not.toHaveBeenCalled();
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(
       "Your server doesn't accept shared computers yet. Turn on Shared computers in its settings.",
     );
+  });
+
+  it("queues the sharing grant and still switches when save rejects because the server is not signed in yet", async () => {
+    const order: string[] = [];
+    const { environments, computerSharing, desktopBotHome } = stubDesktop({
+      computerSharing: {
+        save: vi.fn(async () => {
+          order.push("save");
+          throw new Error("Error invoking remote method 'sharing:save': Error: Complete server pairing or sign-in first");
+        }),
+        queue: vi.fn(async () => {
+          order.push("queue");
+          return { folders: [], terminal: true, computer: false };
+        }),
+      },
+      environments: {
+        switch: vi.fn(async () => {
+          order.push("switch");
+        }),
+      },
+    });
+
+    await act(async () => {
+      root.render(createElement(WhereBotsLive, { onLocal: vi.fn() }));
+    });
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-choice="remote"]')!.click();
+    });
+    await flush();
+
+    await act(async () => {
+      buttonByAria("Connect to SuperBot VPS")!.click();
+    });
+    await flush();
+
+    expect(computerSharing.save).toHaveBeenCalledWith("vps-1", { folders: [], terminal: true, computer: false });
+    expect(computerSharing.queue).toHaveBeenCalledWith("vps-1", { folders: [], terminal: true, computer: false });
+    expect(desktopBotHome.set).toHaveBeenCalledWith("remote");
+    expect(environments.switch).toHaveBeenCalledWith("vps-1");
+    expect(order).toEqual(["save", "queue", "switch"]);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("adds a new server address without switching first, saves sharing, then switches", async () => {

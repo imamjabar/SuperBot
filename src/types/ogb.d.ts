@@ -218,6 +218,8 @@ const __APP_VERSION__: string;
         state(id: string): Promise<DesktopComputerSharing>;
         chooseFolder(): Promise<DesktopSharedFolder | null>;
         save(id: string, grant: Pick<DesktopComputerSharing, "folders" | "terminal" | "computer">): Promise<DesktopComputerSharing | null>;
+        /** Queue a sharing grant to be applied once the person signs in to the remote server. */
+        queue?(id: string, grant: Pick<DesktopComputerSharing, "folders" | "terminal" | "computer">): Promise<Pick<DesktopComputerSharing, "folders" | "terminal" | "computer">>;
         revoke(id: string): Promise<DesktopComputerSharing>;
         /** This computer's own record of what that server's bots did here, newest first. */
         activity(id: string): Promise<DesktopLendingActivity[]>;
