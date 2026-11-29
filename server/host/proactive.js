@@ -1,0 +1,360 @@
+// The proactive main agent, wired from ordinary routines: the checks a routine runs before any AI turn, the
+// read-and-draft fence its runs work inside, the brief its results become, and the proactive bot's default "Keep an eye
+// on my day" routine, created once with no button on a personal install or a personal Cloud that can reach connected
+// apps, and never on a team's. The brief is there only while that routine is on.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import { connectorAccessDecision } from "../../shared/connector-scopes.js";
+import { writeFileAtomic } from "../atomic.js";
+import { createConnectedReads, READ_APPS, SourceError } from "../connected-reads.js";
+import { evaluateConnectorTools } from "../connector-verdict.js";
+import { emailAccess, emailAllowedFor } from "../email/host.js";
+import { createEmailReadSession } from "../email/reads.js";
+import { createReadAndDraft } from "../read-and-draft.js";
+import { deciderEnabled } from "../decider/index.js";
+import { createBrief } from "./brief.js";
+import { briefCommitmentsForBots } from "../memory-commitments.js";
+import { WATCH_EVERY_MINUTES, WATCH_INSTRUCTIONS, WATCH_NAME } from "./default-watch.js";
+import { createEmailCheck, emailCheckRecordSchema } from "./email-check.js";
+import { createHelperSuggestion } from "./helper-suggestion.js";
+import { createInboxTriage } from "./inbox-triage.js";
+import { mainChief, proactiveOwner } from "./proactive-owner.js";
+import { createRoutineChecks } from "./routine-checks.js";
+export { WATCH_INSTRUCTIONS, WATCH_NAME } from "./default-watch.js";
+export const WATCH_FILE = "watch.json";
+/** The engines whose every tool use outside a run's allowlist reaches SuperBot's answerer and is refused there. */
+const FENCED_ENGINES = new Set(["claudeAgent"]);
+const READ_SLUG = { gmail: "GMAIL_FETCH_EMAILS", googlecalendar: "GOOGLECALENDAR_EVENTS_LIST", github: "GITHUB_LIST_COMMITS" };
+const ACTIVE = new Set(["queued", "running", "waiting"]);
+const MAX_HANDED = 50;
+const watchSchema = z.object({
+    version: z.literal(1),
+    routineId: z.string().max(512).optional(),
+    /** The default routine was made here: it is never made again. */
+    createdAt: z.number().finite().nonnegative().optional(),
+    /** Each briefing routine, by id, and the proactive bot it was placed on: it is handed to a bot once, so one the person
+     * moves off it later is left where they put it. */
+    handed: z.record(z.string().max(512), z.string().max(512)).optional(),
+    emailCheck: emailCheckRecordSchema.optional(),
+});
+const isWatch = (routine) => routine.target === "bot" && routine.deliver === "brief" && Boolean(routine.checks?.length);
+export function createProactive(deps) {
+    const { store, cfg, composio } = deps;
+    const builtInAccount = () => deps.email?.store.list()[0] ?? null;
+    let chosenMailSource;
+    const composioReads = createConnectedReads({
+        connected: async () => {
+            if (!composio.configured(cfg))
+                return null;
+            const services = await composio.connectedServices(cfg);
+            return Object.fromEntries(READ_APPS.map((app) => [app, services[app]?.connected === true]));
+        },
+        relay: (payload, session, signal) => composio.relayMcp(cfg, payload, session, undefined, signal),
+    });
+    const openBuiltInSession = (account) => deps.email?.session ? deps.email.session(account) : createEmailReadSession({ account: () => account, guard: deps.email.guard });
+    const reads = {
+        async connected() {
+            const composioApps = composio.configured(cfg) ? await composioReads.connected() : null;
+            const builtIn = builtInAccount();
+            if (!composioApps && !builtIn) {
+                chosenMailSource = "none";
+                return null;
+            }
+            const useComposioMail = composioApps?.gmail === true;
+            chosenMailSource = useComposioMail ? "composio" : builtIn ? "email" : "none";
+            return {
+                gmail: useComposioMail || Boolean(builtIn),
+                googlecalendar: composioApps?.googlecalendar === true,
+                github: composioApps?.github === true,
+            };
+        },
+        session() {
+            let composioSession = null;
+            let builtInSession = null;
+            let mailSource = null;
+            const getComposio = () => (composioSession ??= composioReads.session());
+            const resolveMailSource = () => {
+                if (mailSource)
+                    return mailSource;
+                mailSource = (async () => {
+                    if (chosenMailSource === "composio")
+                        return "composio";
+                    if (chosenMailSource === "email")
+                        return builtInAccount() ? "email" : "none";
+                    if (composio.configured(cfg)) {
+                        const services = await composio.connectedServices(cfg).catch(() => null);
+                        if (services?.gmail?.connected === true)
+                            return "composio";
+                    }
+                    return builtInAccount() ? "email" : composio.configured(cfg) ? "composio" : "none";
+                })();
+                return mailSource;
+            };
+            const getMailSession = async () => {
+                const source = await resolveMailSource();
+                if (source === "composio")
+                    return getComposio();
+                if (source === "email") {
+                    const account = builtInAccount();
+                    if (!account)
+                        throw new SourceError("gmail", "not connected");
+                    return (builtInSession ??= openBuiltInSession(account));
+                }
+                throw new SourceError("gmail", "not connected");
+            };
+            return {
+                async events(fromMs, toMs) {
+                    if (!composio.configured(cfg))
+                        throw new SourceError("googlecalendar", "not connected");
+                    return getComposio().events(fromMs, toMs);
+                },
+                async commits(repo, branch) {
+                    if (!composio.configured(cfg))
+                        throw new SourceError("github", "not connected");
+                    return getComposio().commits(repo, branch);
+                },
+                async emails(sinceMs, limit) {
+                    return (await getMailSession()).emails(sinceMs, limit);
+                },
+                async message(id) {
+                    return (await getMailSession()).message(id);
+                },
+                async thread(threadId) {
+                    return (await getMailSession()).thread(threadId);
+                },
+                async address() {
+                    return (await getMailSession()).address();
+                },
+                async close() {
+                    await builtInSession?.close?.();
+                    await composioSession?.close?.();
+                },
+            };
+        },
+    };
+    /** Connected apps are on for this bot, and its own app switches and tool grants let it read this app. */
+    function mayRead(botId, app) {
+        const bot = store.bot(botId);
+        if (!bot)
+            return false;
+        if (app === "gmail") {
+            const useBuiltIn = chosenMailSource === "email" || (!composio.configured(cfg) && Boolean(builtInAccount()));
+            if (useBuiltIn)
+                return emailAllowedFor(bot) && emailAccess(bot, "EMAIL_LIST_MESSAGES").ok;
+        }
+        if (bot.composio === false || !composio.configured(cfg))
+            return false;
+        const slug = READ_SLUG[app];
+        return connectorAccessDecision(bot.connectorScopes, [{ slug }], [...READ_APPS]).ok && evaluateConnectorTools([slug], bot.connectorTools, [...READ_APPS]).allowed;
+    }
+    const fenced = (botId) => {
+        const bot = store.bot(botId);
+        return Boolean(bot && FENCED_ENGINES.has(deps.registry.get(bot.modelSelection.instanceId)?.driverKind ?? ""));
+    };
+    const runs = () => [...(deps.routines()?.listRuns() ?? [])].reverse();
+    const owner = () => proactiveOwner(store);
+    /** The owner's briefing routine is on: pausing or deleting it switches the brief off. */
+    const watching = () => {
+        const bot = owner();
+        return Boolean(bot && deps.routines()?.listRoutines().some((routine) => routine.botId === bot.id && routine.deliver === "brief" && routine.enabled));
+    };
+    const brief = createBrief({
+        store, dataDir: deps.dataDir, hosted: deps.team, watching, mainThread: deps.mainThread, threadBusy: deps.threadBusy, runs,
+        needsYou: deps.needsYou, engineName: deps.engineName, hostTimeZone: deps.hostTimeZone, language: () => cfg.language,
+        notify: (bot, threadId, detail) => deps.notify(briefNotification(bot, threadId, detail)),
+        session: () => (composio.configured(cfg) || builtInAccount() ? reads.session() : null),
+        address: () => checks.address(),
+        failRun: (runId, why) => deps.routines()?.rejectResult(runId, why),
+        keep: (key) => checks.commit(key),
+        items: (key) => checks.items(key),
+        ...(deps.ideas ? { ideas: deps.ideas } : {}),
+        commitments: (day) => briefCommitmentsForBots(store, day),
+        prepped: () => deps.counted?.("prepped", 1),
+        ...(deps.morning ? { morning: deps.morning } : {}),
+    });
+    const inbox = deps.helpers ? createInboxTriage({ ...deps.helpers, config: () => cfg }) : undefined;
+    const suggestion = createHelperSuggestion({
+        store, dataDir: deps.dataDir, cloud: deps.cloud !== false || deps.team, owner, mainThread: deps.mainThread, threadBusy: deps.threadBusy,
+        // Set up and on, or switched off on purpose: either way there is nothing to suggest.
+        settled: () => deciderEnabled(cfg) || cfg.decider?.enabled === false || cfg.decider?.provider === "off",
+    });
+    const checks = createRoutineChecks({
+        dataDir: deps.dataDir, reads, mayRead, fenced, runs, timeZone: brief.timeZone, dismissedFrom: brief.dismissedFrom,
+        ...(deps.now ? { now: deps.now } : {}),
+        report: async (found) => {
+            await brief.report(found);
+            if (found.gmail)
+                suggestion.consider({ gmailConnected: found.gmail.connected, ...(found.gmail.address ? { inbox: found.gmail.address } : {}) });
+        },
+        ...(inbox ? { inbox } : {}),
+        sorted: (routineId, count) => {
+            if (deps.routines()?.listRoutines().find((routine) => routine.id === routineId)?.botId === owner()?.id)
+                deps.counted?.("sorted", count);
+        },
+    });
+    /** One brief, the main agent's: a briefing routine of any other bot (or on a team workspace) finds nothing to do. */
+    const routineChecks = {
+        check: (routine, context) => (routine.deliver === "brief" && (deps.team || routine.botId !== owner()?.id) ? Promise.resolve({}) : checks.check(routine, context)),
+        release: checks.release,
+        settled: (run) => {
+            checks.settled(run);
+            if (run.deliver === "brief" && run.status === "failed")
+                void brief.refresh();
+        },
+    };
+    const fence = createReadAndDraft({
+        runFor: (threadId) => deps.routines()?.runForThread(threadId) ?? null,
+        adapter: (instanceId) => deps.registry.get(instanceId)?.adapter,
+        stale: deps.stale, decide: deps.decide, release: deps.release,
+        mayDraft: checks.mayDraft, drafted: checks.drafted,
+        ...(deps.look ? { look: deps.look } : {}),
+        wroteDrafts: (botId, count) => { if (botId === owner()?.id)
+            deps.counted?.("drafted", count); },
+    });
+    const watchFile = join(deps.dataDir, WATCH_FILE);
+    let record;
+    const watchRecord = () => {
+        if (!record) {
+            try {
+                const parsed = watchSchema.safeParse(JSON.parse(readFileSync(watchFile, "utf8")));
+                record = parsed.success ? { ...parsed.data } : {};
+            }
+            catch {
+                record = {};
+            }
+        }
+        return record;
+    };
+    const remember = (next) => {
+        record = next;
+        try {
+            writeFileAtomic(watchFile, `${JSON.stringify({ version: 1, ...next })}\n`, { mode: 0o600 });
+        }
+        catch (error) {
+            console.warn(`watch: could not save ${watchFile}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    };
+    const emailCheck = createEmailCheck({
+        store,
+        team: deps.team,
+        ...(deps.frozen ? { frozen: deps.frozen } : {}),
+        owner,
+        routines: deps.routines,
+        owned: deps.owned,
+        builtInAccount,
+        address: checks.address,
+        calendarConnected: async () => {
+            if (!composio.configured(cfg))
+                return false;
+            const services = await composio.connectedServices(cfg).catch(() => null);
+            return services?.googlecalendar?.connected === true;
+        },
+        checkCount: checks.checkCount,
+        watchRecord,
+        remember,
+        mainThread: deps.mainThread,
+        threadBusy: deps.threadBusy,
+        ...(deps.now ? { now: deps.now } : {}),
+    });
+    /** The watch the main Chief holds becomes the proactive bot's, once: the same routine, so its switch, the instructions
+     * the person edited, its checks' cursors and seen ids and its daily cap stay as they are. Never while one of its runs
+     * is queued or working. A briefing routine newly on the bot, handed over or arrived with it, is the one: every other is
+     * paused, never deleted, and the brief moves to the bot's chat. A restart between the steps finishes them. */
+    function handOver(manager, bot) {
+        const kept = watchRecord();
+        const handed = { ...kept.handed };
+        const watches = manager.listRoutines().filter(isWatch);
+        const chief = mainChief(store);
+        const before = chief && chief.id !== bot.id ? watches.filter((routine) => routine.botId === chief.id && handed[routine.id] !== bot.id) : [];
+        const runs = before.length ? manager.listRuns() : [];
+        if (before.some((routine) => runs.some((run) => run.routineId === routine.id && ACTIVE.has(run.status))))
+            return;
+        const placed = watches.filter((routine) => routine.botId === bot.id && handed[routine.id] !== bot.id).sort((a, b) => a.updatedAt - b.updatedAt);
+        for (const routine of before) {
+            const moved = manager.update(routine.id, { botId: bot.id });
+            if (moved)
+                placed.push(moved);
+        }
+        const watch = placed.at(-1);
+        if (!watch)
+            return;
+        for (const other of manager.listRoutines())
+            if (isWatch(other) && other.id !== watch.id && other.enabled)
+                manager.update(other.id, { enabled: false });
+        brief.moveTo(bot.id);
+        for (const routine of placed)
+            handed[routine.id] = bot.id;
+        remember({ ...kept, handed: Object.fromEntries(Object.entries(handed).slice(-MAX_HANDED)) });
+    }
+    /** The proactive bot's default routine, once, when connected apps are there to read: pausing or deleting it is how it
+     * is switched off, so it is never made again. Asked at start and every minute, since a Cloud's access arrives later,
+     * and a SuperBot can arrive after the routine was made. */
+    function ensureWatch() {
+        const manager = deps.routines();
+        const bot = owner();
+        if (deps.team || deps.frozen?.() || !manager || !bot)
+            return null;
+        try {
+            handOver(manager, bot);
+        }
+        catch (error) {
+            console.warn(`watch: not handed over yet: ${error instanceof Error ? error.message : String(error)}`);
+            return null;
+        }
+        if (!composio.configured(cfg) || watchRecord().createdAt) {
+            emailCheck.considerSuggestion();
+            return null;
+        }
+        const existing = manager.listRoutines().find((routine) => routine.botId === bot.id && isWatch(routine));
+        const routine = existing ?? manager.create({
+            name: WATCH_NAME, prompt: WATCH_INSTRUCTIONS, botId: bot.id, enabled: true, timeoutMinutes: 15,
+            schedule: { type: "interval", everyMinutes: WATCH_EVERY_MINUTES, anchorAt: Date.now() + WATCH_EVERY_MINUTES * 60_000 },
+            checks: ["calendar", "mail", "runs"], access: "read-and-draft", deliver: "brief",
+        });
+        if (!existing)
+            deps.owned(routine);
+        remember({ ...watchRecord(), routineId: routine.id, createdAt: Date.now(), handed: { ...watchRecord().handed, [routine.id]: bot.id } });
+        return routine;
+    }
+    let timer = null;
+    return {
+        checks: routineChecks, fence, brief, emailCheck,
+        /** The brief is on: the proactive bot's briefing routine is. */
+        briefOn: watching,
+        /** Only the owner dreams, and only while its brief is on: at most one model call a night, with no switch of its own. */
+        dreamer: () => (watching() ? owner()?.id : undefined),
+        /** Not now on the add-a-key suggestion; the inbox connected now is remembered with it. */
+        suggestionNotNow: (threadId, messageId, auth) => {
+            const address = checks.address();
+            return suggestion.notNow(threadId, messageId, auth, address ? [address] : []);
+        },
+        ensureWatch,
+        /** A routine run's turn ended: a briefing run's answer becomes the brief's rows. */
+        runSettled: (run, turnId) => void brief.consume(run, turnId).catch((error) => console.warn("brief: a run's answer was not kept", error)),
+        start() {
+            if (timer || deps.team)
+                return;
+            timer = setInterval(() => {
+                brief.tick();
+                try {
+                    ensureWatch();
+                }
+                catch (error) {
+                    console.warn("watch: not made yet", error);
+                }
+            }, 60_000);
+            timer.unref?.();
+        },
+        stop() {
+            if (timer)
+                clearInterval(timer);
+            timer = null;
+        },
+    };
+}
+function briefNotification(bot, threadId, detail) {
+    if (bot.notifications === false)
+        return null;
+    return { kind: "brief", botId: bot.id, botName: bot.name, threadId, title: bot.name, body: detail.slice(0, 200), ...(bot.avatarUrl ? { avatarUrl: bot.avatarUrl } : {}) };
+}
