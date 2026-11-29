@@ -1,19 +1,28 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   aiChoices,
+  firstAis,
   aiWorks,
-  BEAT_ORDER,
+  beatsFor,
+  cloudSignInDue,
+  noEnginesDue,
+  workedEarlier,
   companyModelCount,
   completionPatch,
   EMPTY_ONBOARDING,
   firstRunPatch,
   hintSeen,
+  hostedMember,
   spotlightsQuiet,
   hintSeenPatch,
   LOCAL_VIEWER,
   MET_CHIEF_HINT,
+  onboardingCloudOffered,
+  ONBOARDING_CLOUD_HINT,
   organisationSignIn,
   resumeBeat,
+  showWelcome,
+  welcomeOnScreen,
   welcomeAi,
   welcomeDue,
   welcomeViewer,
@@ -57,8 +66,10 @@ describe("welcomeDue", () => {
     const cases = [
       { who: "local desktop", options: { remoteClient: false, legacyDone: false, ...LOCAL_VIEWER }, due: true },
       { who: "remote client", options: { remoteClient: true, legacyDone: false, ...LOCAL_VIEWER }, due: false },
-      { who: "member of a self-hosted server", options: { remoteClient: false, legacyDone: false, canSave: false }, due: false },
-      { who: "scope unknown", options: { remoteClient: false, legacyDone: false }, due: true },
+      { who: "hosted admin", options: { remoteClient: false, legacyDone: false, hosted: true, canSave: true }, due: true },
+      { who: "hosted member", options: { remoteClient: false, legacyDone: false, hosted: true, canSave: false }, due: false },
+      { who: "member of a self-hosted server", options: { remoteClient: false, legacyDone: false, hosted: false, canSave: false }, due: false },
+      { who: "hosted, scope unknown", options: { remoteClient: false, legacyDone: false, hosted: true }, due: false },
     ];
     for (const { who, options, due } of cases) expect(welcomeDue(fresh, options), who).toBe(due);
   });
@@ -66,18 +77,59 @@ describe("welcomeDue", () => {
 
 describe("welcomeViewer", () => {
   it("reads the session defensively", () => {
-    expect(welcomeViewer({ kind: "loopback", scopes: ["admin", "client"] })).toEqual({ canSave: true });
-    expect(welcomeViewer({ kind: "session", scopes: ["admin", "client"] })).toEqual({ canSave: true });
-    expect(welcomeViewer({ kind: "session", scopes: ["client"] })).toEqual({ canSave: false });
-    expect(welcomeViewer({ kind: "loopback", scopes: ["client"], trust: "service" })).toEqual({ canSave: false });
+    expect(welcomeViewer({ kind: "loopback", scopes: ["admin", "client"] })).toEqual({ hosted: false, canSave: true });
+    expect(welcomeViewer({ kind: "session", scopes: ["admin", "client"], hosted: true })).toEqual({ hosted: true, canSave: true });
+    expect(welcomeViewer({ kind: "session", scopes: ["client"], hosted: true })).toEqual({ hosted: true, canSave: false });
+    expect(welcomeViewer({ kind: "session", scopes: ["client"] })).toEqual({ hosted: false, canSave: false });
+    expect(welcomeViewer({ kind: "session", scopes: ["admin", "client"], cloudHome: true, team: { id: "t", name: "Acme", role: "admin" } }))
+      .toEqual({ hosted: false, canSave: true, cloudHome: true, teamRole: "admin" });
+    expect(welcomeViewer({ kind: "loopback", scopes: ["client"], trust: "service" })).toEqual({ hosted: false, canSave: false });
     expect(welcomeViewer({})).toEqual(LOCAL_VIEWER);
     expect(welcomeViewer(null)).toEqual(LOCAL_VIEWER);
+    expect(welcomeViewer({ scopes: ["admin"], hosted: "yes" })).toEqual({ hosted: false, canSave: true });
+    expect(welcomeViewer({ kind: "session", scopes: ["admin", "client"], cloudHome: true })).toEqual({ hosted: false, canSave: true, cloudHome: true });
+    expect(welcomeViewer({ kind: "session", scopes: ["admin", "client"], cloudHome: "yes" })).toEqual({ hosted: false, canSave: true });
   });
 
-  it("keeps the first-conversation spotlights quiet only while the viewer is unknown", () => {
+  it("calls only a hosted session without admin scope a hosted member", () => {
+    expect(hostedMember({ hosted: true, canSave: false })).toBe(true);
+    expect(hostedMember({ hosted: true, canSave: true })).toBe(false);
+    expect(hostedMember({ hosted: false, canSave: false })).toBe(false);
+    expect(hostedMember(LOCAL_VIEWER)).toBe(false);
+    expect(hostedMember(null)).toBe(false);
     expect(spotlightsQuiet(null)).toBe(true);
-    expect(spotlightsQuiet({ canSave: false })).toBe(false);
+    expect(spotlightsQuiet({ hosted: true, canSave: false })).toBe(true);
+    expect(spotlightsQuiet({ hosted: false, canSave: false })).toBe(false);
     expect(spotlightsQuiet(LOCAL_VIEWER)).toBe(false);
+  });
+});
+
+describe("first run on an OMB Cloud home", () => {
+  const connected = welcomeViewer({ kind: "session", scopes: ["admin", "client"], via: "cookie", cloudHome: true });
+  const engine = (id: string, authenticated: boolean | undefined, state = "available") => ({ id, state, authenticated });
+  const ready = (instance: ReturnType<typeof engine>) => instance.state === "available" && instance.authenticated !== false;
+  const signedOut = [engine("claude", false), engine("codex", false), engine("opencodeGo", undefined, "unavailable")];
+
+  it("routes the connected app to the engine sign-in, not the welcome flow", () => {
+    expect(cloudSignInDue(connected, { connected: true, instances: signedOut }, ready)).toBe(true);
+    expect(welcomeDue({ onboarding: EMPTY_ONBOARDING }, { remoteClient: false, legacyDone: false, ...connected })).toBe(false);
+  });
+
+  it("hands over to the chat once any engine can run", () => {
+    for (const signedIn of [engine("claude", true), engine("codex", true), engine("anthropic-key", undefined)]) {
+      expect(cloudSignInDue(connected, { connected: true, instances: [...signedOut, signedIn] }, ready)).toBe(false);
+    }
+  });
+
+  it("waits for the server, and changes nothing anywhere else", () => {
+    expect(cloudSignInDue(connected, { connected: false, instances: signedOut }, ready)).toBe(false);
+    expect(cloudSignInDue(connected, { connected: true, instances: [] }, ready)).toBe(false);
+    expect(cloudSignInDue(null, { connected: true, instances: signedOut }, ready)).toBe(false);
+    expect(cloudSignInDue({ ...connected, canSave: false }, { connected: true, instances: signedOut }, ready)).toBe(false);
+    for (const viewer of [LOCAL_VIEWER, { hosted: true, canSave: true }, welcomeViewer({ kind: "session", scopes: ["admin", "client"] })]) {
+      expect(cloudSignInDue(viewer, { connected: true, instances: signedOut }, ready)).toBe(false);
+      expect(welcomeDue({ onboarding: EMPTY_ONBOARDING }, { remoteClient: false, legacyDone: false, ...viewer })).toBe(true);
+    }
   });
 });
 
@@ -85,11 +137,12 @@ describe("organisation sign-in in the engines beat", () => {
   const bridge = { begin: () => {} };
 
   it("is offered only by the packaged local desktop", () => {
-    expect(organisationSignIn({ organization: bridge })).toBe(bridge);
-    expect(organisationSignIn(undefined)).toBeUndefined();
-    expect(organisationSignIn({})).toBeUndefined();
-    expect(organisationSignIn({ organization: bridge, remoteClient: { active: true } })).toBeUndefined();
-    expect(organisationSignIn({ organization: bridge, remoteClient: { active: false } })).toBe(bridge);
+    expect(organisationSignIn({ organization: bridge }, { hosted: false })).toBe(bridge);
+    expect(organisationSignIn(undefined, { hosted: false })).toBeUndefined();
+    expect(organisationSignIn({}, { hosted: false })).toBeUndefined();
+    expect(organisationSignIn({ organization: bridge, remoteClient: { active: true } }, { hosted: false })).toBeUndefined();
+    expect(organisationSignIn({ organization: bridge }, { hosted: true })).toBeUndefined();
+    expect(organisationSignIn({ organization: bridge, remoteClient: { active: false } }, { hosted: false })).toBe(bridge);
   });
 
   it("counts the models the organisation approved", () => {
@@ -129,6 +182,32 @@ describe("connecting an AI in the welcome", () => {
   });
 });
 
+describe("the welcome's first three ways to connect an AI", () => {
+  type Row = { id: string; driverKind: string; access?: string; readOnly?: boolean; ready?: boolean;
+    authentication?: { method?: string }; snapshot?: { authenticationUnavailableReason?: string } };
+  const row = (id: string, driverKind: string, extra: Partial<Row> = {}): Row => ({ id, driverKind, ...extra });
+  const first = (rows: Row[]) => firstAis(rows, (r) => r.ready === true).map(({ kind, instance }) => [kind, instance.id]);
+
+  it("are Claude, ChatGPT and OpenCode, in that order, whatever order they are listed in", () => {
+    expect(first([row("opencodeGo", "opencodeGo"), row("grok", "grokAgent"), row("codex", "codex"), row("claude", "claudeAgent")]))
+      .toEqual([["claude", "claude"], ["chatgpt", "codex"], ["opencode", "opencodeGo"]]);
+    expect(first([row("grok", "grokAgent")])).toEqual([]);
+  });
+
+  it("use ChatGPT's plan sign-in where it can work here, Codex's own on a Cloud, and one already working first", () => {
+    const codex = row("codex", "codex", { authentication: { method: "device-code" } });
+    const plan = row("chatgpt", "codex", { authentication: { method: "browser-pkce" } });
+    expect(first([codex, plan])).toEqual([["chatgpt", "chatgpt"]]);
+    expect(first([codex, { ...plan, snapshot: { authenticationUnavailableReason: "Not on a Cloud." } }])).toEqual([["chatgpt", "codex"]]);
+    expect(first([{ ...codex, ready: true }, plan])).toEqual([["chatgpt", "codex"]]);
+  });
+
+  it("are never an API key, a custom endpoint or an organization's model", () => {
+    expect(first([row("claudeApi", "claudeAgent", { access: "api" }), row("company", "claudeAgent", { readOnly: true }),
+      row("endpoint", "codex", { access: "custom" })])).toEqual([]);
+  });
+});
+
 describe("the AI the welcome stands on", () => {
   type Ai = { id: string; driverKind: string; ready: boolean; aiTest?: "testing" | "passed" | "failed" | "untestable"; snapshot?: { freeFallback?: boolean } };
   const ai = (id: string, driverKind: string, extra: Partial<Ai> = {}): Ai => ({ id, driverKind, ready: true, ...extra });
@@ -141,6 +220,14 @@ describe("the AI the welcome stands on", () => {
     const backup = ai("opencodeGo", "opencodeGo", { snapshot: { freeFallback: true }, aiTest: "passed" });
     expect(stand([backup, ai("claude", "claudeAgent", { ready: false })])).toBeNull();
     expect(stand([])).toBeNull();
+  });
+
+  it("is OpenCode's free model once the person picked OpenCode on the welcome, after any other ready AI", () => {
+    const backup = ai("opencodeGo", "opencodeGo", { snapshot: { freeFallback: true }, aiTest: "passed" });
+    const picked = (instance: Ai) => instance.id === "opencodeGo";
+    const found = welcomeAi([backup], (instance) => instance.ready, (instance) => instance.aiTest, picked);
+    expect(found && { id: found.instance.id, state: found.state }).toEqual({ id: "opencodeGo", state: "passed" });
+    expect(welcomeAi([backup, ai("claude", "claudeAgent")], (instance) => instance.ready, (instance) => instance.aiTest, picked)?.instance.id).toBe("claude");
   });
 
   it("is the best ready AI, waiting on its test, and works once it answered", () => {
@@ -181,22 +268,48 @@ describe("persistence patches", () => {
   it("marks a first run as the one that met the Chief, keeping every hint already seen", () => {
     const now = new Date("2026-10-27T12:00:00.000Z");
     expect(firstRunPatch(undefined, now)).toEqual({ onboarding: { completedAt: now.toISOString(), version: WELCOME_VERSION, hintsSeen: [MET_CHIEF_HINT] } });
-    expect(firstRunPatch({ ...EMPTY_ONBOARDING, hintsSeen: ["tour-switcher"] }, now).onboarding.hintsSeen).toEqual(["tour-switcher", MET_CHIEF_HINT]);
+    expect(firstRunPatch({ ...EMPTY_ONBOARDING, hintsSeen: [ONBOARDING_CLOUD_HINT] }, now).onboarding.hintsSeen).toEqual([ONBOARDING_CLOUD_HINT, MET_CHIEF_HINT]);
     expect(firstRunPatch({ ...EMPTY_ONBOARDING, hintsSeen: [MET_CHIEF_HINT] }, now).onboarding, "already met").toEqual({ completedAt: now.toISOString(), version: WELCOME_VERSION });
     expect(completionPatch(now).onboarding, "a replay says nothing about a first chat").not.toHaveProperty("hintsSeen");
   });
 });
 
 describe("the first run's screens", () => {
-  it("is two screens, meeting the app and then the Chief of Staff", () => {
-    expect(BEAT_ORDER).toEqual(["meet", "chief"]);
+  it("is two screens, meeting the app and then the Chief of Staff, whatever this computer has", () => {
+    expect(beatsFor({})).toEqual(["meet", "chief"]);
+    expect(beatsFor({ hosted: false })).toEqual(["meet", "chief"]);
+  });
+
+  it("gives a hosted place's admin only the first: their team's bots and Chief are set up already", () => {
+    expect(beatsFor({ hosted: true })).toEqual(["meet"]);
   });
 
   it("resumes the saved screen while it is offered, else starts at the first", () => {
-    expect(resumeBeat(BEAT_ORDER, "chief")).toBe("chief");
-    expect(resumeBeat(BEAT_ORDER, undefined)).toBe("meet");
-    expect(resumeBeat(["meet"], "chief")).toBe("meet");
-    expect(resumeBeat(BEAT_ORDER, "engines" as never), "a step from the longer welcome").toBe("meet");
+    expect(resumeBeat(beatsFor({}), "chief")).toBe("chief");
+    expect(resumeBeat(beatsFor({}), undefined)).toBe("meet");
+    expect(resumeBeat(beatsFor({ hosted: true }), "chief")).toBe("meet");
+    expect(resumeBeat(beatsFor({}), "engines" as never), "a step from the longer welcome").toBe("meet");
+  });
+});
+
+describe("the onboarding record's Cloud mark", () => {
+  it("still tells a later Cloud pitch that an earlier welcome offered the Cloud", () => {
+    expect(ONBOARDING_CLOUD_HINT).toBe("onboarding-cloud-v1");
+    expect(onboardingCloudOffered(undefined)).toBe(false);
+    expect(onboardingCloudOffered({ ...done, hintsSeen: ["tour-switcher"] })).toBe(false);
+    expect(onboardingCloudOffered({ ...done, hintsSeen: ["tour-switcher", ONBOARDING_CLOUD_HINT] })).toBe(true);
+  });
+});
+
+describe("welcomeOnScreen", () => {
+  it("knows while the welcome is on screen, however often it mounts and unmounts", () => {
+    expect(welcomeOnScreen()).toBe(false);
+    const first = showWelcome(), second = showWelcome();
+    expect(welcomeOnScreen()).toBe(true);
+    first(); first();
+    expect(welcomeOnScreen(), "a second hide of the same mount changes nothing").toBe(true);
+    second();
+    expect(welcomeOnScreen()).toBe(false);
   });
 });
 
@@ -206,5 +319,41 @@ describe("welcomeFinishedThisLaunch", () => {
     vi.stubGlobal("sessionStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });
     expect(() => markWelcomeFinished()).not.toThrow();
     expect(welcomeFinishedThisLaunch()).toBe(true);
+  });
+});
+
+describe("the no-AI setup page", () => {
+  let n = 0;
+  const row = (snapshot: { state: string; busy?: true; unverified?: true; authenticated?: boolean }, instanceId = `e${++n}`) => ({ instanceId, snapshot });
+  it("shows only when engines are known and none is there", () => {
+    const worked = new Set<string>();
+    expect(noEnginesDue({ connected: true, instances: [row({ state: "unavailable" })] }, worked)).toBe(true);
+    expect(noEnginesDue({ connected: true, instances: [row({ state: "unavailable" }), row({ state: "available" })] }, worked)).toBe(false);
+    expect(noEnginesDue({ connected: true, instances: [] }, worked)).toBe(false);
+    expect(noEnginesDue({ connected: false, instances: [row({ state: "unavailable" })] }, worked)).toBe(false);
+  });
+
+  it("never for status checks that could not finish on a busy machine", () => {
+    const worked = new Set<string>();
+    expect(noEnginesDue({ connected: true, instances: [row({ state: "unavailable", busy: true }), row({ state: "unavailable" })] }, worked)).toBe(false);
+    expect(noEnginesDue({ connected: true, instances: [row({ state: "available", unverified: true })] }, worked)).toBe(false);
+  });
+
+  it("never for an engine that worked earlier since the page loaded, until a check finds it missing", () => {
+    const worked = new Set<string>();
+    expect(noEnginesDue({ connected: true, instances: [row({ state: "available" }, "opencode")] }, worked)).toBe(false);
+    expect(workedEarlier(row({ state: "unavailable", busy: true }, "opencode"), worked)).toBe(true);
+    expect(workedEarlier(row({ state: "unavailable" }, "codex"), worked)).toBe(false);
+    expect(noEnginesDue({ connected: true, instances: [row({ state: "unavailable" }, "codex")] }, worked)).toBe(true);
+    // A check that answered "not there" is a real loss: the setup page may show again.
+    expect(noEnginesDue({ connected: true, instances: [row({ state: "available" }, "kimi")] }, worked)).toBe(false);
+    expect(noEnginesDue({ connected: true, instances: [row({ state: "unavailable", busy: true }, "kimi")] }, worked)).toBe(false);
+    expect(noEnginesDue({ connected: true, instances: [row({ state: "unavailable" }, "kimi")] }, worked)).toBe(true);
+    // Only found installed is not "worked".
+    expect(workedEarlier(row({ state: "available", unverified: true }, "pi"), worked)).toBe(false);
+    // Another place, after the connection dropped: its own engines decide.
+    expect(workedEarlier(row({ state: "available" }, "grok"), worked)).toBe(true);
+    expect(noEnginesDue({ connected: false, instances: [row({ state: "unavailable", busy: true }, "grok")] }, worked)).toBe(false);
+    expect(workedEarlier(row({ state: "unavailable", busy: true }, "grok"), worked)).toBe(false);
   });
 });

@@ -4,15 +4,14 @@
 // waits, a chip above the message box says so and its x stops it. Once answered, the card stays, quiet, with the answer.
 // While its answers are written, at first or after the bot is renamed, it takes no pick.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
 
+import { currentReactor, useReactor } from "@/lib/cloud-guest";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 import { api, useStore, type Bot, type Message } from "@/state/store";
 import { moveChoiceFocus, returnFocusToComposer } from "./AskCard";
-
-export { SetupRequestChip, setupRequestPlaceholder } from "./SetupRequestChip";
 
 const blank = (bot: Pick<Bot, "soul" | "description">): boolean => !bot.soul?.trim() && !bot.description?.trim();
 const LETTERS = "ABCDEFGH";
@@ -72,7 +71,7 @@ export function SetupOffer({ botId, threadId, message, transcript }: { botId: st
   showedWait.current = pending || updating;
   const quiet = settled || updating;
   const choices = pending ? [] : shown.current!.choices;
-  const title = t("chat.setupCard.title");
+  const title = t("chat.setupCard.heading");
 
   const ask = (text?: string) => {
     if (sending.current || settled) return;
@@ -108,9 +107,12 @@ export function SetupOffer({ botId, threadId, message, transcript }: { botId: st
 
   return (
     <section data-setup-card={message.id} aria-label={title} aria-busy={busy || pending || updating || undefined} onKeyDown={quiet || pending ? undefined : byLetter}
-      className="w-full max-w-[min(var(--chat-bubble-max),var(--chat-bubble-pct))] rounded-[24px] bg-composer px-2 pb-2 pt-3 ring-[0.5px] ring-ink/10">
+      className="w-full max-w-[min(var(--chat-bubble-max),var(--chat-bubble-pct))] rounded-[18px] bg-composer px-2 pb-2 pt-3 ring-[0.5px] ring-ink/10">
       <div className="flex items-start justify-between gap-2 ps-3 pe-1">
-        <h3 dir="auto" className="py-px text-[16px] font-semibold leading-[22px] text-ink-secondary">{title}</h3>
+        <div className="min-w-0">
+          <h3 dir="auto" className="py-px text-[16px] font-semibold leading-[22px] text-ink">{title}</h3>
+          {!settled && <p dir="auto" className="text-[13px] leading-[18px] text-ink-tertiary">{t("chat.setupCard.hint", { name: bot.name })}</p>}
+        </div>
         {!settled && <button type="button" onClick={close} aria-label={t("common.close")} title={t("common.close")}
           className="-mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-ink-tertiary hover:bg-ink/[0.07] hover:text-ink-secondary">
           <X size={15} aria-hidden="true" />
@@ -123,26 +125,68 @@ export function SetupOffer({ botId, threadId, message, transcript }: { botId: st
           </div>
         ))}
       </div> : <div key={choices.join("\n")} data-setup-updating={updating ? "" : undefined}
-        className={cn("mt-1.5 flex flex-col", updating ? "motion-safe:animate-pulse" : waitedOnce.current && "motion-safe:animate-msg-in")}>
+        className={cn("mt-2 flex flex-col", updating ? "motion-safe:animate-pulse" : waitedOnce.current && "motion-safe:animate-msg-in")}>
         {options.map((option, index) => (
           <button key={option.label} type="button" data-ask-choice="" disabled={quiet || busy} onClick={option.pick}
-            className={cn("group flex min-h-10 items-center gap-3 rounded-xl px-3 py-2 text-start",
+            className={cn("group flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-start",
               quiet ? "cursor-default" : "hover:bg-ink/[0.05] disabled:cursor-default")}>
-            <kbd className={cn("flex size-6 shrink-0 items-center justify-center rounded-md font-sans text-caption font-medium",
-              quiet ? "bg-ink/[0.04] text-ink-tertiary" : "bg-ink/[0.07] text-ink-secondary group-hover:bg-ink/[0.1]")}>
-              {LETTERS[index]}
-            </kbd>
-            <span dir="auto" className={cn("min-w-0 break-words text-body-sm leading-5", quiet ? "text-ink-tertiary" : "text-ink")}>{option.label}</span>
+            <span dir="auto" className={cn("min-w-0 flex-1 break-words text-[14px] leading-5", quiet ? "text-ink-tertiary" : "text-ink")}>{option.label}</span>
+            {/* The letter picks the row from the keyboard; it trails the words so they line up with the heading. */}
+            <kbd className="shrink-0 font-mono text-[12px] text-ink-tertiary">{LETTERS[index]}</kbd>
           </button>
         ))}
       </div>}
       {settled && answer && (
         <div data-setup-answer="" className="mx-3 mb-1 mt-1.5 border-t border-hairline/40 pt-2.5">
-          <div className="text-caption leading-4 text-ink-tertiary">{t("chat.setupCard.answer")}</div>
-          <div dir="auto" className="mt-0.5 break-words text-body-sm leading-5 text-ink">{answer.text}</div>
+          <div className="text-[12px] leading-4 text-ink-tertiary">{t("chat.setupCard.answer")}</div>
+          <div dir="auto" className="mt-0.5 break-words text-[14px] leading-5 text-ink">{answer.text}</div>
         </div>
       )}
-      {error && <p role="alert" dir="auto" className="mx-3 mb-1 mt-1 text-caption text-danger">{error}</p>}
+      {error && <p role="alert" dir="auto" className="mx-3 mb-1 mt-1 text-[12px] text-danger">{error}</p>}
     </section>
+  );
+}
+
+/** Waiting here, for this viewer: where people share the place only the presser sees it. `viewer` is read only then,
+ * as the viewer's reactor key ("user" where one person uses the place). */
+function waiting(bot: Bot | undefined, threadId: string, viewer: () => string): boolean {
+  const request = bot?.tasks?.find((task) => task.threadId === threadId)?.setupRequest;
+  return Boolean(request && (!request.by || request.by === viewer()));
+}
+
+/** The message box's hint while the bot waits to hear what to set itself up for. Read during the composer's render,
+ * so it takes the viewer's key without a hook; the chat view subscribes to it, so it is known by then. */
+export function setupRequestPlaceholder(bot: Bot | undefined, threadId: string): string | undefined {
+  return bot && waiting(bot, threadId, () => currentReactor()) ? t("composer.setupRequest.placeholder", { name: bot.name }) : undefined;
+}
+
+/** "Ava is ready to be set up ×" above the message box, while this conversation waits. */
+export function SetupRequestChip({ bot, threadId }: { bot: Bot; threadId: string }) {
+  return bot.tasks?.find((task) => task.threadId === threadId)?.setupRequest ? <WaitingChip bot={bot} threadId={threadId} /> : null;
+}
+
+function WaitingChip({ bot, threadId }: { bot: Bot; threadId: string }) {
+  const [stopping, setStopping] = useState(false);
+  const viewer = useReactor();
+  if (!waiting(bot, threadId, () => viewer)) return null;
+  const stop = () => {
+    if (stopping) return;
+    setStopping(true);
+    void api(`/api/bots/${bot.id}/setup-request`, { method: "DELETE", body: JSON.stringify({ threadId }) })
+      .catch(() => undefined)
+      .finally(() => setStopping(false));
+  };
+  return (
+    <div data-setup-request className="mb-2 flex">
+      <span className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 ps-2.5 pe-1 text-[13px] text-ink">
+        <Sparkles size={13} aria-hidden="true" className="shrink-0 text-accent-text" />
+        <bdi dir="auto" className="min-w-0 truncate">{t("composer.setupRequest.waiting", { name: bot.name })}</bdi>
+        <button type="button" data-setup-request-cancel="" onClick={stop} disabled={stopping}
+          aria-label={t("composer.setupRequest.cancel", { name: bot.name })} title={t("composer.setupRequest.cancel", { name: bot.name })}
+          className="flex size-5 shrink-0 items-center justify-center rounded-full text-ink-secondary hover:bg-ink/[0.08] hover:text-ink">
+          <X size={12} />
+        </button>
+      </span>
+    </div>
   );
 }

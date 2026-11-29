@@ -3,6 +3,8 @@ import { ArrowRight, Loader2, Zap } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { routineDateTime } from "@/lib/routine-display";
 import { t } from "@/lib/i18n";
+import type { LocaleKey } from "@/locales";
+import { useShowThreads } from "@/lib/thread-preferences";
 import { liveCardKind } from "../../shared/live-approval";
 import type { AutomationLine, RoutineRunCardData } from "../../shared/routine-run";
 import { formatTime, openThread, useStore, type Message } from "@/state/store";
@@ -10,30 +12,29 @@ import { formatTime, openThread, useStore, type Message } from "@/state/store";
 const DETAIL_LIMIT = 280;
 
 const COPY = {
-  queued: { label: "Queued", tone: "text-ink-secondary" },
-  running: { label: "Running", tone: "text-accent" },
-  waiting: { label: "Waiting", tone: "text-warning" },
-  completed: { label: "Completed", tone: "text-ink-secondary" },
-  failed: { label: "Failed", tone: "text-danger" },
-  cancelled: { label: "Cancelled", tone: "text-ink-secondary" },
-  missed: { label: "Missed", tone: "text-danger" },
-  skipped: { label: "No change", tone: "text-ink-secondary" },
+  queued: { label: "routines.status.queued", tone: "text-ink-secondary" },
+  running: { label: "routines.status.running", tone: "text-accent" },
+  waiting: { label: "routines.status.waiting", tone: "text-warning" },
+  completed: { label: "routines.status.completed", tone: "text-ink-secondary" },
+  failed: { label: "routines.status.failed", tone: "text-danger" },
+  cancelled: { label: "routines.status.cancelled", tone: "text-ink-secondary" },
+  missed: { label: "routines.status.missed", tone: "text-danger" },
 } satisfies Record<
   RoutineRunCardData["status"],
-  { label: string; tone: string }
+  { label: LocaleKey; tone: string }
 >;
 
 const GOAL_COPY = {
   completed: COPY.completed,
-  "needs-input": { label: "Needs your input", tone: "text-warning" },
-  blocked: { label: "Blocked", tone: "text-danger" },
-  "limit-reached": { label: "Turn limit reached", tone: "text-warning" },
-  paused: { label: "Paused", tone: "text-warning" },
-  stopped: { label: "Stopped", tone: "text-ink-secondary" },
+  "needs-input": { label: "routines.goal.needs-input", tone: "text-warning" },
+  blocked: { label: "routines.goal.blocked", tone: "text-danger" },
+  "limit-reached": { label: "routines.goal.limit-reached", tone: "text-warning" },
+  paused: { label: "routines.goal.paused", tone: "text-warning" },
+  stopped: { label: "routines.goal.stopped", tone: "text-ink-secondary" },
   failed: COPY.failed,
 } satisfies Record<
   NonNullable<RoutineRunCardData["goalStatus"]>,
-  { label: string; tone: string }
+  { label: LocaleKey; tone: string }
 >;
 
 function compactDetail(value: string | undefined): string {
@@ -61,45 +62,43 @@ export function RoutineRunCard({
   if (!run) {
     const fallback = compactDetail(message.text);
     return fallback ? (
-      <div className="w-fit max-w-[min(var(--chat-bubble-max),var(--chat-card-pct))] rounded-2xl bg-card px-4 py-2.5 text-body-sm leading-relaxed text-ink">
+      <div className="w-fit max-w-[min(var(--chat-bubble-max),var(--chat-card-pct))] rounded-2xl bg-card px-4 py-2.5 text-[14px] leading-relaxed text-ink">
         {fallback}
       </div>
     ) : null;
   }
 
-  const copy = run.stopReason === "cost_cap"
-    ? { label: t("routines.status.costCap"), tone: "text-warning" }
-    : run.goalStatus
-      ? GOAL_COPY[run.goalStatus]
-      : run.status === "queued" && run.deferredAt != null
-        ? { label: "Deferred: target busy", tone: "text-warning" }
-        : COPY[run.status];
+  const copy = run.goalStatus
+    ? GOAL_COPY[run.goalStatus]
+    : run.status === "queued" && run.deferredAt != null
+      ? { label: "routines.status.deferred" as const, tone: "text-warning" }
+      : COPY[run.status];
   const detail = compactDetail(
     run.status === "failed" || run.status === "missed"
       ? (run.error ?? run.summary)
       : (run.summary ?? run.error),
   );
-  const actionLabel = run.goalStatus === "needs-input" ? "Review" : "Open run";
+  const actionLabel = t(run.goalStatus === "needs-input" ? "routines.run.review" : "routines.run.open");
 
   return (
     <section
-      aria-label={`${run.routineName} routine run: ${copy.label}`}
+      aria-label={t("routines.run.cardLabel", { name: run.routineName, status: t(copy.label) })}
       className="w-full max-w-[680px] rounded-xl border border-hairline/45 bg-card px-4 py-3"
     >
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <h3 className="truncate text-body-sm font-semibold text-ink">{run.routineName}</h3>
-            <span aria-live="polite" className={cn("inline-flex items-center gap-1 text-caption font-semibold", copy.tone)}>
+            <h3 className="truncate text-[14px] font-semibold text-ink">{run.routineName}</h3>
+            <span aria-live="polite" className={cn("inline-flex items-center gap-1 text-[12px] font-semibold", copy.tone)}>
               {run.status === "running" && !run.goalStatus && <Loader2 aria-hidden="true" className="size-3 animate-spin" />}
-              {copy.label}
+              {t(copy.label)}
             </span>
           </div>
-          <time dateTime={new Date(run.scheduledFor ?? message.at).toISOString()} className="mt-0.5 block text-caption text-ink-secondary">
+          <time dateTime={new Date(run.scheduledFor ?? message.at).toISOString()} className="mt-0.5 block text-[12px] text-ink-secondary">
             {routineDateTime(run.scheduledFor ?? message.at)}
           </time>
-          {detail && <p className="mt-1.5 text-small leading-relaxed text-ink-secondary">{detail}</p>}
-          {run.status === "completed" && run.summary && run.summary.length > DETAIL_LIMIT && <details className="mt-2 text-caption text-ink-secondary">
+          {detail && <p className="mt-1.5 text-[13px] leading-relaxed text-ink-secondary">{detail}</p>}
+          {run.status === "completed" && run.summary && run.summary.length > DETAIL_LIMIT && <details className="mt-2 text-[12px] text-ink-secondary">
             <summary className="cursor-pointer font-medium text-ink-secondary hover:text-ink">{t("routines.results.showReport")}</summary>
             <p className="mt-2 whitespace-pre-wrap leading-relaxed">{run.summary}</p>
           </details>}
@@ -108,9 +107,9 @@ export function RoutineRunCard({
           <button
             type="button"
             onClick={onOpen}
-            aria-label={`${actionLabel} for ${run.routineName}`}
+            aria-label={t("routines.run.actionFor", { action: actionLabel, name: run.routineName })}
             className={cn(
-              "flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-caption font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+              "flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
               run.goalStatus === "needs-input"
                 ? "bg-warning/15 text-warning hover:bg-warning/25"
                 : "text-ink-secondary hover:bg-inset hover:text-ink",
@@ -127,6 +126,7 @@ export function RoutineRunCard({
 
 export function RoutineRunRow({ message, botId }: { message: Message; botId: string }) {
   const { state, dispatch } = useStore();
+  const showThreads = useShowThreads();
   const executionThreadId = message.routineRun?.executionThreadId;
   const canOpen = executionThreadId && state.bots.some((candidate) =>
     candidate.threadId === executionThreadId || hasRoutineExecutionTask(candidate.tasks, executionThreadId)
@@ -135,7 +135,7 @@ export function RoutineRunRow({ message, botId }: { message: Message; botId: str
     <RoutineRunCard
       message={message}
       onOpen={canOpen && executionThreadId
-        ? () => openThread(dispatch, { botId, threadId: executionThreadId }, state)
+        ? () => openThread(dispatch, { botId, threadId: executionThreadId }, state, showThreads)
         : undefined}
     />
   );
@@ -144,12 +144,13 @@ export function RoutineRunRow({ message, botId }: { message: Message; botId: str
 /** Above a line an automation run wrote in a chat: which automation, when, and the way to its full run. */
 export function AutomationCaption({ message, line, botId }: { message: Message; line: AutomationLine; botId: string }) {
   const { state, dispatch } = useStore();
+  const showThreads = useShowThreads();
   const canOpen = state.bots.some((bot) => bot.threadId === line.executionThreadId || hasRoutineExecutionTask(bot.tasks, line.executionThreadId));
   const asking = line.needsYou === true && (message.card ? liveCardKind(message.card) !== null : line.copyOf !== undefined ||
     !state.bots.find((bot) => bot.id === botId)?.messages.some((later) => later.role === "user" && later.at > message.at));
   const tone = line.partial ? "text-warning" : line.failed ? "text-danger" : asking ? "text-warning" : "text-accent";
   return (
-    <div data-automation-caption={line.runId} className="-mb-2 flex min-w-0 items-center gap-1.5 pl-0.5 text-micro text-ink-tertiary">
+    <div data-automation-caption={line.runId} className="-mb-2 flex min-w-0 items-center gap-1.5 pl-0.5 text-[11px] text-ink-tertiary">
       <Zap aria-hidden="true" size={12} className={cn("shrink-0", tone)} />
       <span className="truncate font-medium text-ink-secondary">{line.name}</span>
       <time className="shrink-0" dateTime={new Date(line.scheduledFor).toISOString()}>· {formatTime(line.scheduledFor)}</time>
@@ -157,7 +158,7 @@ export function AutomationCaption({ message, line, botId }: { message: Message; 
       {canOpen && (
         <button
           type="button"
-          onClick={() => openThread(dispatch, { botId, threadId: line.executionThreadId }, state)}
+          onClick={() => openThread(dispatch, { botId, threadId: line.executionThreadId }, state, showThreads)}
           aria-label={t("chat.automation.openRunFor", { name: line.name })}
           className="shrink-0 rounded px-1 hover:bg-inset hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
         >

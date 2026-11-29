@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, CircleAlert, ExternalLink, Eye, EyeOff, Loader2, TriangleAlert } from "lucide-react";
 import { useStore } from "@/state/store";
 import { installCommandFor } from "@/state/engine-install";
@@ -7,11 +7,12 @@ import { t } from "@/lib/i18n";
 import type { KeyResult, KeyVia } from "@/lib/analytics-allowlist";
 import { keyRemoved, keySaved, keySaveFailure, savedKeyResult } from "@/lib/product-events";
 import { InstanceProviderMark } from "../ProviderIcons";
+import { FIELD_EDGE, SettingsLook, SettingsMark } from "../SettingsPrimitives";
 import { keyEntry, keyForInstance, looksLikeOtherKey, savedState, shownKeyEntry, type KeyEntry, type KeyId, type SavedState } from "./key-catalog";
 import { checkKey, cleanKey, looksLikeKey, saveKey } from "./key-save";
 
-export const KEY_FIELD = "h-8 w-full min-w-0 rounded-lg border border-hairline/60 bg-inset px-3 font-mono text-small leading-8 text-ink placeholder:text-ink-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 disabled:opacity-60";
-export const KEY_ROW = "group flex scroll-mt-24 flex-col gap-2 rounded-[10px] px-4 py-2.5 transition-[background-color,box-shadow] duration-500 data-[key-highlight]:bg-accent/10 data-[key-highlight]:ring-1 data-[key-highlight]:ring-accent/40 motion-reduce:transition-none";
+export const KEY_FIELD = `h-8 w-full min-w-0 rounded-lg ${FIELD_EDGE} bg-app px-2 text-[13px] leading-5 text-ink placeholder:text-ink-tertiary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus disabled:opacity-40`;
+export const KEY_ROW = "group flex scroll-mt-24 flex-col gap-2 px-4 py-3 transition-[background-color,box-shadow] duration-500 data-[key-highlight]:bg-accent/10 data-[key-highlight]:ring-1 data-[key-highlight]:ring-accent/40 motion-reduce:transition-none";
 const MASK = "••••••••";
 
 export function KeyMarkIcon({ entry }: { entry: KeyEntry }) {
@@ -27,7 +28,7 @@ export type KeyStatus = { tone: "busy" | "ok" | "bad"; text: string } | null;
 
 export function KeyStatusChip({ status }: { status: KeyStatus }) {
   return (
-    <span aria-live="polite" className="flex min-h-5 shrink-0 items-center gap-1 text-caption leading-5 text-ink-secondary">
+    <span aria-live="polite" className="flex min-h-5 shrink-0 items-center gap-1 text-[12px] leading-5 text-ink-secondary">
       {status?.tone === "busy" && <Loader2 size={12} aria-hidden="true" className="animate-spin" />}
       {status?.tone === "ok" && <Check size={13} aria-hidden="true" className="text-success" />}
       {status?.tone === "bad" && <CircleAlert size={13} aria-hidden="true" className="text-danger" />}
@@ -52,7 +53,7 @@ export function SavedKeyLine({ id }: { id: KeyId }) {
   if (!saved.configured) return null;
   const label = t(entry.labelKey);
   return (
-    <div data-key-summary={id} className="mt-1 flex min-w-0 items-center gap-1.5 text-caption leading-4 text-ink-secondary">
+    <div data-key-summary={id} className="mt-1 flex min-w-0 items-center gap-1.5 text-[12px] leading-4 text-ink-secondary">
       <Check size={13} aria-hidden="true" className="shrink-0 text-success" />
       <span className="shrink-0">{entry.target?.test || entry.target?.verifiedOnSave ? t("keys.connected") : t("common.saved")}</span>
       <span aria-hidden="true" className="truncate font-mono">{MASK}{saved.last4 ?? ""}</span>
@@ -61,13 +62,16 @@ export function SavedKeyLine({ id }: { id: KeyId }) {
   );
 }
 
+/** Where a key row's content starts: past the 32 px leading slot and its 12 px gap, so it shares the title's edge. */
+export const KEY_CONTENT = "pl-11";
+
 export function RowHeading({ entry, status, titleId }: { entry: KeyEntry; status: KeyStatus; titleId?: string }) {
   return (
-    <div className="flex items-start gap-3">
-      <span className="flex size-5 shrink-0 items-center justify-center"><KeyMarkIcon entry={entry} /></span>
+    <div className="flex items-center gap-3">
+      <span data-settings-slot="" className="flex size-8 shrink-0 items-center justify-center"><SettingsMark><KeyMarkIcon entry={entry} /></SettingsMark></span>
       <div className="min-w-0 flex-1">
-        <div id={titleId} className="text-body-sm leading-5 text-ink">{t(entry.labelKey)}</div>
-        <div className="text-small leading-[18px] text-ink-secondary">{t(entry.purposeKey)}</div>
+        <div id={titleId} className="text-[14px] leading-5 text-ink">{t(entry.labelKey)}</div>
+        <div className="text-[13px] leading-[18px] text-ink-secondary">{t(entry.purposeKey)}</div>
       </div>
       <KeyStatusChip status={status} />
     </div>
@@ -83,7 +87,6 @@ export function KeyRow({
   row: rowId,
   via = "settings",
   onSaved,
-  onCheckStatus,
   bare = false,
   rejected: rejectedHere,
   className,
@@ -93,7 +96,6 @@ export function KeyRow({
   row?: KeyId;
   via?: KeyVia;
   onSaved?: (configured: boolean) => void;
-  onCheckStatus?: (id: KeyId, failed: boolean) => void;
   bare?: boolean;
   rejected?: boolean;
   className?: string;
@@ -104,6 +106,7 @@ export function KeyRow({
   const [draft, setDraft] = useState("");
   const [shown, setShown] = useState(false);
   const [replacing, setReplacing] = useState(false);
+  const [ownKey, setOwnKey] = useState(false);
   const [busy, setBusy] = useState<"saving" | "checking" | "removing" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -111,6 +114,7 @@ export function KeyRow({
   const [works, setWorks] = useState(false);
   const [enginesChecking, setEnginesChecking] = useState(false);
   const [engineCheckError, setEngineCheckError] = useState<string | null>(null);
+  const settings = useContext(SettingsLook) && !bare;
   const busyRef = useRef(false);
   const generation = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -126,6 +130,20 @@ export function KeyRow({
 
   const entry = shownKeyEntry(id, state.config);
   const row = rowId ? shownKeyEntry(rowId, state.config) : entry;
+  // The Live key row changes service with the Live calls choice: a key typed for one service is never saved for another.
+  const [draftFor, setDraftFor] = useState(entry.name);
+  if (draftFor !== entry.name) {
+    setDraftFor(entry.name);
+    setDraft("");
+    setShown(false);
+    setReplacing(false);
+    setProblem(null);
+    setVerdict(null);
+    setWorks(false);
+  }
+  // A check or save still running for the previous service must not show its result on this one. A layout effect's
+  // cleanup runs while the new service commits, before any later answer can land, where a passive effect's may run after.
+  useLayoutEffect(() => () => { generation.current += 1; }, [entry.name]);
   const target = entry.target;
   if (!target) throw new Error(`${id} is not saved by a key row`);
   const pointer = row.id !== entry.id;
@@ -145,33 +163,37 @@ export function KeyRow({
   const rejected = !works && (rejectedHere ?? (saved.configured && engineRejected));
   const failure = problem ?? (rejected && !busy ? t("keys.testRejected") : null);
   const editing = !saved.configured || replacing;
-  const other = editing && draft ? looksLikeOtherKey(row, draft) : null;
+  const fieldShown = editing && (!saved.included || saved.configured || ownKey);
+  const other = fieldShown && draft ? looksLikeOtherKey(row, draft) : null;
 
   const status: KeyStatus = busy === "saving" ? { tone: "busy", text: t("keys.row.saving") }
     : busy === "removing" ? { tone: "busy", text: t("keys.row.removing") }
       : busy === "checking" ? { tone: "busy", text: t("common.checking") }
-        : failure && saved.configured ? { tone: "bad", text: t("keys.row.didntWork") }
+        : failure && (saved.configured || !fieldShown) ? { tone: "bad", text: t("keys.row.didntWork") }
           : saved.configured ? { tone: "ok", text: target.test || target.verifiedOnSave || works ? t("keys.connected") : t("common.saved") }
-            : null;
+            : saved.included ? { tone: "ok", text: t("keys.includedWithCloudPro") }
+              : null;
+
+  const testAt = state.config && target.testAt ? target.testAt(state.config) ?? "" : null;
+  const checkedAt = useRef(testAt);
 
   const runCheck = async (): Promise<KeyResult> => {
     if (!target.test) return "unverified";
     const mine = ++generation.current;
+    const at = checkedAt.current;
     setBusy("checking");
     try {
       const check = await checkKey(target.test);
+      if (mine === generation.current && checkedAt.current !== at) return await runCheck();
       if (mine === generation.current) {
         setWorks(check.ok);
         setVerdict(check.ok ? check.text : null);
         setProblem(check.ok ? null : check.text);
-        onCheckStatus?.(entry.id, !check.ok);
       }
       return check.result;
     } catch (cause) {
-      if (mine === generation.current) {
-        setProblem(errorText(cause));
-        onCheckStatus?.(entry.id, true);
-      }
+      if (mine === generation.current && checkedAt.current !== at) return await runCheck();
+      if (mine === generation.current) setProblem(errorText(cause));
       return "unverified";
     }
   };
@@ -184,7 +206,7 @@ export function KeyRow({
       return;
     }
     busyRef.current = true;
-    generation.current += 1;
+    const mine = ++generation.current;
     const hadFocus = document.activeElement === inputRef.current;
     setBusy("saving");
     setProblem(null);
@@ -195,15 +217,20 @@ export function KeyRow({
       const status = await saveKey(target, value, !saved.configured);
       dispatch({ type: "configStatus", config: status });
       const now = target.saved(status);
-      setDraft("");
-      setShown(false);
-      setReplacing(false);
-      if (hadFocus) focusAfter.current = now.configured ? "replace" : "input";
-      if (!now.configured) setProblem(t("keys.row.notKept"));
+      const current = mine === generation.current;
+      if (current) {
+        setDraft("");
+        setShown(false);
+        setReplacing(false);
+        setOwnKey(false);
+        if (hadFocus) focusAfter.current = now.configured ? "replace" : "input";
+        if (!now.configured) setProblem(t("keys.row.notKept"));
+      }
       onSaved?.(now.configured);
-      keySaved(target.analytics, via, now.configured && target.test ? await runCheck() : savedKeyResult(target.analytics));
+      if (now.configured && via === "settings") target.settingsEvent?.("add_key");
+      keySaved(target.analytics, via, current && now.configured && target.test ? await runCheck() : savedKeyResult(target.analytics));
     } catch (cause) {
-      setProblem(errorText(cause));
+      if (mine === generation.current) setProblem(errorText(cause));
       keySaved(target.analytics, via, keySaveFailure(cause));
     } finally {
       busyRef.current = false;
@@ -236,6 +263,12 @@ export function KeyRow({
     }
   };
 
+  useEffect(() => {
+    const before = checkedAt.current;
+    checkedAt.current = testAt;
+    if (before !== null && testAt !== null && before !== testAt && saved.configured) void recheck();
+  }, [testAt]);
+
   const remove = async () => {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -249,7 +282,6 @@ export function KeyRow({
       dispatch({ type: "configStatus", config: status });
       setReplacing(false);
       setDraft("");
-      onCheckStatus?.(entry.id, false);
       onSaved?.(target.saved(status).configured);
       keyRemoved(target.analytics, via);
     } catch (cause) {
@@ -274,7 +306,60 @@ export function KeyRow({
     focusAfter.current = "replace";
   };
 
-  const field = (
+  const input = (
+    <input
+      ref={inputRef}
+      data-key-input
+      type="password"
+      value={draft}
+      onChange={(event) => { setDraft(event.target.value); setNotice(null); setProblem(null); }}
+      onPaste={(event) => {
+        const pasted = cleanKey(event.clipboardData.getData("text"));
+        if (!pasted) return;
+        event.preventDefault();
+        setDraft(pasted);
+        setNotice(null);
+        setProblem(null);
+        if (looksLikeKey(pasted) && !looksLikeOtherKey(row, pasted)) void save(pasted);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          void save(draft);
+        } else if (event.key === "Escape" && replacing) {
+          event.preventDefault();
+          event.stopPropagation();
+          cancelReplace();
+        }
+      }}
+      disabled={busy === "saving"}
+      placeholder={replacing ? t("keys.row.newKey") : t("keys.row.pasteKey")}
+      aria-label={label}
+      autoComplete="off"
+      spellCheck={false}
+      className={KEY_FIELD}
+    />
+  );
+  // In Settings: the field, one line ending in Get a key, then Save on the right (§6.5 provider fold).
+  const settingsField = (
+    <div className="flex flex-col gap-2">
+      {input}
+      {target.href && (
+        <p className="text-[13px] leading-[18px] text-ink-secondary">
+          <a href={target.href} target="_blank" rel="noopener noreferrer" onClick={() => { if (via === "settings") target.settingsEvent?.("get_key"); }} className="text-accent-text hover:underline focus-visible:underline">
+            {t("keys.row.getKey")}
+          </a>
+        </p>
+      )}
+      <span className="flex items-center justify-end gap-2">
+        {replacing && <button type="button" className="settings-quiet cursor-pointer" onClick={cancelReplace}>{t("common.cancel")}</button>}
+        <button type="button" data-key-save className="ui-button ui-button-md rounded-full" disabled={!draft.trim() || busy !== null} onClick={() => void save(draft)}>
+          {t("common.save")}
+        </button>
+      </span>
+    </div>
+  );
+  const field = settings ? settingsField : (
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative min-w-[min(100%,12rem)] flex-1">
         <input
@@ -320,7 +405,7 @@ export function KeyRow({
         </button>
       </div>
       <span className="flex shrink-0 items-center gap-2">
-        <button type="button" data-key-save className="ui-button ui-button-primary" disabled={!draft.trim() || busy !== null} onClick={() => void save(draft)}>
+        <button type="button" data-key-save className="ui-button" disabled={!draft.trim() || busy !== null} onClick={() => void save(draft)}>
           {t("common.save")}
         </button>
         {replacing && <button type="button" className="ui-button" onClick={cancelReplace}>{t("common.cancel")}</button>}
@@ -333,28 +418,32 @@ export function KeyRow({
       <MaskedKey saved={saved} label={label} />
       <span className="flex shrink-0 items-center gap-2">
         <button ref={replaceRef} type="button" data-key-replace className="ui-button" disabled={busy !== null} onClick={startReplace}>{t("keys.row.replace")}</button>
-        {!pointer && <button type="button" data-key-remove className="ui-button" disabled={busy !== null} onClick={() => void remove()}>{t("keys.row.remove")}</button>}
+        {!pointer && <button type="button" data-key-remove data-danger="" className="settings-quiet cursor-pointer" disabled={busy !== null} onClick={() => void remove()}>{t("keys.row.remove")}</button>}
       </span>
     </div>
   );
 
-  const warning = target.warningKey && editing ? t(target.warningKey) : null;
-  const note = target.noteKey && editing && !pointer ? t(target.noteKey) : null;
+  const warning = target.warningKey && fieldShown ? t(target.warningKey) : null;
+  const note = target.noteKey && fieldShown && !pointer ? t(target.noteKey) : null;
 
   return (
     <div
       data-key-row={row.id}
       data-api-key-row={pointer ? undefined : entry.id}
-      data-key-state={saved.configured ? "saved" : "empty"}
+      data-key-state={saved.configured ? "saved" : saved.included ? "included" : "empty"}
       aria-labelledby={bare ? undefined : titleId}
       role="group"
       className={cn(KEY_ROW, className)}
     >
       {bare ? status && <KeyStatusChip status={status} /> : <RowHeading entry={row} status={status} titleId={titleId} />}
-      <div className={cn("flex flex-col gap-2", !bare && "pl-8")}>
-        {editing ? field : masked}
-        {(notice || failure || other || warning || installCommand || note || verdict || (editing && target.href) || (!editing && target.test)) && (
-          <div className="flex flex-col gap-1.5 text-caption leading-4">
+      <div className={cn("flex flex-col gap-2", !bare && KEY_CONTENT)}>
+        {fieldShown ? field : saved.configured ? masked : (
+          <div>
+            <button type="button" data-key-own className="ui-button" onClick={() => { setOwnKey(true); focusAfter.current = "input"; }}>{t("keys.row.useOwn")}</button>
+          </div>
+        )}
+        {(notice || failure || other || warning || installCommand || note || verdict || (fieldShown && target.href && !settings) || (!fieldShown && saved.configured && target.test)) && (
+          <div className="flex flex-col gap-1.5 text-[12px] leading-4">
             {notice && <p role="alert" className="text-danger">{notice}</p>}
             {failure && (
               <p role="alert" className="flex gap-1.5 text-danger">
@@ -380,27 +469,27 @@ export function KeyRow({
                   <TriangleAlert size={13} aria-hidden="true" className="mt-px shrink-0" />
                   <span>{t("keys.row.engineMissing", { engine: missingEngine.displayName })}</span>
                 </p>
-                <code className="select-all break-all rounded-md bg-inset px-2 py-1 font-mono text-caption text-ink">{installCommand}</code>
+                <code className="select-all break-all rounded-md bg-inset px-2 py-1 font-mono text-[12px] text-ink">{installCommand}</code>
                 <button type="button" data-key-engine-check className="cursor-pointer self-start text-ink-secondary hover:text-ink hover:underline disabled:opacity-50" disabled={enginesChecking}
                   onClick={() => void checkEngines()}>
-                  {enginesChecking ? t("common.checking") : t("keys.row.checkInstall")}
+                  {enginesChecking ? t("common.checking") : t("common.checkAgain")}
                 </button>
                 {engineCheckError && <p role="alert" className="text-danger">{t("engineSetup.checkFailed", { reason: engineCheckError })}</p>}
               </div>
             )}
             {note && <p className="text-ink-secondary">{note}</p>}
             {verdict && <p role="status" className="whitespace-pre-line text-ink-secondary">{verdict}</p>}
-            {(editing && target.href) || (!editing && target.test) ? (
+            {(fieldShown && target.href && !settings) || (!fieldShown && saved.configured && target.test) ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                {editing && target.href && (
-                  <a href={target.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-accent-text hover:underline">
+                {fieldShown && target.href && !settings && (
+                  <a href={target.href} target="_blank" rel="noopener noreferrer" onClick={() => { if (via === "settings") target.settingsEvent?.("get_key"); }} className="inline-flex items-center gap-1 font-medium text-accent-text hover:underline">
                     {t("keys.row.getKey")}
                     <ExternalLink size={11} aria-hidden="true" />
                   </a>
                 )}
-                {!editing && target.test && (
+                {!fieldShown && saved.configured && target.test && (
                   <button type="button" data-key-check className="cursor-pointer text-ink-secondary hover:text-ink hover:underline disabled:opacity-50" disabled={busy !== null} onClick={() => void recheck()}>
-                    {t(installCommand && missingEngine ? "keys.row.testAgain" : "common.checkAgain")}
+                    {t("common.checkAgain")}
                   </button>
                 )}
               </div>

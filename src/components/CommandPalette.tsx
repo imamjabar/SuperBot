@@ -1,23 +1,41 @@
-import { useEffect, useRef, useState } from "react";
-import { Bot as BotIcon, MessageSquare, Search, Users } from "lucide-react";
-import { api, openBot, useStore, type Bot, type Group } from "@/state/store";
 import { t } from "@/lib/i18n";
+import { memo, useEffect, useRef, useState } from "react";
+import { MessageSquare, Search, SunMoon, Users } from "lucide-react";
+import { BotAvatar } from "./Avatar";
+import { api, openBot } from "@/state/store";
+import { useBotsApartFromTurns, useGroupsApartFromTurns, type BotApartFromTurns, type GroupApartFromTurns } from "@/state/apart-from-turns";
+import { useStoreRef } from "@/state/store-ref";
+import { useActiveLocale } from "@/lib/use-active-locale";
 import { rankByName } from "@/lib/palette-rank";
+import { useShowThreads } from "@/lib/thread-preferences";
 import { cn } from "@/lib/cn";
 import type { SearchHit } from "@/lib/search-hit";
 import { landOnSearchHit } from "@/lib/focus-message";
 import { imeComposing } from "@/lib/send-key";
+import { readColorScheme } from "@/lib/color-scheme";
+import { applySkinChoice, THEME_SKINS } from "@/lib/skins";
 
 type PaletteEntry =
-  | { kind: "bot"; bot: Bot }
-  | { kind: "room"; group: Group }
+  | { kind: "bot"; bot: BotApartFromTurns }
+  | { kind: "room"; group: GroupApartFromTurns }
+  | { kind: "theme" }
   | { kind: "message"; hit: SearchHit };
 
-import { OPEN_COMMAND_PALETTE_EVENT, openCommandPalette } from "./command-palette-event";
-export { openCommandPalette };
+const OPEN_EVENT = "omb:open-command-palette";
 
-export function CommandPalette({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
+export function openCommandPalette() {
+  window.dispatchEvent(new Event(OPEN_EVENT));
+}
+
+export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
+  const store = useStoreRef(), dispatch = store.dispatch, allBots = useBotsApartFromTurns(), groups = useGroupsApartFromTurns();
+  useActiveLocale();
+  const showThreads = useShowThreads();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [messageHits, setMessageHits] = useState<SearchHit[]>([]);
+  const [cursor, setCursor] = useState(0);
+  const selectedRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -28,28 +46,12 @@ export function CommandPalette({ onOpenChange }: { onOpenChange?: (open: boolean
     };
     const onOpen = () => setOpen(true);
     window.addEventListener("keydown", onKey);
-    window.addEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpen);
+    window.addEventListener(OPEN_EVENT, onOpen);
     return () => {
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpen);
+      window.removeEventListener(OPEN_EVENT, onOpen);
     };
   }, []);
-
-  useEffect(() => {
-    onOpenChange?.(open);
-  }, [onOpenChange, open]);
-
-  if (!open) return null;
-  return <CommandPaletteDialog open={open} onClose={() => setOpen(false)} />;
-}
-
-export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { state, dispatch } = useStore();
-  const [query, setQuery] = useState("");
-  const [messageHits, setMessageHits] = useState<SearchHit[]>([]);
-  const [cursor, setCursor] = useState(0);
-  const selectedRef = useRef<HTMLButtonElement>(null);
-  const setOpen = (next: boolean) => { if (!next) onClose(); };
 
   useEffect(() => {
     if (!open) return;
@@ -57,6 +59,10 @@ export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose
     setMessageHits([]);
     setCursor(0);
   }, [open]);
+
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [onOpenChange, open]);
 
   const q = query.trim().toLowerCase();
 
@@ -86,11 +92,13 @@ export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose
 
   if (!open) return null;
 
-  const bots = rankByName(state.bots.filter((b) => !b.hidden), q);
-  const rooms = rankByName(state.groups.filter((g) => !g.dm), q);
+  const bots = rankByName(allBots.filter((b) => !b.hidden), q);
+  const rooms = rankByName(groups, q);
+  const themeCommand = t("palette.toggleTheme").toLowerCase().includes(q);
   const entries: PaletteEntry[] = [
     ...bots.map((bot): PaletteEntry => ({ kind: "bot", bot })),
     ...rooms.map((group): PaletteEntry => ({ kind: "room", group })),
+    ...(themeCommand ? [{ kind: "theme" } as const] : []),
     ...(q ? messageHits.map((hit): PaletteEntry => ({ kind: "message", hit })) : []),
   ];
   const selected = entries.length ? Math.min(cursor, entries.length - 1) : 0;
@@ -99,12 +107,15 @@ export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose
     if (entry.kind === "message") {
       const hit = entry.hit;
       try {
-        await landOnSearchHit(hit, state, dispatch);
+        await landOnSearchHit(hit, store.state(), dispatch, showThreads);
       } catch (error) {
         dispatch({ type: "error", message: error instanceof Error ? error.message : String(error) });
       }
+    } else if (entry.kind === "theme") {
+      applySkinChoice(readColorScheme() === "dark" ? THEME_SKINS.light : THEME_SKINS.dark);
     } else if (entry.kind === "bot") {
-      openBot(dispatch, entry.bot);
+      const bot = store.state().bots.find((candidate) => candidate.id === entry.bot.id);
+      if (bot) openBot(dispatch, bot, showThreads);
     } else {
       dispatch({ type: "select", id: entry.group.id });
     }
@@ -131,7 +142,8 @@ export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose
   };
 
   const roomOffset = bots.length;
-  const messageOffset = bots.length + rooms.length;
+  const themeOffset = bots.length + rooms.length;
+  const messageOffset = themeOffset + (themeCommand ? 1 : 0);
 
   const row = (key: string, index: number, onPick: () => void, children: React.ReactNode, twoLine = false) => (
     <button
@@ -141,9 +153,9 @@ export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose
       // mousemove, not mouseenter: rows shifting under a resting pointer must not steal the keyboard selection.
       onMouseMove={() => setCursor(index)}
       className={cn(
-        "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left",
+        "flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left",
         twoLine && "flex-col items-stretch gap-0.5",
-        index === selected ? "bg-raised" : "hover:bg-raised/50",
+        index === selected ? "bg-menu-active" : "hover:bg-menu-hover",
       )}
     >
       {children}
@@ -152,15 +164,15 @@ export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-6 pt-[14vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-6 pt-[14vh] [:root[data-skin=daylight]_&]:bg-black/[0.18]"
       onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}
       onKeyDown={onKeyDown}
     >
       <div
-        role="dialog"
+        role="dialog" data-look="dialog"
         aria-modal="true"
-        aria-label="Command palette"
-        className="popover-surface flex max-h-[min(480px,70vh)] w-full max-w-[560px] flex-col overflow-hidden rounded-xl border border-hairline/50 bg-card shadow-2xl shadow-black/60"
+        aria-label={t("palette.label")}
+        className="popover-surface flex max-h-[min(480px,70vh)] w-full max-w-[560px] flex-col overflow-hidden rounded-[var(--radius-menu)] border border-hairline/50 bg-menu shadow-2xl shadow-black/60"
       >
         <div className="flex items-center gap-3 border-b border-hairline/40 px-4 py-3">
           <Search size={16} className="shrink-0 text-ink-secondary" />
@@ -170,21 +182,21 @@ export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose
             onChange={(e) => setQuery(e.target.value)}
             aria-label={t("commandPalette.searchLabel")}
             placeholder={t("commandPalette.searchPlaceholder")}
-            className="w-full bg-transparent text-body-sm text-ink placeholder:text-ink-secondary focus:outline-none"
+            className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-secondary focus:outline-none"
           />
-          <kbd className="shrink-0 rounded-md border border-hairline/40 px-1.5 py-0.5 text-micro text-ink-secondary">
+          <kbd className="shrink-0 rounded-md border border-hairline/40 px-1.5 py-0.5 text-[11px] text-ink-secondary">
             esc
           </kbd>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {entries.length === 0 && (
-            <div className="px-3 py-6 text-center text-small text-ink-secondary">
-              {q ? `Nothing matches “${query}”` : "Nothing to switch to yet"}
+            <div className="px-3 py-6 text-center text-[13px] text-ink-secondary">
+              {q ? t("sidebar.noMatch", { query }) : t("palette.empty")}
             </div>
           )}
           {bots.length > 0 && (
-            <div className="px-3 pb-1 pt-1.5 text-micro font-medium uppercase tracking-[0.08em] text-ink-secondary">
-              Bots
+            <div className="px-3 pb-1 pt-1.5 text-[12px] font-medium text-ink-tertiary">
+              {t("palette.bots")}
             </div>
           )}
           {bots.map((bot, i) =>
@@ -193,17 +205,17 @@ export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose
               i,
               () => void activate({ kind: "bot", bot }),
               <>
-                <BotIcon size={16} className="shrink-0 text-ink-secondary" />
-                <span className="truncate text-body-sm text-ink">{bot.name}</span>
+                <BotAvatar bot={bot} state="happy" size={22} animated={false} />
+                <span className="truncate text-[14px] text-ink">{bot.name}</span>
                 {bot.title && (
-                  <span className="min-w-0 truncate text-small text-ink-secondary">{bot.title}</span>
+                  <span className="min-w-0 truncate text-[13px] text-ink-secondary">{bot.title}</span>
                 )}
               </>,
             ),
           )}
           {rooms.length > 0 && (
-            <div className="px-3 pb-1 pt-2 text-micro font-medium uppercase tracking-[0.08em] text-ink-secondary">
-              Groups
+            <div className="px-3 pb-1 pt-2 text-[12px] font-medium text-ink-tertiary">
+              {t("palette.groups")}
             </div>
           )}
           {rooms.map((group, i) =>
@@ -212,14 +224,29 @@ export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose
               roomOffset + i,
               () => void activate({ kind: "room", group }),
               <>
-                <Users size={16} className="shrink-0 text-ink-secondary" />
-                <span className="truncate text-body-sm text-ink">{group.name}</span>
+                <Users size={16} className="mx-[3px] shrink-0 text-ink-secondary" />
+                <span className="truncate text-[14px] text-ink">{group.name}</span>
               </>,
             ),
           )}
+          {themeCommand && (
+            <div className="px-3 pb-1 pt-2 text-[12px] font-medium text-ink-tertiary">
+              {t("palette.commands")}
+            </div>
+          )}
+          {themeCommand &&
+            row(
+              "command:theme",
+              themeOffset,
+              () => void activate({ kind: "theme" }),
+              <>
+                <SunMoon size={16} className="mx-[3px] shrink-0 text-ink-secondary" />
+                <span className="truncate text-[14px] text-ink">{t("palette.toggleTheme")}</span>
+              </>,
+            )}
           {q && messageHits.length > 0 && (
-            <div className="px-3 pb-1 pt-2 text-micro font-medium uppercase tracking-[0.08em] text-ink-secondary">
-              Messages
+            <div className="px-3 pb-1 pt-2 text-[12px] font-medium text-ink-tertiary">
+              {t("palette.messages")}
             </div>
           )}
           {q &&
@@ -232,12 +259,12 @@ export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose
                 messageOffset + i,
                 () => void activate({ kind: "message", hit }),
                 <>
-                  <span className="flex items-center gap-2 truncate text-small font-medium text-ink">
+                  <span className="flex items-center gap-2 truncate text-[13px] font-medium text-ink">
                     <MessageSquare size={13} className="shrink-0 text-ink-secondary" />
                     {hit.name}
                     {hit.task ? <span className="font-normal text-ink-secondary"> · {hit.task}</span> : null}
                   </span>
-                  <span className="line-clamp-2 text-small text-ink-secondary">
+                  <span className="line-clamp-2 text-[13px] text-ink-secondary">
                     {before}<mark className="rounded-sm bg-accent/25 px-0.5 text-ink">{match}</mark>{after}
                   </span>
                 </>,
@@ -248,4 +275,4 @@ export function CommandPaletteDialog({ open, onClose }: { open: boolean; onClose
       </div>
     </div>
   );
-}
+});

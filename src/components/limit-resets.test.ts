@@ -33,7 +33,7 @@ const { setLocale } = await import("@/lib/i18n");
 const limits = await import("@/lib/limit-resets");
 const { automationSentence, isDone, statusLine } = await import("@/lib/automations");
 const { LimitWarnings } = await import("./automations/LimitWarnings");
-const { UsageAlert, UsageBars } = await import("./EngineUsage");
+const { UsageAlert, UsageBars, UsageRows } = await import("./EngineUsage");
 const { FailedTurnRow } = await import("./ChatView");
 const { CalendarGrid } = await import("./RoutineCalendarPage");
 
@@ -111,6 +111,13 @@ describe("the words", () => {
       routine("other-bot", NOW + HOUR, { botId: "codex-bot" }), routine("limit", NOW + HOUR, { schedule: { type: "limit_reset", engine: "claude", repeat: "once", at: null } }),
     ], (botId) => botId === "scout" ? "claude" : "codex", claude(92), NOW);
     expect(due.map((candidate) => candidate.id)).toEqual(["before"]);
+  });
+
+  it("name Antigravity's windows as Gemini's, and keep them out of the automations, which wait for the engine's own reset", () => {
+    const gemini: EngineLimit = { ...claude(95), engine: "antigravity", name: "Antigravity", driver: "antigravity", meter: "Gemini" };
+    expect(limits.limitLine(gemini, NOW)).toBe("Antigravity (Gemini): 95% used · resets 3:40 PM");
+    expect(limits.nearLimitEngines([claude(92), gemini]).map((limit) => limit.engine)).toEqual(["claude"]);
+    expect(limits.resetMarkers([claude(92), gemini], NOW, NOW + 24 * HOUR, NOW).map((marker) => marker.engine)).toEqual(["claude"]);
   });
 
   it("put each known reset in the calendar's range", () => {
@@ -198,6 +205,25 @@ describe("the bars", () => {
     expect(out.querySelector(".sr-only")?.textContent).toBe("Claude: at its limit, resets 3:40 PM");
   });
 
+  it("keep the bars and each window's track grey with room left, orange near the limit and red at it", () => {
+    const glyph = (limit: EngineLimit) => {
+      serve([limit]);
+      const ink = mount(createElement(UsageBars, { engine: "claude" })).querySelector("[data-usage-glyph]")?.getAttribute("class");
+      root!.unmount();
+      return ink;
+    };
+    expect([glyph(windows(38, 10)), glyph(claude(92)), glyph(claude(100, true))]).toEqual([
+      expect.stringContaining("text-ink-tertiary"), expect.stringContaining("text-warning"), expect.stringContaining("text-danger"),
+    ]);
+    const tracks = (limit: EngineLimit) => {
+      const fills = [...mount(createElement(UsageRows, { limit })).querySelectorAll("[data-usage-track]")].map((track) => track.className.match(/bg-[\w-]+/)?.[0]);
+      root!.unmount();
+      return fills;
+    };
+    expect(tracks(windows(92, 20, { blocked: true, usedPercent: 100 }))).toEqual(["bg-danger", "bg-ink-tertiary"]);
+    expect(tracks(windows(95, 20))).toEqual(["bg-warning", "bg-ink-tertiary"]);
+  });
+
   it("open every window in a card on a mouse hover, never on a touch, and keep the card's clicks from the model button", async () => {
     serve([windows(38, 80)]);
     const opened = vi.fn();
@@ -209,7 +235,9 @@ describe("the bars", () => {
     hover(spot, "mouse");
     await wait(HOVER_MS);
     const card = document.querySelector<HTMLElement>("[data-usage-card]")!;
-    expect([...card.querySelectorAll("[data-usage-row]")].map((row) => row.textContent)).toEqual(["5-hour62% leftresets 3:40 PM", "Weekly20% leftresets Mon 9:00 AM"]);
+    expect(card.querySelector("[data-usage-rows] > div")?.textContent).toBe("Claude usagechecked just now");
+    expect([...card.querySelectorAll("[data-usage-row]")].map((row) => row.textContent)).toEqual(["5-hour62% left · resets 3:40 PM", "Weekly20% left · resets Mon 9:00 AM"]);
+    expect([...card.querySelectorAll<HTMLElement>("[data-usage-track]")].map((track) => track.style.width)).toEqual(["38%", "80%"]);
     expect(card.textContent).not.toContain("Check again");
     leave(spot);
     await wait(HOVER_MS);
@@ -219,13 +247,39 @@ describe("the bars", () => {
     hover(spot, "mouse");
     await wait(HOVER_MS);
     const blocked = document.querySelector<HTMLElement>("[data-usage-card]")!;
-    expect(blocked.querySelector('[data-usage-row="5-hour"]')?.textContent).toBe("5-hourAt its limitresets 3:40 PM");
+    expect(blocked.querySelector('[data-usage-row="5-hour"]')?.textContent).toBe("5-hourAt its limit · resets 3:40 PM");
+    expect(blocked.querySelector<HTMLElement>('[data-usage-row="5-hour"] [data-usage-track]')?.style.width).toBe("100%");
     expect(blocked.textContent).toContain("Clears by itself once Claude replies again.");
     fixture.api.mockClear();
     flushSync(() => blocked.querySelector<HTMLButtonElement>("[data-usage-check]")!.click());
     await settle();
     expect(fixture.api).toHaveBeenCalledWith("/api/limit-resets?refresh=1");
+    expect(blocked.querySelector("[data-usage-release]"), "a full window: Try again now could not unblock it").toBeNull();
+    leave(spot);
+    await wait(HOVER_MS);
+
+    flushSync(() => serve([windows(100, 80, { blocked: true, held: true })]));
+    hover(spot, "mouse");
+    await wait(HOVER_MS);
+    const held = document.querySelector<HTMLElement>("[data-usage-card]")!;
+    fixture.api.mockClear();
+    fixture.api.mockImplementation(async () => ({ checkedAt: NOW, engines: [windows(100, 80)] }));
+    // the check above keeps both buttons busy until its read settles
+    await vi.waitFor(() => expect(held.querySelector<HTMLButtonElement>("[data-usage-release]")!.disabled).toBe(false));
+    flushSync(() => held.querySelector<HTMLButtonElement>("[data-usage-release]")!.click());
+    await settle();
+    expect(fixture.api, "Try again now ends the hold (emails 1a1c2500, 1a1c136d)").toHaveBeenCalledWith("/api/limit-resets/release", { method: "POST", body: JSON.stringify({ engine: "claude" }) });
     expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("say how long ago the usage was read", () => {
+    limits.rememberLimits({ checkedAt: NOW - 3 * 60_000, engines: [windows(38, 80)] });
+    expect(mount(createElement(UsageRows, { limit: windows(38, 80) })).querySelector("[data-usage-checked]")?.textContent).toBe("checked 3 min ago");
+  });
+
+  it("say when the usage shown was read, when the latest read failed and kept the one before", () => {
+    limits.rememberLimits({ checkedAt: NOW, engines: [{ ...windows(38, 80), checkedAt: NOW - 12 * 60_000 }] });
+    expect(mount(createElement(UsageRows, { limit: { ...windows(38, 80), checkedAt: NOW - 12 * 60_000 } })).querySelector("[data-usage-checked]")?.textContent).toBe("checked 12 min ago");
   });
 
   it("read limits on their own as a background poll, so a sleeping Cloud home stays asleep", async () => {

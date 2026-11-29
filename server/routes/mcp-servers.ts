@@ -1,10 +1,17 @@
+import { userError, userErrorFields } from "../user-errors.ts";
+import { hostedWorkspaceConfiguration } from "../enterprise.ts";
 import { runsElsewhere, type McpConfig, type McpConfigDeps, type McpConfigResult } from "../host/mcp-config.ts";
 import { McpOAuthError, McpSignInError, mcpCallbackOrigin } from "../mcp-oauth.ts";
-import { isRemoteMcpServer, mcpServerBody, mcpServerServes, parseMcpServerMutation, parseMcpServersImport, parseStoredMcpServer } from "../mcp-registry.ts";
+import { isRemoteMcpServer, mcpServerBody, mcpServerNotFound, mcpServerServes, parseMcpServerMutation, parseMcpServersImport, parseStoredMcpServer, type StoredMcpServer } from "../mcp-registry.ts";
+import type { McpProbeResult } from "../mcp-probe.ts";
+import { isVaultItemId } from "../vault/mcp-keys.ts";
+import { personKey } from "../person-key.ts";
+import type { RequestAuth } from "../request-auth.ts";
 import { toolBudgetOf } from "../tool-budgets.ts";
 import { isLoopbackHost, isProxied, provesSameOrigin, requestOrigin } from "../request-auth.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 import type { json } from "../harness/http.ts";
+import { sessionMember } from "./team-phone.ts";
 
 type ListedMcpServer = { name: string; enabled: boolean; bot?: string; offFor?: readonly string[] };
 
@@ -19,11 +26,32 @@ function botMcpServers(listed: readonly ListedMcpServer[], bot: { id: string; mc
   }));
 }
 
-export interface McpServerRouteDeps extends Pick<McpConfigDeps, "cfg" | "sessions" | "mcpOAuth" | "fallbackPublicUrl" | "savedCustomDomain" | "appCatalog"> {
+/** The Vault items a server arriving in a move may read its `vault:<id>` keys from.
+ * Security: only where whoever may change servers owns every Vault item; on a Team Cloud or a hosted workspace an admin
+ * could otherwise point a server of theirs at a member's saved secret. */
+const vaultKeysOf = (body: unknown, ownsVault: boolean): string[] | undefined => {
+  const keys = (body as { vaultKeys?: unknown } | null)?.vaultKeys;
+  return ownsVault && Array.isArray(keys) ? keys.filter(isVaultItemId) : undefined;
+};
+
+export interface McpServerRouteDeps extends Pick<McpConfigDeps, "cfg" | "sessions" | "mcpOAuth" | "teamConnections" | "cloudHome" | "fallbackPublicUrl" | "savedCustomDomain" | "appCatalog"> {
   config: McpConfig;
   bot(id: string): { id: string; mcpServers?: readonly string[] | null } | null;
   /** Secrets as booleans, sign-in state attached. */
   mcpServerResponse(): { servers: readonly ListedMcpServer[] };
+  /** Whose lent computers this request may test a server on; null: nobody's. */
+  lender?(auth: RequestAuth): string | null;
+  /** A server the person adds that needs their own computer, marked as running on the one of theirs lent now. */
+  place?(server: StoredMcpServer, auth: RequestAuth): Promise<{ ok: true; server: StoredMcpServer } | { ok: false; error: string }>;
+  /** Whoever may change servers here owns every Vault item (not a Team Cloud or a hosted workspace), so a server arriving
+   * in a move may be given the items its `vault:<id>` keys name. */
+  ownsVault?(): boolean;
+  /** Who added a server and what Test found, for the team's connections (server/host/connection-health-host.ts). */
+  connectionHealth?: {
+    added(kind: "mcp", name: string, email: string | null): void;
+    removed(kind: "mcp", name: string): void;
+    tested(name: string, result: McpProbeResult): Promise<void>;
+  };
 }
 
 export function createMcpServerRoutes(deps: McpServerRouteDeps): RouteHandler {
@@ -31,22 +59,24 @@ export function createMcpServerRoutes(deps: McpServerRouteDeps): RouteHandler {
     const hasApps = deps.appCatalog?.hasApps;
     const servers = (body as { servers?: unknown }).servers;
     if (!Array.isArray(servers)) return body;
+    const personal = deps.teamConnections.personMcp();
     return {
       ...body,
       servers: servers.map((server: { name?: unknown }) => {
         const known = typeof server?.name === "string" ? hasApps?.(server.name) : undefined;
-        return { ...server, scope: "team",
+        return { ...server, scope: typeof server.name === "string" && personal.includes(server.name) ? "person" : "team",
           ...(known === undefined ? {} : { hasApps: known }) };
       }),
     };
   };
   const {
-    cfg, sessions, mcpOAuth, fallbackPublicUrl: FALLBACK_PUBLIC_URL,
+    cfg, sessions, mcpOAuth, cloudHome: CLOUD_HOME, fallbackPublicUrl: FALLBACK_PUBLIC_URL,
     mcpServerResponse, savedCustomDomain, config,
   } = deps;
+  const ownsVault = () => deps.ownsVault?.() === true;
   const answer = (res: Parameters<typeof json>[0], send: typeof json, result: McpConfigResult) => "body" in result
     ? send(res, result.status, withServerDetails(result.body))
-    : send(res, result.status, { error: result.error, ...(result.code ? { code: result.code } : {}) });
+    : send(res, result.status, { error: result.error, ...userErrorFields(result), ...(result.code ? { code: result.code } : {}) });
   return async ({ req, res, path, method, auth, json, readBody }) => {
     if (method === "GET" && path === "/api/mcp/servers") {
       return json(res, 200, withServerDetails(mcpServerResponse()));
@@ -54,14 +84,14 @@ export function createMcpServerRoutes(deps: McpServerRouteDeps): RouteHandler {
 
     const budgetOf = /^\/api\/bots\/([\w-]+)\/tool-budget$/.exec(path);
     if (method === "GET" && budgetOf) {
-      if (!deps.bot(budgetOf[1]!)) return json(res, 404, { error: "no such bot" });
+      if (!deps.bot(budgetOf[1]!)) return json(res, 404, userError("serverError.bot.missing"));
       return json(res, 200, { budget: toolBudgetOf(budgetOf[1]!) ?? null });
     }
 
     const ofBot = /^\/api\/bots\/([\w-]+)\/mcp-servers$/.exec(path);
     if (method === "GET" && ofBot) {
       const bot = deps.bot(ofBot[1]!);
-      if (!bot) return json(res, 404, { error: "no such bot" });
+      if (!bot) return json(res, 404, userError("serverError.bot.missing"));
       return json(res, 200, { servers: botMcpServers(mcpServerResponse().servers, bot) });
     }
 
@@ -76,8 +106,13 @@ export function createMcpServerRoutes(deps: McpServerRouteDeps): RouteHandler {
         const name = mcpTest[1]!;
         const result = await config.test(name, {
           signal: controller.signal,
-          person: () => null,
+          person: (url) => {
+            const member = auth.kind === "session" ? sessionMember(auth.session) : null;
+            return member ? deps.teamConnections.people.connection(personKey({ id: "", email: member.member.email }), name, url) : null;
+          },
+          lender: deps.lender?.(auth) ?? null,
         });
+        if ("body" in result && result.status === 200) void deps.connectionHealth?.tested(name, result.body as McpProbeResult).catch(() => {});
         return answer(res, json, result);
       } finally {
         res.off("close", disconnect);
@@ -89,7 +124,7 @@ export function createMcpServerRoutes(deps: McpServerRouteDeps): RouteHandler {
       const [, name, action, flowId] = mcpSignIn;
       const raw = cfg.mcpServers?.[name!];
       const parsed = raw === undefined ? null : parseStoredMcpServer(name!, raw);
-      if (!parsed?.ok) return json(res, 404, { error: "MCP server not found." });
+      if (!parsed?.ok) return json(res, 404, { error: mcpServerNotFound(name!) });
       if (!isRemoteMcpServer(parsed.server)) return json(res, 400, { error: "Only servers reached by URL can be signed in to." });
       if (parsed.server.runsOn) return json(res, 409, { error: runsElsewhere(parsed.server.runsOn) });
       const url = parsed.server.url;
@@ -121,7 +156,7 @@ export function createMcpServerRoutes(deps: McpServerRouteDeps): RouteHandler {
           const remote = auth.kind === "session" && (isProxied(req) || !isLoopbackHost(req.headers.host));
           const origin = remote
             ? mcpCallbackOrigin(provesSameOrigin(req) ? requestOrigin(req) : null,
-              [savedCustomDomain(), FALLBACK_PUBLIC_URL])
+              [CLOUD_HOME?.publicOrigin, hostedWorkspaceConfiguration()?.tenant.origin, savedCustomDomain(), FALLBACK_PUBLIC_URL])
             : null;
           const started = await mcpOAuth.start(name!, url, undefined, owner, { remote, origin });
           if (auth.kind === "session" && !sessions.isLive(auth.session.id)) {
@@ -147,7 +182,11 @@ export function createMcpServerRoutes(deps: McpServerRouteDeps): RouteHandler {
       const name = typeof body?.name === "string" ? body.name : "";
       const parsed = parseMcpServerMutation(name, mcpServerBody(body));
       if (!parsed.ok) return json(res, 400, { error: parsed.error });
-      return answer(res, json, config.add(name, parsed.server));
+      const placed = deps.place ? await deps.place(parsed.server, auth) : { ok: true as const, server: parsed.server };
+      if (!placed.ok) return json(res, 409, { error: placed.error });
+      const added = config.add(name, placed.server, vaultKeysOf(body, ownsVault()));
+      if (added.status < 300) deps.connectionHealth?.added("mcp", name, auth.kind === "session" ? auth.session.email ?? null : null);
+      return answer(res, json, added);
     }
 
     // The {"mcpServers": {...}} block other agent tools write; imported servers stay disabled until enabled.
@@ -163,7 +202,14 @@ export function createMcpServerRoutes(deps: McpServerRouteDeps): RouteHandler {
         }
         if (!text.trim()) return { status: 400, error: "Paste the JSON block first." };
         const parsed = parseMcpServersImport(text);
-        return parsed.ok ? { servers: parsed.servers } : { status: 400, error: parsed.error };
+        if (!parsed.ok) return { status: 400, error: parsed.error };
+        const servers: Record<string, StoredMcpServer> = {};
+        for (const [name, server] of Object.entries(parsed.servers)) {
+          const placed = deps.place ? await deps.place(server, auth) : { ok: true as const, server };
+          if (!placed.ok) return { status: 409, error: placed.error };
+          servers[name] = placed.server;
+        }
+        return { servers };
       }));
     }
 
@@ -173,10 +219,14 @@ export function createMcpServerRoutes(deps: McpServerRouteDeps): RouteHandler {
         return json(res, 415, { error: "content-type must be application/json" });
       }
       const name = mcpServerRoute[1]!;
-      if (method === "DELETE") return answer(res, json, config.remove(name));
+      if (method === "DELETE") {
+        const removed = config.remove(name);
+        if (removed.status < 300) deps.connectionHealth?.removed("mcp", name);
+        return answer(res, json, removed);
+      }
       const body = await readBody(req);
       const current = cfg.mcpServers ?? {};
-      if (!Object.hasOwn(current, name)) return json(res, 404, { error: "MCP server not found." });
+      if (!Object.hasOwn(current, name)) return json(res, 404, { error: mcpServerNotFound(name) });
       const existing = parseStoredMcpServer(name, current[name]);
       if (!existing.ok) return json(res, 400, { error: existing.error });
       if (method === "PATCH") {
@@ -186,9 +236,10 @@ export function createMcpServerRoutes(deps: McpServerRouteDeps): RouteHandler {
         }
         return answer(res, json, key === "enabled" ? config.setEnabled(name, body.enabled) : config.setApps(name, body.apps));
       }
-      const parsed = parseMcpServerMutation(name, body, existing.server);
+      const { vaultKeys: _keys, ...fields } = (body ?? {}) as Record<string, unknown>;
+      const parsed = parseMcpServerMutation(name, fields, existing.server);
       if (!parsed.ok) return json(res, 400, { error: parsed.error });
-      return answer(res, json, config.replace(name, parsed.server));
+      return answer(res, json, config.replace(name, parsed.server, vaultKeysOf(body, ownsVault())));
     }
     return PASS;
   };

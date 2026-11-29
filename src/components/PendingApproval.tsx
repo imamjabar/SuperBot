@@ -1,15 +1,13 @@
 import { memo, useState, type ReactNode } from "react";
-import { ChevronDown, Send, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ChevronDown, Monitor, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useStore, type Bot, type Message } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { t, tFromServer } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 import { SkillRequestPreview } from "@/components/SkillRequestPreview";
-import { titledCard, toolLabel } from "@/lib/approval-outcome";
-import { isProfileApproval, isRoutineApproval, isSkillApproval, pendingApprovals, type Pending } from "@/lib/pending-approvals";
-export { isProfileApproval, isRoutineApproval, isSkillApproval, pendingApprovals, type Pending };
-import { ASK_QUIET_ANSWER, ASK_QUIET_BUTTON, ASK_SECONDARY_BUTTON, AskDetail, AskHeader, askPrimary, type Asker } from "./AskCard";
-import { outboundSummary } from "@/lib/approval-summary";
+import { titledCard, titledCardAction, toolLabel } from "./ApprovalCard";
+import { ASK_DARK_PRIMARY, ASK_QUIET_ANSWER, ASK_QUIET_BUTTON, ASK_SECONDARY_BUTTON, AskDetail, AskHeader, AskKickerRow, askPrimary, type Asker } from "./AskCard";
+import { approvalDetailText, outboundSummary } from "@/lib/approval-summary";
 import { reviewedSkillSha256 } from "../../shared/skill-request";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { useInboxOrigin } from "./InboxLine";
@@ -21,13 +19,60 @@ interface ApprovalLabels {
   [tool: string]: LocaleKey;
 }
 
+export interface Pending {
+  message: Message;
+  requestId: string;
+  tool: string;
+  allowKey?: string;
+  allowSession?: boolean;
+  commandAllowlist?: { command: string; cwd: string; providerInstanceId: string };
+  detail: string;
+  held?: string;
+  heldCode?: string;
+}
+
+/** Security: the persisted payload is the marker; provider-authored tool names can collide with ours. */
+export function isRoutineApproval(pending: Pending): boolean {
+  return Boolean(pending.message.card?.routineRequest);
+}
+
+export function isSkillApproval(pending: Pending): boolean {
+  return Boolean(pending.message.card?.skillRequest);
+}
+
+export function isProfileApproval(pending: Pending): boolean {
+  return Boolean(pending.message.card?.profileRequest);
+}
+
+export function pendingApprovals(messages: Message[]): Pending[] {
+  return messages
+    // A routine card left open from before Triggers v2 can't be confirmed: trigger changes apply on their own.
+    .filter((m) => m.kind === "options" && m.card?.requestId && m.card.tool && !m.card.answered && !m.card.dismissed && !m.card.expired && !m.card.routineRequest)
+    .map((m) => ({
+      message: m,
+      requestId: m.card!.requestId!,
+      tool: m.card!.tool!,
+      allowKey: m.card!.allowKey,
+      allowSession: m.card!.allowSession,
+      commandAllowlist: m.card!.commandAllowlist,
+      detail: approvalDetailText(m.card!),
+      held: m.card!.held,
+      heldCode: m.card!.heldCode,
+    }));
+}
+
 export function spokenApprovalPrompt(pending: Pending, requester: string): string {
   const turnOn = computerAskWords(pending.message.card, requester);
   if (turnOn) return `${turnOn.line}. ${turnOn.reason}`;
   const ask = yourComputerAsk(pending.message.card, requester);
   if (ask) return `${requester}: ${ask.line}`;
   const card = pending.message.card;
-  if (card && titledCard(card)) return `${requester}: ${card.title} Review the details and choose ${card.options[0]} or ${card.options[1] ?? "Cancel"}.`;
+  if (card && titledCard(card)) return t("approval.voice.titled", {
+    requester,
+    title: card.title,
+    allow: titledCardAction(card),
+    cancel: t("approval.action.cancel"),
+  });
   const isSkillRequest = isSkillApproval(pending);
   const isProfileRequest = isProfileApproval(pending);
   if (isSkillRequest) {
@@ -45,7 +90,7 @@ export function spokenApprovalPrompt(pending: Pending, requester: string): strin
     const title = pending.message.card?.title.trim() || t("approval.voice.defaultUpdateProfile");
     return t("approval.voice.profile", { requester, title });
   }
-  return t("approval.voice.command", { requester, tool: toolLabel(pending.tool), detail: pending.detail });
+  return t("approval.voice.command", { requester, tool: toolLabel(pending.tool), detail: card ? approvalDetailText(card) : pending.detail });
 }
 
 function label(pending: Pending): string {
@@ -87,7 +132,7 @@ function approvalWords(pending: Pending, botName?: string): { line: string; summ
   const turnOn = computerAskWords(card, botName ?? t("approval.someone"));
   if (turnOn) return { line: turnOn.line, summary: turnOn.why ?? turnOn.reason, ...(turnOn.why ? { note: turnOn.reason } : {}), detail: "" };
   const ask = yourComputerAsk(card, botName ?? t("approval.someone"));
-  const detail = (pending.commandAllowlist?.command ?? ask?.detail ?? pending.detail).trim();
+  const detail = (pending.commandAllowlist?.command ?? ask?.detail ?? (card ? approvalDetailText(card) : pending.detail)).trim();
   if (outbound) return { line: outbound.headline, ...(outbound.summary ? { summary: outbound.summary } : {}), detail };
   if (ask) return { line: ask.line, detail };
   if (card?.mcpRequest || card?.lendingLift) return { line: card.title, inline: detail, detail };
@@ -129,6 +174,7 @@ export const PendingApprovalPanel = memo(function PendingApprovalPanel({
   const detailsId = `approval-details-${pending.requestId}`;
   const hidden = detail && detail !== inline ? detail : "";
   const skill = pending.message.card?.skillRequest;
+  const placeCard = Boolean(pending.message.card?.computerAsk);
   return (
     <div
       role="region"
@@ -141,19 +187,19 @@ export const PendingApprovalPanel = memo(function PendingApprovalPanel({
               ? t("approval.aria.pendingProfile")
               : t("approval.aria.pending")
       }
-      data-ask-card="approval"
-      className="px-4 pb-3.5 pt-3"
+      data-ask-card="approval" data-look="approval-card" data-shell={placeCard ? "kicker" : undefined}
+      className={placeCard ? "px-4 pb-4 pt-3.5" : "px-4 pb-3.5 pt-3"}
     >
       <div className="flex min-w-0 items-center gap-2" aria-live="polite">
         <div className="min-w-0 flex-1">
-          {asker ? pending.message.inbox?.origin ? <CopyHeader message={pending.message} asker={asker} line={line} /> : <AskHeader asker={asker} line={line} /> : (
-            <div className="flex items-center gap-1.5 text-small leading-[18px] text-ink-secondary">
+          {placeCard ? <AskKickerRow kicker={{ icon: <Monitor />, label: line }} /> : asker ? pending.message.inbox?.origin ? <CopyHeader message={pending.message} asker={asker} line={line} /> : <AskHeader asker={asker} line={line} /> : (
+            <div className="flex items-center gap-1.5 text-[13px] leading-[18px] text-ink-secondary">
               <ShieldCheck size={15} className="shrink-0" aria-hidden="true" /><span className="min-w-0 truncate">{line}</span>
             </div>
           )}
         </div>
         {count > 1 && (
-          <span className="shrink-0 rounded-full bg-ink/[0.06] px-2 text-caption leading-5 tabular-nums text-ink-secondary">
+          <span className="shrink-0 rounded-full bg-ink/[0.06] px-2 text-[12px] leading-5 tabular-nums text-ink-secondary">
             {t("approval.position", { index: index + 1, count })}
           </span>
         )}
@@ -171,16 +217,16 @@ export const PendingApprovalPanel = memo(function PendingApprovalPanel({
           </button>
         )}
       </div>
-      {summary && <p dir="auto" className="mt-1.5 break-words text-body font-medium leading-[22px] text-ink">{summary}</p>}
+      {summary && <p dir="auto" className={cn("break-words text-[15px] leading-[22px] text-ink", placeCard ? "mt-2 font-semibold" : "mt-1.5 font-medium")}>{summary}</p>}
       {inline && <AskDetail text={inline} mono label={t("approval.aria.reviewDetails")} />}
-      {note && <p dir="auto" data-computer-ask-reason className="mt-1 break-words text-small leading-[18px] text-ink-secondary">{note}</p>}
+      {note && <p dir="auto" data-computer-ask-reason className="mt-1 break-words text-[13px] leading-[18px] text-ink-secondary">{note}</p>}
       {heldNote && (outbound ? (
-        <p className="mt-2 flex items-center gap-1.5 text-small leading-[18px] text-warning">
+        <p className="mt-2 flex items-center gap-1.5 text-[13px] leading-[18px] text-warning">
           <Send size={13} aria-hidden="true" className="shrink-0" />
           <span title={heldNote}>{t("approval.compact.maySend")}</span>
         </p>
       ) : (
-        <p className="mt-2 flex items-start gap-1.5 text-small leading-[18px] text-warning">
+        <p className="mt-2 flex items-start gap-1.5 text-[13px] leading-[18px] text-warning">
           <TriangleAlert size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
           <span>{heldNote}</span>
         </p>
@@ -189,7 +235,7 @@ export const PendingApprovalPanel = memo(function PendingApprovalPanel({
       <div id={detailsId} hidden={!open} className="mt-3 space-y-2">
         {hidden && (
           <pre tabIndex={0} aria-label={t("approval.aria.reviewDetails")}
-            className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-ink/[0.045] px-3 py-2 font-mono text-caption leading-[18px] text-ink-secondary">
+            className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-ink/[0.045] px-3 py-2 font-mono text-[12px] leading-[18px] text-ink-secondary">
             {hidden}
           </pre>
         )}
@@ -256,18 +302,19 @@ export function PendingApprovalActions({
           {t("computerAsk.action.notNow")}
         </button>
         {turnOn.turnOn && (
-          <button key="allow" {...marked("allow")} type="button" onClick={() => decide("allow")} className={allow.className} style={allow.style}>{turnOn.turnOn}</button>
+          <button key="allow" {...marked("allow")} type="button" onClick={() => decide("allow")} className={ASK_DARK_PRIMARY}>{turnOn.turnOn}</button>
         )}
       </>
     );
   }
   const always = durableRequest ? null
     : bot && pending.allowKey
-      ? { name: t("approval.action.alwaysAllow"), hint: t("approval.action.stopAsking", { name: bot.name, key: pending.allowKey }), run: () => decide("allow", true) }
+      ? { label: t("approval.action.alwaysAllow"), name: t("approval.action.alwaysAllow"), hint: t("approval.action.stopAsking", { name: bot.name, key: pending.allowKey }), run: () => decide("allow", true) }
       : canRememberCommand && pending.commandAllowlist
-        ? { name: t("approval.action.alwaysAllowCommand"), hint: t("approval.action.alwaysAllowCommandHint", { cwd: pending.commandAllowlist.cwd }), run: () => decide("allow", false, true) }
+        ? { label: t("approval.action.alwaysAllow"), name: t("approval.action.alwaysAllowCommand"), hint: t("approval.action.alwaysAllowCommandHint", { cwd: pending.commandAllowlist.cwd }), run: () => decide("allow", false, true) }
         : !pending.allowKey && pending.allowSession
-          ? { name: t("approval.action.alwaysAllowSession"), hint: t("approval.action.alwaysAllowSessionHint"), run: () => decide("allow", true) }
+          // Nothing is saved for this one: it lasts while the AI's session does, and the button says so.
+          ? { label: t("approval.action.allowSession"), name: t("approval.action.allowSession"), hint: t("approval.action.alwaysAllowSessionHint"), run: () => decide("allow", true) }
           : null;
   const more = showMore && !durableRequest ? [
     <button key="cancel" type="button" onClick={onCancelTurn} className={ASK_QUIET_ANSWER}>
@@ -284,7 +331,7 @@ export function PendingApprovalActions({
         title={always.hint}
         className={ASK_QUIET_ANSWER}
       >
-        {t("approval.action.alwaysAllow")}
+        {always.label}
       </button>
     ),
     <button
@@ -306,7 +353,7 @@ export function PendingApprovalActions({
       className={allow.className}
       style={allow.style}
     >
-      {titled ? pending.message.card?.options[0] : isSkillRequest
+      {titled && pending.message.card ? titledCardAction(pending.message.card) : isSkillRequest
         ? pending.message.card?.skillRequest?.action === "update"
           ? t("approval.action.update")
           : t("approval.action.enable")

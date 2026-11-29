@@ -1,28 +1,29 @@
 import { canManage, canReach } from "./peer-roster.ts";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { MOVE_BOT_FIELDS, moveKindsRoute, type MoveKindsDeps } from "./cloud-send-kinds.ts";
 import { chiefLevel, readTeamRolesWith } from "./chief-level.ts";
 import { DATA_DIR } from "./config.ts";
 import type { ModelSelection } from "./contracts.ts";
 import { defaultBotPatchRefusal, ensureDefaultBot } from "./default-bot.ts";
-import { LEGACY_DEFAULT_BOT_NAMES } from "../shared/default-bot.ts";
 import * as mdb from "./message-db.ts";
 import { Store, type BotRecord } from "./store.ts";
 import { availableTools, catalogProfileFromEnv } from "./drivers/agents-catalog.ts";
 import { createBrief } from "./host/brief.ts";
 
 const selection = (): ModelSelection => ({ instanceId: "claude", model: "claude-sonnet-5" });
-const placeDefaultBots = (store: Store) => store.bots.filter((bot) => bot.defaultBot && !bot.defaultBot.person);
+const placeMausBots = (store: Store) => store.bots.filter((bot) => bot.defaultBot && !bot.defaultBot.person);
 const intros = (store: Store, bot: BotRecord) => (bot.tasks ?? []).flatMap((task) => store.messagesFor(task.threadId)).filter((message) => message.helperIntro);
 const boot = (store: Store) => ensureDefaultBot(store, { dataDir: DATA_DIR });
 /** Who the daily brief comes from, as the server picks it. */
 const briefChief = (store: Store) => createBrief({ store, dataDir: DATA_DIR, hosted: false, watching: () => true, mainThread: (id) => store.bot(id)?.threadId,
   threadBusy: () => false, notify: () => {}, runs: () => [], needsYou: () => [], engineName: () => "Claude", hostTimeZone: () => "UTC", language: () => undefined, session: () => null,
   address: () => undefined, failRun: () => {}, keep: () => {}, items: () => null }).chief();
-/** A new install from before the default bot was marked: its first bot used the legacy name in silver, made its Chief. */
+/** A new install from before MausBot was marked: its first bot was MausBot in silver, made its Chief. */
 function seededBefore(store: Store): BotRecord {
-  const seeded = store.createBot({ name: LEGACY_DEFAULT_BOT_NAMES[0]!, color: "silver" });
+  const seeded = store.createBot({ name: "SuperBot", color: "silver" });
   store.setChiefOfStaff(seeded.id);
   return seeded;
 }
@@ -40,12 +41,12 @@ describe("SuperBot, every person's helper", () => {
     again.seedIfEmpty();
     boot(again);
     expect(again.bots).toHaveLength(1);
-    const maus = placeDefaultBots(again)[0]!;
+    const maus = placeMausBots(again)[0]!;
     expect(maus).toMatchObject({ name: "SuperBot", color: "chrome", chiefOfStaff: true, defaultBot: {} });
     expect(intros(again, maus)).toHaveLength(1);
   });
 
-  it("leaves a Team Cloud member's SuperBot uncrowned: it reaches no bot everyone sees, so a crown would promise work it can't hand on", () => {
+  it("leaves a Team Cloud member's SuperBot uncrowned: only its person's own requests reach a bot everyone sees, and it manages none", () => {
     const store = new Store(selection);
     store.seedIfEmpty({ defaultBot: false });
     const own = ensureDefaultBot(store, { dataDir: DATA_DIR, person: "ada@acme.test", team: "Acme" })!;
@@ -69,7 +70,7 @@ describe("SuperBot, every person's helper", () => {
     expect(intros(store, maus)).toHaveLength(1);
     const restarted = new Store(selection);
     boot(restarted);
-    expect(placeDefaultBots(restarted).map((bot) => bot.id)).toEqual([maus.id]);
+    expect(placeMausBots(restarted).map((bot) => bot.id)).toEqual([maus.id]);
     expect(restarted.bots).toHaveLength(3);
     expect(restarted.bots.filter((bot) => bot.chiefOfStaff).map((bot) => bot.id)).toEqual([chief.id]);
   });
@@ -94,41 +95,11 @@ describe("SuperBot, every person's helper", () => {
     expect(intros(new Store(selection), new Store(selection).bot(seeded.id)!)).toHaveLength(1);
   });
 
-  it("keeps the colour the person gave an adopted SuperBot and renames a legacy default name to SuperBot", () => {
+  it("keeps the colour the person gave an adopted SuperBot", () => {
     const store = new Store(selection);
     const seeded = seededBefore(store);
     store.patchBot(seeded.id, { color: "blue" });
-    expect(boot(store)).toMatchObject({ id: seeded.id, name: "SuperBot", color: "blue" });
-  });
-
-  it("migrates an existing default bot still under the legacy name to SuperBot once, leaves renamed and non-default bots alone, and is idempotent", () => {
-    const store = new Store(selection);
-    const legacyName = LEGACY_DEFAULT_BOT_NAMES[0]!;
-    const place = store.createBot({ name: legacyName, color: "chrome" }, { seedMessages: false });
-    store.patchBot(place.id, { defaultBot: {} });
-    const renamed = store.createBot({ name: "Jarvis", color: "blue" }, { seedMessages: false });
-    store.patchBot(renamed.id, { defaultBot: { person: "ada@example.com" } });
-    const memberLegacy = store.createBot({ name: legacyName, color: "chrome" }, { seedMessages: false });
-    store.patchBot(memberLegacy.id, { defaultBot: { person: "bea@example.com" } });
-    const ordinary = store.createBot({ name: legacyName, color: "teal" }, { seedMessages: false });
-
-    const first = boot(store)!;
-    expect(first.id).toBe(place.id);
-    expect(first.name).toBe("SuperBot");
-    const persisted = new Store(selection);
-    expect(persisted.bot(place.id)?.name).toBe("SuperBot");
-    expect(persisted.bot(renamed.id)?.name).toBe("Jarvis");
-    expect(persisted.bot(memberLegacy.id)?.name).toBe("SuperBot");
-    expect(persisted.bot(ordinary.id)?.name).toBe(legacyName);
-
-    let patchCalls = 0;
-    const originalPatch = persisted.patchBot.bind(persisted);
-    persisted.patchBot = ((id, patch) => {
-      patchCalls += 1;
-      return originalPatch(id, patch);
-    }) as typeof persisted.patchBot;
-    expect(boot(persisted)).toMatchObject({ id: place.id, name: "SuperBot" });
-    expect(patchCalls).toBe(0);
+    expect(boot(store)).toMatchObject({ id: seeded.id, color: "blue" });
   });
 
   it("makes SuperBot the Chief of a place that has none, so the brief has someone to come from", () => {
@@ -172,6 +143,37 @@ describe("SuperBot, every person's helper", () => {
     expect(briefChief(restarted)?.id).toBe(maus.id);
   });
 
+  it("shows a hidden SuperBot again after a profile rename or a department move", () => {
+    const store = new Store(selection);
+    const maus = boot(store)!;
+    const hiddenAfter = (change: () => unknown) => {
+      store.patchBot(maus.id, { sidebarHidden: true });
+      change();
+      return store.bot(maus.id)?.sidebarHidden;
+    };
+    expect(hiddenAfter(() => store.patchBotProfile(maus.id, { title: "Helper" }))).toBe(true);
+    expect(hiddenAfter(() => store.patchBotProfile(maus.id, { name: "Nova" }))).toBe(false);
+    expect(hiddenAfter(() => store.setBotsSection([maus.id], "Work"))).toBe(false);
+    expect(hiddenAfter(() => store.setBotsSection([maus.id], "Work"))).toBe(true);
+    expect(hiddenAfter(() => store.updateTeamMembers("Work", [], [maus.id]))).toBe(false);
+    expect(hiddenAfter(() => store.updateTeamMembers("Work", [maus.id], []))).toBe(false);
+  });
+
+  it("shows a hidden SuperBot again after its department is deleted or a reviewed setup renames it", () => {
+    const store = new Store(selection);
+    const maus = boot(store)!;
+    store.setBotsSection([maus.id], "Work");
+    store.patchBot(maus.id, { sidebarHidden: true });
+    expect(store.deleteSection("Work")).toBeUndefined();
+    expect(store.bot(maus.id)?.sidebarHidden).toBe(false);
+    store.patchBot(maus.id, { sidebarHidden: true });
+    store.applyTeamSetup({ version: 1, requestId: "setup-rename", botId: maus.id, threadId: maus.threadId,
+      reason: "Requested", createdAt: 1, requesterRevision: "fixture", newTeams: [], operations: [
+        { action: "update", botId: maus.id, fields: { name: "Nova" } },
+      ] });
+    expect(store.bot(maus.id)).toMatchObject({ name: "Nova", sidebarHidden: false });
+  });
+
   it("knows a renamed SuperBot by its mark: no second one on update, Chief tools kept", () => {
     const store = new Store(selection);
     store.createBot({ name: "Writer" });
@@ -181,7 +183,7 @@ describe("SuperBot, every person's helper", () => {
     store.patchBot(maus.id, { name: "Jarvis", color: "blue" });
     const restarted = new Store(selection);
     boot(restarted);
-    expect(placeDefaultBots(restarted).map((bot) => [bot.id, bot.name])).toEqual([[maus.id, "Jarvis"]]);
+    expect(placeMausBots(restarted).map((bot) => [bot.id, bot.name])).toEqual([[maus.id, "Jarvis"]]);
     expect(chiefLevel(restarted.bot(maus.id))).toBe(true);
     expect(restarted.bots).toHaveLength(3);
   });
@@ -219,16 +221,29 @@ describe("SuperBot, every person's helper", () => {
     const other = store.createBot({ name: "Writer" });
     expect(() => store.deleteBot(maus.id)).toThrow(/SuperBot can't be deleted or archived/);
     expect(store.bot(maus.id)).toBeTruthy();
-    expect(defaultBotPatchRefusal(maus, { hidden: true })).toMatch(/Show SuperBot in the sidebar/);
-    expect(defaultBotPatchRefusal(other, { sidebarHidden: true })).toMatch(/Only SuperBot/);
+    expect(defaultBotPatchRefusal(maus, { hidden: true })).toMatch(/Show MausBot in the sidebar/);
+    expect(defaultBotPatchRefusal(other, { sidebarHidden: true })).toMatch(/Only MausBot/);
     expect(defaultBotPatchRefusal(maus, { sidebarHidden: "yes" })).toBe("sidebarHidden must be true or false");
     expect(defaultBotPatchRefusal(maus, { sidebarHidden: true })).toBeNull();
     store.patchBot(maus.id, { sidebarHidden: true });
     const restarted = new Store(selection);
     boot(restarted);
-    expect(placeDefaultBots(restarted).map((bot) => [bot.id, bot.sidebarHidden])).toEqual([[maus.id, true]]);
+    expect(placeMausBots(restarted).map((bot) => [bot.id, bot.sidebarHidden])).toEqual([[maus.id, true]]);
     restarted.patchBot(maus.id, { sidebarHidden: false });
     expect(new Store(selection).bot(maus.id)?.sidebarHidden).toBe(false);
+  });
+
+  it("demotes to a regular bot on defaultBot: null, then it can be deleted", () => {
+    const store = new Store(selection);
+    const maus = boot(store)!;
+    const other = store.createBot({ name: "Writer" });
+    expect(defaultBotPatchRefusal(maus, { defaultBot: {} })).toMatch(/only be cleared/);
+    expect(defaultBotPatchRefusal(maus, { defaultBot: null })).toBeNull();
+    expect(defaultBotPatchRefusal(other, { defaultBot: null })).toBeNull();
+    store.patchBot(maus.id, { defaultBot: undefined });
+    expect(store.bot(maus.id)?.defaultBot).toBeUndefined();
+    expect(() => store.deleteBot(maus.id)).not.toThrow();
+    expect(store.bot(maus.id)).toBeNull();
   });
 
   it("is never made twice for one place, even once its mark is gone", () => {
@@ -245,7 +260,7 @@ describe("SuperBot, every person's helper", () => {
     const second = store.createBot({ name: "SuperBot 2" });
     store.patchBot(second.id, { defaultBot: {} });
     expect(boot(store)?.id).toBe(first.id);
-    expect(placeDefaultBots(store).map((bot) => bot.id)).toEqual([first.id]);
+    expect(placeMausBots(store).map((bot) => bot.id)).toEqual([first.id]);
   });
 
   it("gives each Team Cloud member their own private SuperBot, and the team no SuperBot of its own", () => {
@@ -279,4 +294,118 @@ describe("SuperBot, every person's helper", () => {
     expect(tools(admin)).toContain("create_bot");
   });
 
+  describe("moves", () => {
+    const OWNER = { person: "p_owner0000000000000000", name: "Amit" };
+    const deps = (store: Store): MoveKindsDeps => ({ dataDir: DATA_DIR, store, routines: () => null, calls: () => null, webhooks: () => null, appEvents: () => null,
+      claudeCodeSkills: () => [], instanceExists: () => true, owner: () => OWNER, ownRoutine: () => {} } as unknown as MoveKindsDeps);
+    async function arrive(store: Store, id: string, record: Record<string, unknown>, computer?: string, extra: Record<string, unknown> = {}) {
+      let status = 0;
+      await moveKindsRoute(deps(store), { path: "/api/cloud-send/kind", method: "PUT", url: new URL("http://127.0.0.1/api/cloud-send/kind"), auth: {} as never, req: {} as never,
+        res: { setHeader() {} } as never, json: ((_res: unknown, code: number) => { status = code; }) as never,
+        readBody: (async () => ({ v: 1, key: `bot:${id}`, dataDir: "/Users/amit/.openmausbot", record, ...(computer ? { computer } : {}), ...extra })) as never });
+      return status;
+    }
+    const fields = (bot: Record<string, unknown>) => Object.fromEntries(MOVE_BOT_FIELDS.map((name) => [name, bot[name] ?? null]));
+
+    it("leaves My Cloud exactly one SuperBot when this computer's arrives: My Cloud's unused one is archived, whatever order the Chief comes in", async () => {
+      const cloud = new Store(selection);
+      cloud.seedIfEmpty();
+      boot(cloud);
+      const starter = placeMausBots(cloud)[0]!;
+      const arrivingMaus = cloud.createBot({ name: "SuperBot" }, { id: "desk-maus-000001", seedMessages: false });
+      expect(await arrive(cloud, arrivingMaus.id, fields({ defaultBot: {}, sidebarHidden: true, welcomed: true }))).toBe(200);
+      expect(placeMausBots(cloud).map((bot) => bot.id)).toEqual([arrivingMaus.id]);
+      expect(cloud.bot(arrivingMaus.id)).toMatchObject({ sidebarHidden: true, welcomed: true });
+      expect(cloud.bot(starter.id)).toMatchObject({ chiefOfStaff: true });
+      expect(cloud.bot(starter.id)?.hidden).toBeFalsy();
+      const pixel = cloud.createBot({ name: "Pixel" }, { id: "desk-chief-00001", seedMessages: false });
+      expect(await arrive(cloud, pixel.id, fields({ chiefOfStaff: true }))).toBe(200);
+      expect(cloud.bot(starter.id)).toMatchObject({ hidden: true });
+      expect(cloud.bot(starter.id)?.defaultBot).toBeUndefined();
+      expect(cloud.bots.filter((bot) => bot.chiefOfStaff).map((bot) => bot.id)).toEqual([pixel.id]);
+      expect(placeMausBots(cloud).map((bot) => bot.id)).toEqual([arrivingMaus.id]);
+    });
+
+    it("still makes one SuperBot on My Cloud when this computer's arrives renamed and with its own picture", async () => {
+      const cloud = new Store(selection);
+      cloud.seedIfEmpty();
+      boot(cloud);
+      const starter = placeMausBots(cloud)[0]!;
+      cloud.patchBot(starter.id, { name: "Starter" });
+      const arriving = cloud.createBot({ name: "Jarvis" }, { id: "desk-maus-000003", seedMessages: false });
+      cloud.patchBot(arriving.id, { avatarUrl: "/api/attachments/jarvis.png", avatarCrop: "circle" });
+      expect(await arrive(cloud, arriving.id, fields({ defaultBot: {}, welcomed: true }))).toBe(200);
+      expect(placeMausBots(cloud).map((bot) => [bot.id, bot.name, bot.avatarUrl])).toEqual([[arriving.id, "Jarvis", "/api/attachments/jarvis.png"]]);
+      expect(cloud.bot(starter.id)?.defaultBot).toBeUndefined();
+    });
+
+    it("keeps a My Cloud SuperBot someone already used as the SuperBot, and the arriving one becomes an ordinary bot named for its computer (email 1a1c22b6)", async () => {
+      const cloud = new Store(selection);
+      cloud.seedIfEmpty();
+      const theirs = boot(cloud)!;
+      cloud.appendMessage(theirs.threadId, { role: "user", kind: "text", text: "Hi" });
+      const arriving = cloud.createBot({ name: "SuperBot" }, { id: "desk-maus-000002", seedMessages: false });
+      expect(await arrive(cloud, arriving.id, fields({ defaultBot: {}, sidebarHidden: true }), "Amit's MacBook")).toBe(200);
+      expect(placeMausBots(cloud).map((bot) => bot.id)).toEqual([theirs.id]);
+      expect(cloud.bot(theirs.id)).toMatchObject({ name: "SuperBot", chiefOfStaff: true });
+      expect(cloud.bot(theirs.id)?.hidden).toBeFalsy();
+      const moved = cloud.bot(arriving.id)!;
+      expect(moved).toMatchObject({ name: "SuperBot (from Amit's MacBook)" });
+      expect([moved.defaultBot, moved.sidebarHidden, moved.hidden]).toEqual([undefined, undefined, undefined]);
+      expect(defaultBotPatchRefusal(moved, { hidden: true })).toBeNull();
+      expect(defaultBotPatchRefusal(cloud.bot(theirs.id), { hidden: true })).toContain("can't be deleted or archived");
+      expect(boot(cloud)?.id).toBe(theirs.id);
+      // A Mac SuperBot that was the Chief there doesn't take the crown from the one kept here.
+      const chief = cloud.createBot({ name: "SuperBot" }, { id: "desk-maus-000006", seedMessages: false });
+      expect(await arrive(cloud, chief.id, fields({ defaultBot: {}, chiefOfStaff: true }), "Amit's MacBook")).toBe(200);
+      expect(cloud.bots.filter((bot) => bot.chiefOfStaff).map((bot) => bot.id)).toEqual([theirs.id]);
+      // Nor on a later pass that sends only its Chief fields: the computer it comes from says it is the MausBot there.
+      expect(await arrive(cloud, chief.id, { chiefOfStaff: true, managedSections: ["General"] }, "Amit's MacBook", { sourceDefault: true })).toBe(200);
+      expect(cloud.bots.filter((bot) => bot.chiefOfStaff).map((bot) => bot.id)).toEqual([theirs.id]);
+      expect(placeMausBots(cloud).map((bot) => bot.id)).toEqual([theirs.id]);
+      // Nor from a Chief here that is not the MausBot.
+      const lee = cloud.createBot({ name: "Lee" }, { id: "cloud-lee-000008", seedMessages: false });
+      cloud.setChiefOfStaff(lee.id);
+      const third = cloud.createBot({ name: "SuperBot" }, { id: "desk-maus-000009", seedMessages: false });
+      expect(await arrive(cloud, third.id, fields({ defaultBot: {}, chiefOfStaff: true, managedSections: ["General"] }), "Amit's MacBook")).toBe(200);
+      expect(cloud.bots.filter((bot) => bot.chiefOfStaff).map((bot) => bot.id)).toEqual([lee.id]);
+      // A Chief that is not a MausBot takes the crown.
+      const ada = cloud.createBot({ name: "Ada" }, { id: "desk-ada-000007", seedMessages: false });
+      expect(await arrive(cloud, ada.id, { chiefOfStaff: true }, "Amit's MacBook")).toBe(200);
+      expect(cloud.bots.filter((bot) => bot.chiefOfStaff).map((bot) => bot.id)).toEqual([ada.id]);
+    });
+
+    it("keeps a used SuperBot here and leaves a renamed arriving one its own name, or names an unknown computer plainly", async () => {
+      const cloud = new Store(selection);
+      const theirs = boot(cloud)!;
+      cloud.patchBot(theirs.id, { soul: "Answer in French." });
+      const jarvis = cloud.createBot({ name: "Jarvis" }, { id: "desk-maus-000004", seedMessages: false });
+      expect(await arrive(cloud, jarvis.id, fields({ defaultBot: {} }), "Amit's MacBook")).toBe(200);
+      expect(cloud.bot(jarvis.id)).toMatchObject({ name: "Jarvis" });
+      expect(cloud.bot(jarvis.id)?.defaultBot).toBeUndefined();
+      const unnamed = cloud.createBot({ name: "SuperBot" }, { id: "desk-maus-000005", seedMessages: false });
+      expect(await arrive(cloud, unnamed.id, fields({ defaultBot: {} }))).toBe(200);
+      expect(cloud.bot(unnamed.id)).toMatchObject({ name: "SuperBot (from another computer)" });
+      expect(placeMausBots(cloud).map((bot) => bot.id)).toEqual([theirs.id]);
+    });
+
+    it("comes home to exactly the one SuperBot My Cloud had, and makes none", () => {
+      const cloud = new Store(selection);
+      cloud.seedIfEmpty();
+      const mausOnCloud = boot(cloud)!;
+      cloud.patchBot(mausOnCloud.id, { name: "Jarvis", sidebarHidden: true });
+      const backup = readFileSync(join(DATA_DIR, "bots.json"), "utf8");
+      for (const file of ["bots.json", "default-bot.json"]) rmSync(join(DATA_DIR, file), { force: true });
+      const desk = new Store(selection);
+      desk.seedIfEmpty();
+      boot(desk);
+      rmSync(join(DATA_DIR, "bots.json"));
+      writeFileSync(join(DATA_DIR, "bots.json"), backup);
+      const home = new Store(selection);
+      home.seedIfEmpty();
+      boot(home);
+      expect(home.bots.map((bot) => bot.id)).toEqual([mausOnCloud.id]);
+      expect(placeMausBots(home)[0]).toMatchObject({ name: "Jarvis", sidebarHidden: true });
+    });
+  });
 });

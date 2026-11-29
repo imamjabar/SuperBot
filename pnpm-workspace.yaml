@@ -1,24 +1,27 @@
+# pnpm 11 reads allowBuilds, pnpm 10 reads onlyBuiltDependencies — keep both
+# so either version runs the postinstalls this project actually needs.
 # A packages list is required for `pnpm list` (electron-builder's collector).
 packages:
   - "."
   - "apps/docs"
-# Packaging fetches optional binaries for both desktop CPU targets.
+  - "cloudflare/control-plane"
+# Packaging fetches optional binaries for both desktop CPU targets. This lived
+# in package.json's "pnpm" field, which pnpm 10.33 ignores — it printed a
+# warning on every command and, more to the point, silently was not applied.
 supportedArchitectures:
   cpu:
     - arm64
     - x64
 allowBuilds:
-  electron-nightly: true # postinstall downloads the Electron dist
+  electron: true # postinstall downloads the Electron dist
   esbuild: true # postinstall validates the platform binary
   electron-winstaller: false # unused — Windows builds ship NSIS
-  core-js: false # postinstall only prints a funding banner
-  protobufjs: false # onnxruntime-web's dependency; its postinstall only checks the versions of its optional CLI tools
+onlyBuiltDependencies:
+  - electron
+  - esbuild
 # Transitive packages whose parents still allow a release with a published advisory: mermaid allows an older dompurify,
-# ajv an older fast-uri, rehype-katex and micromark-extension-math an older katex, electron-builder an older minimatch.
-# Force the patched releases.
+# ajv an older fast-uri, and PostCSS and Tailwind an older source-map-js. Force the patched releases.
 overrides:
   dompurify: 3.4.17
   fast-uri: 3.1.9
-  katex: 0.19.1
-  minimatch@10: 11.0.5
-  "@electron/universal>minimatch": 11.0.5
+  source-map-js: 1.2.2

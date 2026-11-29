@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { SourceError, type CalendarEvent, type Commit, type ConnectedReads, type EmailHeader, type ReadApp } from "../connected-reads.ts";
+import { SourceError, type CalendarEvent, type ConnectedReads, type EmailHeader, type ReadApp } from "../connected-reads.ts";
 import type { Routine, RoutineRun } from "../routines.ts";
 import { CHECKS_FILE, createRoutineChecks, type CheckReport } from "./routine-checks.ts";
 
@@ -11,35 +11,37 @@ const MINUTE = 60_000;
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-function setup(options: { fenced?: boolean; may?: (app: ReadApp) => boolean } = {}) {
+function setup(options: { fenced?: boolean; may?: (app: ReadApp) => boolean; connected?: Partial<Record<ReadApp, boolean>> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "omb-routine-checks-"));
   dirs.push(dir);
   let now = Date.parse("2026-10-22T08:00:00Z");
   const inbox: EmailHeader[] = [];
+  const outlookInbox: EmailHeader[] = [];
   const events: CalendarEvent[] = [];
   const failing: Partial<Record<ReadApp, string>> = {};
-  const commits: Commit[] = [];
+  const several = new Set<ReadApp>();
   const calls: string[] = [];
   const runs: RoutineRun[] = [];
   const reports: CheckReport[] = [];
+  const connected: Partial<Record<ReadApp, boolean>> = options.connected ?? { gmail: true, googlecalendar: true };
   const reads: ConnectedReads = {
-    connected: async () => ({ gmail: true, googlecalendar: true, github: true }),
+    connected: async () => connected,
     session: () => ({
-      async address() { calls.push("address"); if (failing.gmail) throw new SourceError("gmail", failing.gmail); return "me@x.test"; },
-      async events() { calls.push("events"); if (failing.googlecalendar) throw new SourceError("googlecalendar", failing.googlecalendar); return events; },
+      async address() { calls.push("address"); if (failing.gmail) throw new SourceError("gmail", failing.gmail, several.has("gmail")); return "me@x.test"; },
+      async events() { calls.push("events"); if (failing.googlecalendar) throw new SourceError("googlecalendar", failing.googlecalendar, several.has("googlecalendar")); return events; },
       async emails(since, limit) {
         calls.push("emails");
-        if (failing.gmail) throw new SourceError("gmail", failing.gmail);
+        if (failing.gmail) throw new SourceError("gmail", failing.gmail, several.has("gmail"));
         const found = inbox.filter((email) => email.at >= since).sort((a, b) => b.at - a.at);
         return { emails: found.slice(0, limit), more: found.length > limit };
       },
+      async outlookEmails(since, limit) {
+        calls.push("outlookEmails");
+        if (failing.outlook) throw new SourceError("outlook", failing.outlook, several.has("outlook"));
+        return outlookInbox.filter((email) => email.at >= since).sort((a, b) => b.at - a.at).slice(0, limit);
+      },
       async message() { return null; },
       async thread() { return []; },
-      async commits() {
-        calls.push("commits");
-        if (failing.github) throw new SourceError("github", failing.github);
-        return commits;
-      },
     }),
   };
   const sorted: Array<[string, number]> = [];
@@ -58,18 +60,18 @@ function setup(options: { fenced?: boolean; may?: (app: ReadApp) => boolean } = 
     inbox.push(email);
     return email;
   };
+  const outlookMail = (id: string, agoMinutes: number): EmailHeader => {
+    const email: EmailHeader = { id, threadId: `conv-${id}`, at: now - agoMinutes * MINUTE, from: `Sender ${id} <${id}@outlook.test>`, subject: `Outlook ${id}`, preview: "hello", app: "outlook" };
+    outlookInbox.push(email);
+    return email;
+  };
   const meeting = (id: string, startsInMinutes: number): CalendarEvent => {
     const event: CalendarEvent = { id, title: id, start: now + startsInMinutes * MINUTE, end: now + (startsInMinutes + 30) * MINUTE, allDay: false, status: "confirmed", selfDeclined: false,
       attendees: [{ email: "me@x.test", self: true, organizer: true }, { email: "ada@x.test", self: false, organizer: false }], ownedCalendar: true };
     events.push(event);
     return event;
   };
-  const commit = (sha: string, message: string, agoMinutes = 0): Commit => {
-    const c: Commit = { sha, message, author: "Alice", at: now - agoMinutes * MINUTE, url: `https://github.com/owner/repo/commit/${sha}` };
-    commits.unshift(c);
-    return c;
-  };
-  return { checks, routine, mail, meeting, commit, failing, calls, runs, reports, inbox, sorted, advance: (ms: number) => { now += ms; }, now: () => now, file: join(dir, CHECKS_FILE) };
+  return { checks, routine, mail, outlookMail, meeting, failing, several, calls, runs, reports, inbox, outlookInbox, sorted, advance: (ms: number) => { now += ms; }, now: () => now, file: join(dir, CHECKS_FILE) };
 }
 
 const run = (key: string, status: RoutineRun["status"], deliver?: "brief"): RoutineRun => ({
@@ -141,6 +143,16 @@ describe("a routine's checks", () => {
     delete s.failing.gmail;
     s.advance(15 * MINUTE);
     expect((await s.checks.check(s.routine({ checks: ["mail"] }), { manual: false })).run).toBeDefined();
+  });
+
+  it("a refused read of one of several accounts points to Connected apps, not a later try", async () => {
+    const s = setup();
+    s.mail("a", 5);
+    s.several.add("gmail");
+    s.failing.gmail = "Backend error 500";
+    const result = await s.checks.check(s.routine({ checks: ["mail"] }), { manual: false });
+    expect(result).toEqual({ trouble: "Couldn't read Gmail. Several accounts are connected, so I read the newest one; check or reconnect it in Connected apps." });
+    expect(s.reports.at(-1)!.trouble).toEqual([{ app: "gmail", signedOut: false, severalAccounts: true }]);
   });
 
   it("reads nothing from an app the bot may not use", async () => {
@@ -220,46 +232,37 @@ describe("a routine's checks", () => {
     expect(s.reports).toEqual([]);
   });
 
-  it("GitHub checks: first check records head with no run, new commit starts run, commit keeps it, release gives it back, signed-out returns trouble", async () => {
-    const s = setup();
-    const ghRoutine = s.routine({
-      checks: ["github"],
-      github: { repo: "owner/repo", branch: "main" },
-      deliver: undefined,
-      access: undefined,
-    });
-
-    // 1. First check with an existing commit: records head, starts NO run
-    s.commit("1111111111111111111111111111111111111111", "Initial commit", 10);
-    const first = await s.checks.check(ghRoutine, { manual: false });
-    expect(first.run).toBeUndefined();
-
-    // 2. A new commit arrives: starts one run with short sha and message in prompt
+  it("reads Outlook emails when Outlook is connected without Gmail, and settles them once committed", async () => {
+    const s = setup({ connected: { gmail: false, outlook: true, googlecalendar: false } });
+    s.outlookMail("o1", 5);
+    s.outlookMail("o2", 2);
+    const result = await s.checks.check(s.routine(), { manual: true });
+    expect(s.calls).toEqual(["outlookEmails"]);
+    expect(result.run?.key).toMatch(/^chk-/);
+    expect(result.run!.prompt).toContain("[Records from Outlook.");
+    expect(result.run!.prompt).toContain("id o2 · from Sender o2 <o2@outlook.test>");
+    expect(s.checks.items(result.run!.key)?.mail.map((email) => email.id)).toEqual(["o2", "o1"]);
+    // A fenced run drafts only in Gmail, so an Outlook conversation is never a draft it may write.
+    expect(s.checks.mayDraft(result.run!.key, "conv-o2", "o2@outlook.test")).toBe(false);
+    s.checks.commit(result.run!.key);
     s.advance(15 * MINUTE);
-    s.commit("2222222222222222222222222222222222222222", "Fix login bug", 5);
-    const second = await s.checks.check(ghRoutine, { manual: false });
-    expect(second.run).toBeDefined();
-    expect(second.run!.prompt).toContain("2222222");
-    expect(second.run!.prompt).toContain("Fix login bug");
-    expect(second.run!.prompt).toContain("owner/repo (main)");
+    expect((await s.checks.check(s.routine(), { manual: true })).run).toBeUndefined();
+  });
 
-    // 3. A failed run (release) hands the commit again on next check
-    s.checks.release(second.run!.key);
+  it("reads both Gmail and Outlook when both are connected, and keeps the cursor back if one fails", async () => {
+    const s = setup({ connected: { gmail: true, outlook: true, googlecalendar: false } });
+    s.mail("g1", 5);
+    s.failing.outlook = "Connected account is not ACTIVE";
+    const first = await s.checks.check(s.routine({ checks: ["mail"] }), { manual: false });
+    expect(first.run).toBeDefined();
+    expect(first.trouble).toBe("Couldn't read Outlook. Reconnect it in Connected apps.");
+    expect(s.reports.at(-1)!.trouble).toEqual([{ app: "outlook", signedOut: true }]);
+    s.checks.commit(first.run!.key);
+    // Outlook recovers on the next manual run; an email that arrived before the previous check is still read because the cursor stayed back.
+    delete s.failing.outlook;
+    s.outlookMail("o1", 4);
     s.advance(15 * MINUTE);
-    const retry = await s.checks.check(ghRoutine, { manual: false });
-    expect(retry.run).toBeDefined();
-    expect(retry.run!.prompt).toContain("2222222");
-    expect(retry.run!.prompt).toContain("Fix login bug");
-
-    // 4. After commit(key), the same commit does not start another run
-    s.checks.commit(retry.run!.key);
-    s.advance(15 * MINUTE);
-    const afterCommit = await s.checks.check(ghRoutine, { manual: false });
-    expect(afterCommit.run).toBeUndefined();
-
-    // 5. A signed-out read returns trouble "Couldn't read GitHub. Reconnect it in Connected apps."
-    s.failing.github = "Connected account is not ACTIVE";
-    const failedCheck = await s.checks.check(ghRoutine, { manual: false });
-    expect(failedCheck.trouble).toBe("Couldn't read GitHub. Reconnect it in Connected apps.");
+    const second = await s.checks.check(s.routine({ checks: ["mail"] }), { manual: true });
+    expect(s.checks.items(second.run!.key)?.mail.map((email) => email.id)).toEqual(["o1"]);
   });
 });

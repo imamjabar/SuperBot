@@ -1,11 +1,15 @@
 import type { Message } from "@/state/store";
 import { activeLocale, t } from "@/lib/i18n";
-import { lastNonReceipt } from "@/lib/receipts";
+import { isReceipt } from "@/lib/receipts";
+import { noticeText } from "@/lib/activity-text";
+import type { ServerTextParams } from "../../shared/server-text";
+import { signInNotice } from "../../shared/sign-in-notice";
 
 export interface TranscriptLookups {
   editVersions(message: Message): readonly Message[] | undefined;
   replyTarget(message: Message): Message | undefined;
   retryableId: string | undefined;
+  newChatHintId: string | undefined;
 }
 
 export function transcriptLookups(all: readonly Message[], branch: readonly Message[]): TranscriptLookups {
@@ -20,40 +24,17 @@ export function transcriptLookups(all: readonly Message[], branch: readonly Mess
     else forks.set(parent, [message]);
   }
   for (const siblings of forks.values()) siblings.sort((a, b) => a.at - b.at);
-  const implied = new Map<string, Message>();
-  const quoted = new Set<string>();
-  let latestUserText: Message | undefined;
-  for (const message of branch) {
-    if (message.kind !== "text") continue;
-    if (message.role === "user" && !message.reaction) {
-      latestUserText = message;
-      continue;
-    }
-    if (message.role === "bot" && !message.replyToId && message.requestMessageId) {
-      const asked = byId.get(message.requestMessageId);
-      if (
-        asked &&
-        asked.role === "user" &&
-        asked.kind === "text" &&
-        !asked.reaction &&
-        latestUserText &&
-        latestUserText.id !== message.requestMessageId &&
-        !quoted.has(message.requestMessageId)
-      ) {
-        implied.set(message.id, asked);
-        quoted.add(message.requestMessageId);
-      }
-    }
-  }
-  const retryableId = lastNonReceipt(branch)?.id;
+  const retryableId = branch.findLast((message) => !isReceipt(message) && !signInNotice(message))?.id;
+  const lastCompaction = branch.findLast((message) => message.kind === "compaction");
   return {
     editVersions(message) {
       if (message.role !== "user" || message.kind !== "text") return undefined;
       const versions = forks.get(message.parentId ?? null);
       return versions && versions.length > 1 ? versions : undefined;
     },
-    replyTarget: (message) => (message.replyToId ? byId.get(message.replyToId) : implied.get(message.id)),
+    replyTarget: (message) => (message.replyToId ? byId.get(message.replyToId) : undefined),
     retryableId,
+    newChatHintId: lastCompaction && !lastCompaction.compaction?.fresh ? lastCompaction.id : undefined,
   };
 }
 
@@ -76,4 +57,8 @@ export function dayLabel(at: number, today = localDay(Date.now())): string {
     dates = { locale, format: (value) => formatter.format(value) };
   }
   return dates.format(at);
+}
+
+export function botLineText(message: { text?: string; textCode?: string; textParams?: ServerTextParams }): string {
+  return noticeText(message.textCode, message.text ?? "", message.textParams);
 }

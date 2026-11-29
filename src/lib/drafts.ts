@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type SetStateAction } from "react";
-import { isAttachment, type Attachment } from "./composer-attachments.ts";
+import type { FollowUp } from "../../shared/follow-up.js";
+import { isAttachment, type Attachment } from "./composer-attachments.js";
 
 const KEY = "omb-drafts";
 const ATTACHMENTS_KEY = "omb-draft-attachments";
@@ -8,7 +9,6 @@ const CHANNEL_MODES_KEY = "omb-draft-channel-modes";
 // Outside React, so a late failure from an unmounted composer cannot overwrite a newer draft.
 const draftRevisions = new Map<string, number>();
 const replyDrafts = new Map<string, string>();
-const replyQuoteDrafts = new Map<string, string>();
 type ChannelMode = "chat" | "goal";
 type DraftRestore = { text: string; attachments: Attachment[]; channelMode?: ChannelMode };
 type DraftRestoreListener = (draft: DraftRestore) => void;
@@ -16,69 +16,29 @@ const restoreListeners = new Map<string, Set<DraftRestoreListener>>();
 const channelModeListeners = new Map<string, Set<() => void>>();
 const attachmentPendingCounts = new Map<string, number>();
 const attachmentPendingListeners = new Map<string, Set<() => void>>();
-export type ComposerSendTarget =
-  | { kind: "bot"; botId: string }
-  | { kind: "group"; groupId: string };
 export interface FailedComposerSend {
   id: string;
   sendId: string;
   text: string;
   requestText: string;
-  attachments?: Attachment[];
-  target?: ComposerSendTarget;
   replyToId?: string;
   threadId: string;
   channelMode?: "chat" | "goal";
   /** Bot ids picked from the @ list. */
   mentions?: string[];
+  followUp?: FollowUp;
 }
-export type FailedComposerSendInput = Omit<FailedComposerSend, "id">;
+type FailedComposerSendInput = Omit<FailedComposerSend, "id">;
 export interface ComposerSendSnapshot extends FailedComposerSendInput {
   draftId: string;
   revision: number;
   attachments: Attachment[];
 }
-export interface FailedSendBackend {
-  list(draftId: string): FailedComposerSend[];
-  add(draftId: string, input: FailedComposerSendInput): FailedComposerSend;
-  remove(draftId: string, failedId: string): void;
-  subscribe(listener: () => void): () => void;
-  version(): number;
-}
-const fallbackFailedSends = new Map<string, FailedComposerSend[]>();
-const fallbackFailedListeners = new Set<() => void>();
-let fallbackFailedVersion = 0;
-let fallbackFailedSeq = 0;
-const defaultFailedSendBackend: FailedSendBackend = {
-  list: (id) => fallbackFailedSends.get(id) ?? [],
-  add: (id, input) => {
-    const failed: FailedComposerSend = { ...input, id: `${Date.now().toString(36)}-${++fallbackFailedSeq}` };
-    fallbackFailedSends.set(id, [...(fallbackFailedSends.get(id) ?? []), failed]);
-    fallbackFailedVersion += 1;
-    for (const listener of fallbackFailedListeners) listener();
-    return failed;
-  },
-  remove: (id, failedId) => {
-    const current = fallbackFailedSends.get(id) ?? [];
-    const remaining = current.filter((item) => item.id !== failedId);
-    if (remaining.length === current.length) return;
-    if (remaining.length > 0) fallbackFailedSends.set(id, remaining);
-    else fallbackFailedSends.delete(id);
-    fallbackFailedVersion += 1;
-    for (const listener of fallbackFailedListeners) listener();
-  },
-  subscribe: (listener) => {
-    fallbackFailedListeners.add(listener);
-    return () => { fallbackFailedListeners.delete(listener); };
-  },
-  version: () => fallbackFailedVersion,
-};
-let failedSendBackend: FailedSendBackend = defaultFailedSendBackend;
-export function setFailedSendBackend(backend: FailedSendBackend): void {
-  failedSendBackend = backend;
-}
+const failedSends = new Map<string, FailedComposerSend[]>();
+const failedSendListeners = new Map<string, Set<(sends: FailedComposerSend[]) => void>>();
 type RestoredSend = { sendId: string; requestText?: string };
 const restoredSends = new Map<string, RestoredSend>();
+let failedSendSequence = 0;
 
 type Values = Record<string, unknown>;
 type Store = Pick<Storage, "getItem" | "setItem"> | undefined;
@@ -195,28 +155,16 @@ export function setDraftAttachments(store: Store, id: string, attachments: Attac
   const drafts = read(store, ATTACHMENTS_KEY);
   // Blob URLs exist only for this document: persist only upload-complete attachments.
   const durable = attachments.flatMap((attachment): Attachment[] => {
-    if (attachment.kind === "image") {
-      if (!attachment.path || attachment.uploading || attachment.uploadError) return [];
-      return [{
-        kind: "image",
-        id: attachment.id,
-        path: attachment.path,
-        name: attachment.name,
-        size: attachment.size,
-        mime: attachment.mime,
-      }];
-    }
-    if (attachment.kind === "file") {
-      if (!attachment.path || attachment.uploading || attachment.uploadError) return [];
-      return [{
-        kind: "file",
-        id: attachment.id,
-        path: attachment.path,
-        name: attachment.name,
-        size: attachment.size,
-      }];
-    }
-    return [attachment];
+    if (attachment.kind !== "image") return [attachment];
+    if (!attachment.path || attachment.uploading) return [];
+    return [{
+      kind: "image",
+      id: attachment.id,
+      path: attachment.path,
+      name: attachment.name,
+      size: attachment.size,
+      mime: attachment.mime,
+    }];
   });
   if (durable.length) drafts[id] = durable;
   else delete drafts[id];
@@ -226,28 +174,21 @@ export function setDraftAttachments(store: Store, id: string, attachments: Attac
   }
 }
 
-export function rememberReplyDraft(threadId: string, messageId: string, quote?: string): void {
+export function rememberReplyDraft(threadId: string, messageId: string): void {
   replyDrafts.set(threadId, messageId);
-  if (quote?.trim()) replyQuoteDrafts.set(threadId, quote.trim());
-  else replyQuoteDrafts.delete(threadId);
 }
 
 export function replyDraft(threadId: string): string | undefined {
   return replyDrafts.get(threadId);
 }
 
-export function replyQuoteDraft(threadId: string): string | undefined {
-  return replyQuoteDrafts.get(threadId);
-}
-
 export function clearReplyDraft(threadId: string): void {
   replyDrafts.delete(threadId);
-  replyQuoteDrafts.delete(threadId);
 }
 
-export function selectReplyDraft(draftId: string, threadId: string, messageId: string, quote?: string): void {
+export function selectReplyDraft(draftId: string, threadId: string, messageId: string): void {
   markDraftEdited(draftId);
-  rememberReplyDraft(threadId, messageId, quote);
+  rememberReplyDraft(threadId, messageId);
 }
 
 export function discardReplyDraft(draftId: string, threadId: string): void {
@@ -265,58 +206,53 @@ export function useReplyDraft<T extends { id: string }>(
   draftId: string,
   messages: T[],
 ) {
-  const [replyState, setReplyState] = useState<{ threadId: string; message: T | null; quote?: string }>(() => ({
+  const [replyState, setReplyState] = useState<{ threadId: string; message: T | null }>(() => ({
     threadId,
     message: resolveReplyMessage(threadId, messages),
-    quote: replyQuoteDraft(threadId),
   }));
   const replyTo =
     replyState.threadId === threadId
       ? replyState.message
       : resolveReplyMessage(threadId, messages);
-  const replyQuote =
-    replyState.threadId === threadId
-      ? replyState.quote
-      : replyQuoteDraft(threadId);
 
   useEffect(() => {
     setReplyState((current) => {
       if (current.threadId === threadId && current.message) return current;
-      return { threadId, message: resolveReplyMessage(threadId, messages), quote: replyQuoteDraft(threadId) };
+      const message = resolveReplyMessage(threadId, messages);
+      return message || current.message ? { threadId, message } : current;
     });
   }, [messages, threadId]);
 
-  const selectReply = useCallback((message: T, quote?: string) => {
-    const cleanQuote = quote?.trim() || undefined;
-    selectReplyDraft(draftId, threadId, message.id, cleanQuote);
-    setReplyState({ threadId, message, quote: cleanQuote });
+  const selectReply = useCallback((message: T) => {
+    selectReplyDraft(draftId, threadId, message.id);
+    setReplyState({ threadId, message });
   }, [draftId, threadId]);
 
   const clearReply = useCallback(() => {
     discardReplyDraft(draftId, threadId);
-    setReplyState({ threadId, message: null, quote: undefined });
+    setReplyState({ threadId, message: null });
   }, [draftId, threadId]);
 
   const consumeReply = useCallback(() => {
     clearReplyDraft(threadId);
-    setReplyState({ threadId, message: null, quote: undefined });
+    setReplyState({ threadId, message: null });
   }, [threadId]);
 
-  const restoreReply = useCallback((message: T, targetThreadId: string, quote?: string) => {
+  const restoreReply = useCallback((message: T, targetThreadId: string) => {
     const currentId = replyDraft(targetThreadId);
     if (currentId && currentId !== message.id) return;
     // Persist before touching React state: this view may have unmounted mid-request.
-    rememberReplyDraft(targetThreadId, message.id, quote);
+    rememberReplyDraft(targetThreadId, message.id);
     if (threadId === targetThreadId) {
       setReplyState((current) =>
         current.threadId === targetThreadId && current.message
           ? current
-          : { threadId: targetThreadId, message, quote },
+          : { threadId: targetThreadId, message },
       );
     }
   }, [threadId]);
 
-  return { replyTo, replyQuote, selectReply, clearReply, consumeReply, restoreReply };
+  return { replyTo, selectReply, clearReply, consumeReply, restoreReply };
 }
 
 export function draftRevision(draftId: string): number {
@@ -466,15 +402,23 @@ function subscribeToDraftRestores(id: string, listener: DraftRestoreListener): (
   };
 }
 
+function publishFailedSends(id: string): void {
+  const sends = failedSends.get(id) ?? [];
+  for (const listener of failedSendListeners.get(id) ?? []) listener(sends);
+}
+
 export function failedComposerSends(id: string): FailedComposerSend[] {
-  return failedSendBackend.list(id);
+  return failedSends.get(id) ?? [];
 }
 
 export function rememberFailedComposerSend(
   id: string,
   input: FailedComposerSendInput,
 ): FailedComposerSend {
-  return failedSendBackend.add(id, input);
+  const failed = { ...input, id: `${Date.now().toString(36)}-${++failedSendSequence}` };
+  failedSends.set(id, [...failedComposerSends(id), failed]);
+  publishFailedSends(id);
+  return failed;
 }
 
 export function recoverFailedComposerSend(sent: ComposerSendSnapshot): "restored" | "outbox" {
@@ -483,12 +427,11 @@ export function recoverFailedComposerSend(sent: ComposerSendSnapshot): "restored
       sendId: sent.sendId,
       text: sent.text,
       requestText: sent.requestText,
-      attachments: sent.attachments,
-      target: sent.target,
       replyToId: sent.replyToId,
       threadId: sent.threadId,
       channelMode: sent.channelMode,
       mentions: sent.mentions,
+      followUp: sent.followUp,
     });
     return "outbox";
   }
@@ -506,23 +449,25 @@ export function recoverFailedComposerSend(sent: ComposerSendSnapshot): "restored
 }
 
 export function forgetFailedComposerSend(id: string, failedId: string): void {
-  failedSendBackend.remove(id, failedId);
+  const remaining = failedComposerSends(id).filter((failed) => failed.id !== failedId);
+  if (remaining.length > 0) failedSends.set(id, remaining);
+  else failedSends.delete(id);
+  publishFailedSends(id);
 }
 
-const EMPTY_FAILED_SENDS: FailedComposerSend[] = [];
-const failedSnapshotCache = new Map<string, { version: number; list: FailedComposerSend[] }>();
-
 export function useFailedComposerSends(id: string): FailedComposerSend[] {
-  const subscribe = useCallback((listener: () => void) => failedSendBackend.subscribe(listener), []);
-  const getSnapshot = useCallback(() => {
-    const version = failedSendBackend.version();
-    const cached = failedSnapshotCache.get(id);
-    if (cached && cached.version === version) return cached.list;
-    const list = failedSendBackend.list(id);
-    failedSnapshotCache.set(id, { version, list });
-    return list;
+  const [sends, setSends] = useState(() => failedComposerSends(id));
+  useEffect(() => {
+    setSends(failedComposerSends(id));
+    const listeners = failedSendListeners.get(id) ?? new Set<(next: FailedComposerSend[]) => void>();
+    listeners.add(setSends);
+    failedSendListeners.set(id, listeners);
+    return () => {
+      listeners.delete(setSends);
+      if (listeners.size === 0) failedSendListeners.delete(id);
+    };
   }, [id]);
-  return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_FAILED_SENDS);
+  return sends;
 }
 
 // With storage blocked the localStorage getter itself throws, and `typeof` doesn't shield it.

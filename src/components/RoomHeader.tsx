@@ -9,8 +9,10 @@ import { normalizeState } from "@/lib/mascot";
 import { effectivePlace, placeLabelKey } from "@/lib/place";
 import { openRoomPanel } from "@/lib/room-panel";
 import { chosenResponder, responderChoice, responderTitle } from "@/lib/room-responder";
-import { roomSpeakerIds } from "@/lib/room-threads";
+import { busyPlaceOf, roomSpeakerIds } from "@/lib/room-threads";
+import { formatTokens } from "@/lib/usage";
 import { useStore, type Bot, type Group } from "@/state/store";
+import type { RoomQueueEntry } from "../../shared/wire";
 import { BotAvatar } from "./Avatar";
 import { RoomContextBadge } from "./ContextWarning";
 import { ConversationTurnLimit } from "./ConversationTurnLimit";
@@ -18,11 +20,13 @@ import { useCaptionChrome } from "./DesktopCapabilities";
 import { ExportTranscriptMenu } from "./ExportTranscriptMenu";
 import { RoomHeaderCallButton } from "./GroupCallView";
 import { GroupUsageChip } from "./GroupUsageChip";
+import { PinnedMessagesMenu, pinnedPreview } from "./PinnedMessagesMenu";
 import { PlaceIcon } from "./PlaceIcon";
 import { roomMemberQueueTitle } from "./RoomQueueList";
 import { RoomWorkingFolderChip } from "./RoomWorkingFolder";
 import { Select } from "./Select";
 import { GroupTaskPicker } from "./TaskPicker";
+import { ThreadPresenceFaces } from "./TeamPresence";
 
 export function DefaultResponderSelect({ group, members }: { group: Group; members: Bot[] }) {
   const { state, dispatch } = useStore();
@@ -59,12 +63,12 @@ export function DefaultResponderSelect({ group, members }: { group: Group; membe
   );
 }
 
-function memberMauses(group: Group, members: Bot[]) {
+function memberMauses(group: Group, members: Bot[], placeOf: (entry: RoomQueueEntry) => string | undefined) {
   const contextWarnings = roomContextWarnings(group, members);
   const speakersElsewhere = new Set(roomSpeakerIds(group).filter((id) => id !== group.busyBotId));
   return members.map((b) => {
     const busy = group.busyBotId === b.id;
-    const queueTitle = busy ? undefined : roomMemberQueueTitle(group, members, b);
+    const queueTitle = busy ? undefined : roomMemberQueueTitle(group, members, b, placeOf);
     const contextWarning = contextWarnings.find((warning) => warning.bot.id === b.id);
     const busyElsewhere = !busy && speakersElsewhere.has(b.id);
     const held = !group.dm && Boolean(group.holds?.[b.id]);
@@ -80,7 +84,7 @@ function memberMauses(group: Group, members: Bot[]) {
             ? t("room.holds.avatarHeld", { name: b.name })
             : queueTitle ?? (busyElsewhere
               ? t("room.memberWorkingElsewhere", { name: b.name })
-              : `${b.name}${busy ? " — working…" : ""}${contextWarning ? ` — ${t("contextWarning.short", { percent: contextWarning.percent })}` : ""}`)
+              : `${b.name}${busy ? ` — ${t("room.member.working")}` : ""}${contextWarning ? ` — ${t("contextWarning.short", { tokens: formatTokens(contextWarning.tokens) })}` : ""}`)
         }
         className={cn(
           "relative inline-flex rounded-full",
@@ -101,7 +105,7 @@ function memberMauses(group: Group, members: Bot[]) {
             <Pause size={8} strokeWidth={3} aria-hidden="true" />
           </span>
         )}
-        {contextWarning && <RoomContextBadge percent={contextWarning.percent} />}
+        {contextWarning && <RoomContextBadge tokens={formatTokens(contextWarning.tokens)} />}
         {busy && (
           showPlace ? (
             <span
@@ -126,34 +130,45 @@ export function RoomHeader({
   group,
   members,
   simple,
-  setupPending,
   remoteClient,
   findOpen,
   onToggleFind,
   onToggleFolder,
   onOpenMembers,
   membersTriggerRef,
+  feed = false,
 }: {
   group: Group;
   members: Bot[];
   simple: boolean;
-  setupPending: boolean;
   remoteClient: boolean;
   findOpen: boolean;
   onToggleFind: () => void;
   onToggleFolder: () => void;
   onOpenMembers: () => void;
   membersTriggerRef: RefObject<HTMLButtonElement | null>;
+  /** Above the room's feed of threads: what belongs to one thread (who has it open, its pin, find, its export and the
+   * thread picker) is in that thread's own view beside it. */
+  feed?: boolean;
 }) {
   const { dragProps: headerDragProps, noDragStyle: headerNoDragStyle } = useCaptionChrome();
-  const faces = memberMauses(group, members);
+  const { state, dispatch } = useStore();
+  const faces = memberMauses(group, members, busyPlaceOf(state.groups, state.bots));
+  const pinned = (
+    <PinnedMessagesMenu
+      pins={pinnedPreview(group.messages, group.pinnedMessageId, t("room.aBot"), false)}
+      triggerClassName="transition-colors hover:bg-ink/[0.06]"
+      onJump={(messageId) => dispatch({ type: "focusMessage", threadId: group.threadId, messageId })}
+      onUnpin={remoteClient ? undefined : () => dispatch({ type: "patchGroup", groupId: group.id, patch: { pinnedMessageId: "" } })}
+    />
+  );
   const membersLabel = members.length === 1
     ? t("room.members.ariaOne")
     : t("room.members.ariaMany", { count: members.length });
   if (simple) {
     const more = members.length - SIMPLE_FACES;
     return (
-      <div {...headerDragProps} className="@container/roomhead px-5 py-3 pl-11 md:pl-5">
+      <div {...headerDragProps} className="@container/roomhead px-5 py-3 pl-14 md:pl-5">
         <div data-roomhead-row className="flex items-center justify-between gap-3">
           <div data-roomhead-identity className="flex min-w-0 flex-col items-start" style={headerNoDragStyle}>
             <button
@@ -166,12 +181,14 @@ export function RoomHeader({
               style={headerNoDragStyle}
               className="group -mx-2 flex min-w-0 max-w-[calc(100%+1rem)] items-center gap-1 rounded-lg px-2 py-0.5 hover:bg-raised/60 focus-visible:bg-raised/60"
             >
-              <span className="truncate text-body font-semibold text-ink">{group.name}</span>
+              <span className="truncate text-[15px] font-semibold text-ink">{group.name}</span>
               <ChevronRight size={14} aria-hidden="true" className="-ml-1 w-0 shrink-0 text-ink-secondary opacity-0 transition-[width,margin,opacity] duration-150 group-hover:ml-0 group-hover:w-3.5 group-hover:opacity-100 group-focus-visible:ml-0 group-focus-visible:w-3.5 group-focus-visible:opacity-100" />
             </button>
-            {group.description && <p className="max-w-full truncate text-caption leading-4 text-ink-secondary">{group.description}</p>}
+            {group.description && <p className="max-w-full truncate text-[12px] leading-4 text-ink-secondary">{group.description}</p>}
           </div>
-          <div data-roomhead-controls className="flex shrink-0 items-center">
+          <div data-roomhead-controls className="flex shrink-0 items-center gap-1.5">
+            {!feed && <ThreadPresenceFaces threadId={group.threadId} />}
+            {!feed && pinned}
             <button
               ref={membersTriggerRef}
               type="button"
@@ -185,7 +202,7 @@ export function RoomHeader({
               <span className="flex items-center -space-x-1.5">
                 {faces.slice(0, SIMPLE_FACES)}
                 {more > 0 && (
-                  <span className="relative flex h-6 min-w-6 items-center justify-center rounded-full border border-app bg-raised px-1 text-micro font-medium tabular-nums text-ink-secondary">
+                  <span className="relative flex h-6 min-w-6 items-center justify-center rounded-full border border-app bg-raised px-1 text-[11px] font-medium tabular-nums text-ink-secondary">
                     +{more}
                   </span>
                 )}
@@ -202,46 +219,48 @@ export function RoomHeader({
         className={cn(
           // A container query never matches the container itself, so the row that wraps is the child below.
           "@container/roomhead px-5 py-3",
-          "pl-11 md:pl-5",
+          "pl-14 md:pl-5",
         )}
       >
         <div data-roomhead-row className="flex items-center justify-between @max-3xl/roomhead:flex-wrap @max-3xl/roomhead:gap-y-1">
         <div data-roomhead-identity className="flex min-w-0 items-center gap-2 @max-3xl/roomhead:basis-full" style={headerNoDragStyle}>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="truncate text-body font-semibold text-ink">{group.name}</span>
-              {!setupPending && !group.dm && <GroupTaskPicker group={group} />}
+              <span className="truncate text-[15px] font-semibold text-ink">{group.name}</span>
+              {!group.dm && !feed && <GroupTaskPicker group={group} />}
             </div>
-            {group.description && <p className="truncate text-caption leading-4 text-ink-secondary">{group.description}</p>}
+            {group.description && <p className="truncate text-[12px] leading-4 text-ink-secondary">{group.description}</p>}
           </div>
         </div>
         <div
           data-roomhead-controls
           className="flex items-center gap-1.5 @max-3xl/roomhead:ml-auto @max-3xl/roomhead:flex-wrap @max-3xl/roomhead:justify-end"
         >
-          <button
+          {!feed && <ThreadPresenceFaces threadId={group.threadId} />}
+          {!feed && pinned}
+          {!feed && <button
             type="button"
             onClick={onToggleFind}
             aria-label={t("chat.find")}
             aria-pressed={findOpen}
             className={cn(
-              "flex size-8 items-center justify-center rounded-full transition-colors hover:bg-ink/[0.06]",
+              "flex size-9 items-center justify-center rounded-full transition-colors hover:bg-ink/[0.06]",
               findOpen ? "text-accent" : "text-ink-secondary hover:text-ink",
             )}
             title={t("chat.findShortcut")}
           >
-            <Search size={18} />
-          </button>
-          <ExportTranscriptMenu
+            <Search size={16} />
+          </button>}
+          {!feed && <ExportTranscriptMenu
             title={group.name}
             messages={group.messages}
             isGroup
-          />
-          {!setupPending && <ConversationTurnLimit group={group} />}
+          />}
+          {!feed && <ConversationTurnLimit group={group} />}
           <RoomHeaderCallButton group={group} members={members} />
           <GroupUsageChip usage={group.usage} />
-          {!remoteClient && !setupPending && !group.dm && <RoomWorkingFolderChip group={group} onToggle={onToggleFolder} />}
-          {!remoteClient && !setupPending && !group.dm && <DefaultResponderSelect group={group} members={members} />}
+          {!remoteClient && !group.dm && <RoomWorkingFolderChip group={group} onToggle={onToggleFolder} />}
+          {!remoteClient && !group.dm && <DefaultResponderSelect group={group} members={members} />}
           {group.dm || remoteClient ? (
             faces
           ) : (

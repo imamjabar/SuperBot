@@ -6,17 +6,23 @@ import { cn } from "@/lib/cn";
 import {
   copyTranscriptToClipboard,
   downloadMarkdownTranscript,
-  formatTranscriptMarkdown,
   slugifyTranscriptFilename,
 } from "@/lib/export-transcript";
+import { conversationTranscript } from "@/lib/conversation-transcript";
 import { t } from "@/lib/i18n";
 import { localizedTaskTitle } from "@/lib/task-title";
+import { useShowThreads } from "@/lib/thread-preferences";
 import { useStore, type Group } from "@/state/store";
 import { PRESET_TURN_LIMITS, useConversationTurnLimit } from "./ConversationTurnLimit";
 import { groupUsageSummary } from "./GroupUsageChip";
 import { ShortcutHint } from "./ShortcutHint";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
 import { orderedThreadList } from "./SidebarThreadRow";
+import { useRoomFeed } from "./room-feed/use-room-feed";
+
+/** What acts on the room's current thread. With the feed that thread is one row among many, so these live in the menu
+ * of the thread open beside the feed instead. */
+const THREAD_ITEMS = new Set(["find", "copy", "download", "turn-limit"]);
 
 function turnLimitLabel(minutes: number): string {
   if (minutes === 60) return t("room.panel.hour");
@@ -26,14 +32,16 @@ function turnLimitLabel(minutes: number): string {
 
 function useRoomMoreItems(group: Group): { items: SidebarMenuItem[]; on: boolean } {
   const { dispatch } = useStore();
+  const showThreads = useShowThreads();
   const findOpen = useChatFindOpen(group.threadId);
   const limit = useConversationTurnLimit(group);
   const [copyStatus, setCopyStatus] = useState<"copied" | "failed" | null>(null);
   const messages = group.messages;
   const hasMessages = messages.length > 0;
-  const transcript = () => formatTranscriptMarkdown({ title: group.name, messages, isGroup: true });
-  const threads = orderedThreadList(group.tasks ?? []);
+  const transcript = () => conversationTranscript({ threadId: group.threadId, hasMore: group.hasMore, title: group.name, messages, isGroup: true });
+  const threads = showThreads ? [] : orderedThreadList(group.tasks ?? []);
   const usage = groupUsageSummary(group.usage);
+  const feed = useRoomFeed(group);
   const items: SidebarMenuItem[] = [
     {
       key: "find",
@@ -43,14 +51,14 @@ function useRoomMoreItems(group: Group): { items: SidebarMenuItem[]; on: boolean
       trailing: <ShortcutHint id="find-conversation" />,
       onSelect: () => requestChatFind(group.threadId),
     },
-    {
+    ...(showThreads ? [] : [{
       key: "new-thread",
       heading: t("task.list"),
       separatorBefore: true,
       label: t("task.newShort"),
       icon: <SquarePen size={16} />,
       onSelect: () => dispatch({ type: "newGroupTask", groupId: group.id }),
-    },
+    } satisfies SidebarMenuItem]),
     ...(threads.length < 2 ? [] : [{
       key: "threads",
       label: t("task.switch"),
@@ -72,7 +80,7 @@ function useRoomMoreItems(group: Group): { items: SidebarMenuItem[]; on: boolean
       icon: <Copy size={16} />,
       disabled: !hasMessages,
       keepOpen: true,
-      trailing: copyStatus && <span role="status" className="text-micro text-ink-secondary">{t(copyStatus === "copied" ? "chat.export.copied" : "chat.export.copyFailed")}</span>,
+      trailing: copyStatus && <span role="status" className="text-[11px] text-ink-secondary">{t(copyStatus === "copied" ? "chat.export.copied" : "chat.export.copyFailed")}</span>,
       onSelect: () => { void copyTranscriptToClipboard(transcript()).then((ok) => setCopyStatus(ok ? "copied" : "failed")); },
     },
     {
@@ -80,7 +88,12 @@ function useRoomMoreItems(group: Group): { items: SidebarMenuItem[]; on: boolean
       label: t("chat.export.download"),
       icon: <Download size={16} />,
       disabled: !hasMessages,
-      onSelect: () => downloadMarkdownTranscript(slugifyTranscriptFilename(group.name), transcript()),
+      onSelect: () => {
+        const content = transcript();
+        const save = (markdown: string) => downloadMarkdownTranscript(slugifyTranscriptFilename(group.name), markdown);
+        if (typeof content === "string") save(content);
+        else void content.then(save).catch((cause) => dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) }));
+      },
     },
     {
       key: "turn-limit",
@@ -109,11 +122,11 @@ function useRoomMoreItems(group: Group): { items: SidebarMenuItem[]; on: boolean
       label: t("chat.usage.menu"),
       icon: <Gauge size={16} />,
       keepOpen: true,
-      trailing: <span title={usage.title} data-testid="group-usage-chip" className="tabular-nums text-caption text-ink-secondary">{usage.short}</span>,
+      trailing: <span title={usage.title} data-testid="group-usage-chip" className="tabular-nums text-[12px] text-ink-secondary">{usage.short}</span>,
       onSelect: () => {},
     } satisfies SidebarMenuItem] : []),
   ];
-  return { items, on: findOpen };
+  return { items: feed ? items.filter((item) => !THREAD_ITEMS.has(item.key)) : items, on: findOpen && !feed };
 }
 
 function RoundRoomMoreMenu({ group }: { group: Group }) {

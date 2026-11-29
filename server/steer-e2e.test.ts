@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { splitLaunchNote } from "./testing/launch-note.ts";
 import { withoutTurnClock } from "./testing/turn-clock-text.ts";
 import { workerPort } from "./testing/worker-port.ts";
+import { readRegistry } from "./testing/registry.ts";
 
 const SERVER_DIR = dirname(fileURLToPath(import.meta.url));
 const FAKE_CLAUDE = join(SERVER_DIR, "testing", "fake-claude-cli.ts");
@@ -27,6 +28,7 @@ posixOnly("mid-turn steering e2e", () => {
   let lateSteerContinuationGate: string;
   let lateSteerDump: string;
   let codexSteerGate: string;
+  let hermesGate: string;
 
   const api = async (method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> => {
     const res = await fetch(`${BASE}${path}`, {
@@ -37,9 +39,18 @@ posixOnly("mid-turn steering e2e", () => {
     return { status: res.status, body: await res.json() };
   };
   const getBot = async (id: string) => (await api("GET", "/api/bots")).body.bots.find((b: any) => b.id === id);
-  const askedAt = (botId: string, threadId: string) => (JSON.parse(readFileSync(join(home, ".openmausbot", "bots.json"), "utf8")) as any[])
+  const askedAt = (botId: string, threadId: string) => (readRegistry(join(home, ".openmausbot")).bots as any[])
     .find((bot) => bot.id === botId).tasks.find((task: any) => task.threadId === threadId).askedAt;
   const PAIRED = { name: "Safari on Mac", id: expect.stringMatching(/^p_[\w-]{22}$/) };
+  /** A codex turn's command started, so the turn is live with no card waiting. */
+  const codexCommandRunning = (threadId: string) => {
+    try {
+      return readFileSync(join(home, ".openmausbot", "native", `${threadId}.ndjson`), "utf8").trim().split("\n")
+        .some((line) => { const row = JSON.parse(line); return row.dir === "in" && row.msg?.method === "item/started"; });
+    } catch {
+      return false;
+    }
+  };
   const asPairedPerson = async () => {
     const opened = await api("POST", "/api/auth/pairing", {});
     expect(opened.status).toBe(200);
@@ -80,11 +91,11 @@ posixOnly("mid-turn steering e2e", () => {
     lateSteerContinuationGate = join(home, "finish-late-steer-continuation.gate");
     lateSteerDump = join(home, "late-steer-dump.json");
     codexSteerGate = join(home, "codex-steer-refused.gate");
+    hermesGate = join(home, "finish-hermes-turn.gate");
     writeFileSync(codexSteerGate, "refuse live steers until the queue test clears this gate");
     writeFileSync(
       join(home, ".openmausbot", "config.json"),
       JSON.stringify({
-        features: { frontDesk: false },
         instances: {
           claude: { driver: "claudeAgent", environment: { FAKE_CLAUDE_MODE: "slow" }, config: { cli: FAKE_CLAUDE, permissionMode: "bypassPermissions" } },
           claudeSteer: {
@@ -110,15 +121,18 @@ posixOnly("mid-turn steering e2e", () => {
             config: { cli: FAKE_CLAUDE, permissionMode: "bypassPermissions" },
           },
           acp: { driver: "grokAgent", environment: { FAKE_ACP_MODE: "hang" }, config: { cli: FAKE_ACP, fullAuto: true } },
+          hermes: {
+            driver: "hermesAgent",
+            environment: { FAKE_ACP_MODE: "hermes-steer", FAKE_ACP_GATE_FILE: hermesGate, SUPERBOT_PROBE_LOCAL_INJECT: "0" },
+            config: { cli: FAKE_ACP, fullAuto: true },
+          },
           // codex parks its turn on an unanswered question; turn/steer folds new input into that live turn without ending it.
           codex: { driver: "codex", environment: { FAKE_CODEX_MODE: "question", FAKE_CODEX_ASK_HOLD: "1" }, config: { cli: FAKE_CODEX } },
+          // A codex turn held mid-command, with no card: a question card waiting would take a typed line as its answer.
+          codexHold: { driver: "codex", environment: { FAKE_CODEX_COMMAND_GATE: join(home, "codex-hold.never") }, config: { cli: FAKE_CODEX } },
           codexRace: {
             driver: "codex",
-            environment: {
-              FAKE_CODEX_MODE: "question",
-              FAKE_CODEX_ASK_HOLD: "1",
-              FAKE_CODEX_STEER_ERROR_FILE: codexSteerGate,
-            },
+            environment: { FAKE_CODEX_COMMAND_GATE: join(home, "codex-hold.never"), FAKE_CODEX_STEER_ERROR_FILE: codexSteerGate },
             config: { cli: FAKE_CODEX },
           },
         },
@@ -175,7 +189,6 @@ posixOnly("mid-turn steering e2e", () => {
       expect(second.body.steered).toBe(true);
 
       await waitFor(async () => (await getBot(created.id)).busy === false, "the turn to settle");
-      await waitFor(async () => (await getBot(created.id)).messages.some((m: { text?: string }) => m.text === "fake generated text"), "the busy reply");
       const bot = await getBot(created.id);
       const texts = bot.messages.filter((m: any) => m.kind === "text").map((m: any) => `${m.role}:${m.role === "bot" ? withoutTurnClock(m.text) : m.text}`);
       expect(texts.slice(1)).toEqual([
@@ -183,7 +196,6 @@ posixOnly("mid-turn steering e2e", () => {
         "bot:hello from fake claude",
         "user:and also this",
         "bot:reply to: first + steered: and also this",
-        "bot:fake generated text",
       ]);
       const steered = bot.messages.find((m: any) => m.text === "and also this");
       expect(steered.steered).toBe(true);
@@ -331,8 +343,7 @@ posixOnly("mid-turn steering e2e", () => {
         return false;
       }
     }, "the fake's spawn dump");
-    const agents = dump.mcpConfig.mcpServers.agents;
-    const token = ((agents.env.OMB_GATE_UPSTREAM ? JSON.parse(agents.env.OMB_GATE_UPSTREAM).env : agents.env).OMB_COMMS_TOKEN) as string;
+    const token = dump.mcpConfig.mcpServers.agents.env.OMB_COMMS_TOKEN as string;
     expect(token).toMatch(/^[a-f0-9]{48}$/);
     const internalTools = async () =>
       (await fetch(`${BASE}/api/internal/agents`, { headers: { authorization: `Bearer ${token}` } })).status;
@@ -348,7 +359,6 @@ posixOnly("mid-turn steering e2e", () => {
     );
     expect((await getBot(created.id)).busy).toBe(true);
     expect(await internalTools()).toBe(200);
-    await waitFor(async () => (await getBot(created.id)).messages.some((m: { text?: string }) => m.text === "fake generated text"), "the busy reply");
 
     writeFileSync(lateSteerContinuationGate, "finish");
     await waitFor(async () => (await getBot(created.id)).busy === false, "the turn to settle");
@@ -361,7 +371,6 @@ posixOnly("mid-turn steering e2e", () => {
       "user:and also this",
       "bot:reply to: first",
       "bot:hello from fake claude",
-      "bot:fake generated text",
       "bot:reply to: and also this",
     ]);
     const events = readFileSync(join(home, ".openmausbot", "events", `${created.threadId}.ndjson`), "utf8")
@@ -456,7 +465,8 @@ posixOnly("mid-turn steering e2e", () => {
           type: "image",
           source: { type: "base64", media_type: "image/png", data: "[image data: 16 base64 chars]" },
         },
-        { type: "text", text: "look at this\n\n\n\nand this\n\n" },
+        // Each image keeps a file reference beside its pixels, so a file tool can use the upload.
+        { type: "text", text: `look at this\n\n<attached-file path="${firstImagePath}" name="first.png" />\n\nand this\n\n<attached-file path="${secondImagePath}" name="second.png" />` },
       ]);
     } finally {
       await api("PATCH", "/api/config", { threads: { maxConcurrentPerBot: previousLimit } });
@@ -492,7 +502,7 @@ posixOnly("mid-turn steering e2e", () => {
     expect(steered.steered).toBe(true);
     const replies = bot.messages.filter((m: any) => m.role === "bot" && m.kind === "text" && m.text.startsWith("reply to:"));
     expect(replies).toHaveLength(1);
-    expect(withoutTurnClock(replies[0].text)).toBe("reply to: first + steered: [image] and look at this");
+    expect(withoutTurnClock(replies[0].text)).toBe(`reply to: first + steered: [image] and look at this\n\n<attached-file path="${imagePath}" name="shot.png" />`);
 
     const nativeRows = readFileSync(join(home, ".openmausbot", "native", `${created.threadId}.ndjson`), "utf8")
       .trim().split("\n").map((line) => JSON.parse(line));
@@ -502,7 +512,7 @@ posixOnly("mid-turn steering e2e", () => {
     expect(steerRow.uuid).toEqual(expect.any(String));
     expect(steerRow.message.content).toEqual([
       { type: "image", source: { type: "base64", media_type: "image/png", data: "[image data: 16 base64 chars]" } },
-      { type: "text", text: "and look at this\n\n" },
+      { type: "text", text: `and look at this\n\n<attached-file path="${imagePath}" name="shot.png" />` },
     ]);
   }, 40_000);
 
@@ -625,21 +635,89 @@ posixOnly("mid-turn steering e2e", () => {
     await waitFor(async () => (await getBot(created.id)).busy === false, "the queued turn to settle");
   }, 30_000);
 
+  it("a message waiting for a free slot still names the paired person once it runs", async () => {
+    const created = (await api("POST", "/api/bots")).body.bot;
+    await api("PATCH", `/api/bots/${created.id}`, { modelSelection: { instanceId: "acp", model: "fake-model" } });
+    const limit = (await api("GET", "/api/config")).body.threads.maxConcurrentPerBot as number;
+    const threads: string[] = [created.threadId];
+    for (let i = 0; i < limit; i++) {
+      threads.push((await api("POST", `/api/bots/${created.id}/tasks`, { title: `Slot ${i + 2}` })).body.task.threadId);
+    }
+    const waiting = threads.at(-1)!;
+    const busy = async () =>
+      (await getBot(created.id)).tasks.filter((task: any) => task.busy).map((task: any) => task.threadId) as string[];
+    try {
+      for (const threadId of threads.slice(0, limit)) {
+        expect((await api("POST", `/api/bots/${created.id}/messages`, { threadId, text: "hold a slot" })).status).toBe(202);
+      }
+      await waitFor(async () => (await busy()).length === limit, "every slot to be taken");
+
+      const person = await asPairedPerson();
+      const queued = await person("POST", `/api/bots/${created.id}/messages`, { threadId: waiting, text: "when a slot frees up" });
+      expect(queued.status).toBe(202);
+      expect(queued.body).toMatchObject({ queued: true, reason: "capacity", threadId: waiting });
+
+      await api("POST", `/api/bots/${created.id}/interrupt`, { threadId: threads[0] });
+      const line = async () =>
+        (await api("GET", `/api/threads/${waiting}/messages?limit=20`)).body.messages.find((m: any) => m.text === "when a slot frees up");
+      await waitFor(async () => Boolean(await line()), "the waiting message to start its turn");
+      expect((await line()).sender).toEqual(PAIRED);
+    } finally {
+      for (const threadId of threads) await api("POST", `/api/bots/${created.id}/interrupt`, { threadId });
+      await waitFor(async () => (await busy()).length === 0, "every slot to settle");
+    }
+  }, 40_000);
+
+  it("a message during a Hermes turn is steered into it through Hermes's /steer, and Hermes's answer never shows", async () => {
+    rmSync(hermesGate, { force: true });
+    const created = (await api("POST", "/api/bots")).body.bot;
+    const hermes = (await api("GET", "/api/instances")).body.instances.find((i: any) => i.instanceId === "hermes");
+    expect(hermes.capabilities.queueing).toBe(true);
+    await api("PATCH", `/api/bots/${created.id}`, { modelSelection: { instanceId: "hermes", model: hermes.models.default } });
+
+    expect((await api("POST", `/api/bots/${created.id}/messages`, { text: "first" })).status).toBe(202);
+    const nativeRows = () => {
+      try {
+        return readFileSync(join(home, ".openmausbot", "native", `${created.threadId}.ndjson`), "utf8")
+          .trim().split("\n").map((line) => JSON.parse(line));
+      } catch {
+        return [];
+      }
+    };
+    await waitFor(async () => nativeRows().some((row) => row.dir === "in" && row.msg?.params?.update?.content?.text === "working. "), "Hermes to work on the turn");
+    let second: Awaited<ReturnType<typeof api>>;
+    try {
+      second = await api("POST", `/api/bots/${created.id}/messages`, { text: "and also this" });
+    } finally {
+      writeFileSync(hermesGate, "finish");
+    }
+    expect(second.status).toBe(202);
+    expect(second.body.steered).toBe(true);
+    const steerRow = nativeRows().find((row) => row.dir === "out" && row.msg?.method === "session/prompt" && row.msg.params.prompt[0].text.startsWith("/steer "));
+    expect(steerRow?.msg.params.prompt[0].text).toContain("and also this");
+
+    await waitFor(async () => (await getBot(created.id)).busy === false, "the steered Hermes turn to settle");
+    const bot = await getBot(created.id);
+    const texts = bot.messages.filter((m: any) => m.kind === "text").map((m: any) => `${m.role}:${m.role === "bot" ? withoutTurnClock(m.text) : m.text}`);
+    expect(texts.slice(1, 3)).toEqual(["user:first", "user:and also this"]);
+    expect(texts[3]).toMatch(/^bot:working\. done; steered: [\s\S]*and also this/);
+    expect(texts).toHaveLength(4);
+    expect(JSON.stringify(bot.messages)).not.toContain("Steer queued");
+    expect(bot.messages.find((m: any) => m.text === "and also this").steered).toBe(true);
+  }, 40_000);
+
   it("a codex message during a live turn is steered into it via turn/steer, and Stop never reports SIGTERM", async () => {
     const created = (await api("POST", "/api/bots")).body.bot;
     const instances = (await api("GET", "/api/instances")).body.instances;
-    const codexInstance = instances.find((i: any) => i.instanceId === "codex");
+    const codexInstance = instances.find((i: any) => i.instanceId === "codexHold");
     expect(codexInstance.capabilities.queueing).toBe(true);
     await api("PATCH", `/api/bots/${created.id}`, {
-      modelSelection: { instanceId: "codex", model: codexInstance.models.default },
+      modelSelection: { instanceId: "codexHold", model: codexInstance.models.default },
     });
 
     expect((await api("POST", `/api/bots/${created.id}/messages`, { text: "first codex turn" })).status).toBe(202);
     await waitFor(async () => (await getBot(created.id)).busy === true, "the codex turn to start");
-    await waitFor(
-      async () => (await getBot(created.id)).messages.some((m: any) => m.card),
-      "the codex question card",
-    );
+    await waitFor(async () => codexCommandRunning(created.threadId), "the codex turn's held command");
 
     const second = await api("POST", `/api/bots/${created.id}/messages`, { text: "and also this" });
     expect(second.status).toBe(202);
@@ -671,10 +749,7 @@ posixOnly("mid-turn steering e2e", () => {
 
     expect((await api("POST", `/api/bots/${created.id}/messages`, { text: "first gated turn" })).status).toBe(202);
     await waitFor(async () => (await getBot(created.id)).busy === true, "the gated turn to start");
-    await waitFor(
-      async () => (await getBot(created.id)).messages.some((m: any) => m.card),
-      "the gated question card",
-    );
+    await waitFor(async () => codexCommandRunning(created.threadId), "the gated turn's held command");
 
     // the gate file makes the live steer lose: the words queue instead
     const person = await asPairedPerson();
@@ -919,7 +994,7 @@ posixOnly("mid-turn steering e2e", () => {
     try {
       expect((await api("POST", `/api/groups/${room.id}/messages`, { text: "start the room" })).status).toBe(202);
       await waitFor(async () => (await getGroup())?.busyBotId === created.id, "the room turn to start");
-      await waitFor(async () => (await getGroup())?.messages.some((m: any) => m.kind === "activity"), "the room tool chip");
+      await waitFor(async () => (await getGroup())?.messages.some((m: any) => m.kind === "activity" && m.tool?.name === "Bash"), "the room tool chip");
 
       const attachments = join(home, ".openmausbot", "attachments");
       mkdirSync(attachments, { recursive: true });
@@ -956,7 +1031,7 @@ posixOnly("mid-turn steering e2e", () => {
     expect(steerRow.uuid).toEqual(expect.any(String));
     expect(steerRow.message.content).toEqual([
       { type: "image", source: { type: "base64", media_type: "image/png", data: "[image data: 20 base64 chars]" } },
-      { type: "text", text: "what about this one\n\n" },
+      { type: "text", text: `what about this one\n\n<attached-file path="${join(home, ".openmausbot", "attachments", "123e4567-e89b-42d3-a456-426614174007.png")}" name="room.png" />` },
     ]);
   }, 40_000);
 
@@ -976,9 +1051,15 @@ posixOnly("mid-turn steering e2e", () => {
     const imagePath = join(attachments, "123e4567-e89b-42d3-a456-426614174008.png");
     writeFileSync(imagePath, "codex png");
     const imageText = `see this\n\n<attached-image path="${imagePath}" name="codex.png" />`;
-    const queued = await api("POST", `/api/bots/${created.id}/messages`, { text: imageText });
+    const sendId = "codex_image_steer_retry_123456";
+    const queued = await api("POST", `/api/bots/${created.id}/messages`, { text: imageText, followUp: "steer", sendId });
     expect(queued.status).toBe(202);
-    expect(queued.body).toMatchObject({ ok: true, queued: true });
+    expect(queued.body).toMatchObject({ ok: true, queued: true, blockedBy: "images" });
+    expect(queued.body.steered).toBeUndefined();
+    const retried = await api("POST", `/api/bots/${created.id}/messages`, { text: imageText, followUp: "steer", sendId });
+    expect(retried.status).toBe(202);
+    expect(retried.body).toMatchObject({ ok: true, queued: true, queueId: queued.body.queueId, blockedBy: "images" });
+    expect(retried.body.steered).toBeUndefined();
 
     const still = await api("POST", `/api/bots/${created.id}/queue/${queued.body.queueId}/steer`, {
       threadId: created.threadId,

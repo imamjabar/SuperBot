@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import "../server-line-packs.ts";
+import { setConversationLanguage } from "../server-lines.ts";
 import { boxUploadsDir } from "../bot-box/plan.ts";
-import { EmailError, openGuard } from "./client.ts";
+import { EmailError, openGuard, sendingError, SendingError } from "./client.ts";
 import { outsideRouteRefused } from "../host/outside-fence.ts";
 import { createEmailHost, EMAIL_INTERNAL_MCP_PATH, emailAccess, emailAllowedFor, type EmailBot, type EmailHostDeps } from "./host.ts";
 import { createEmailService } from "./service.ts";
@@ -18,7 +20,7 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 
 async function fixture(run: EmailHostDeps["run"] = {}, bot: EmailBot | null = { id: "b1", name: "Ada", color: "blue" }, connected = true) {
   const dataDir = mkdtempSync(join(tmpdir(), "omb-mail-host-")); dirs.push(dataDir);
-  const service = createEmailService({ dataDir, publicOnly: false, guard: openGuard, discover: { fetchText: async () => null, mx: async () => [], srv: async () => [] }, test: { mailbox: (async () => ({ messages: 1 })) as never, sending: (async () => {}) as never } });
+  const service = createEmailService({ dataDir, publicOnly: false, guard: openGuard, discover: { fetchText: async () => null, mx: async () => [], srv: async () => [], cname: async () => [], reverse: async () => [] }, test: { mailbox: (async () => ({ messages: 1 })) as never, sending: (async () => {}) as never } });
   if (connected) await service.connect({ address: "me@shop.example", password: PASSWORD });
   const marked: string[] = [];
   const rows: Array<Record<string, unknown>> = [];
@@ -73,10 +75,52 @@ describe("a turn's Email tools", () => {
     const answer = await call("EMAIL_SEND_MESSAGE", { to: ["a@b.example"], subject: "Hi", text: "Body" });
     expect(answer.isError).toBeUndefined();
     expect(sent).toEqual([{ to: ["a@b.example"], subject: "Hi", text: "Body" }]);
+    const html = '<b>signature</b>';
+    await call("EMAIL_SEND_MESSAGE", { to: ["a@b.example"], subject: "Hi", text: "Body", html, inline_images: [] });
+    expect(sent[1]).toEqual({ to: ["a@b.example"], subject: "Hi", text: "Body", html, inline_images: [] });
     expect(marked).toEqual([]);
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
     expect(JSON.stringify(rows)).not.toContain("a@b.example");
     expect(JSON.stringify(rows)).not.toContain("Body");
+  });
+
+  it("a send the outgoing server refuses for good stops sends until the person fixes it; one that may pass doesn't", async () => {
+    const server = { host: "smtp.shop.example", port: 587, secure: false };
+    let fault: "password" | "no-answer" = "no-answer";
+    let calls = 0;
+    const { call, service, host } = await fixture({ sendMessage: (async () => { calls++; throw new SendingError(fault, server); }) as never });
+    const send = () => call("EMAIL_SEND_MESSAGE", { to: ["a@b.example"], subject: "Hi", text: "Body" });
+    const passing = await send();
+    expect(passing).toMatchObject({ isError: true });
+    expect(passing.content[0]!.text).toContain("smtp.shop.example didn't answer on port 587.");
+    expect(service.sendingProblem("me@shop.example")).toBeUndefined();
+    fault = "password";
+    const lasting = await send();
+    expect(lasting.content[0]!.text).toContain("The outgoing server smtp.shop.example:587 refused the password.");
+    expect(lasting.content[0]!.text).toContain("Connected apps");
+    expect(lasting.content[0]!.text).not.toMatch(/try again/iu);
+    expect(service.sendingProblem("me@shop.example")).toContain("refused the password");
+    expect((await send()).isError).toBe(true);
+    expect(calls, "the third send never reached the server").toBe(2);
+    expect(host.prompt({ id: "b1", name: "Ada" })).toContain("Sending from me@shop.example doesn't work until the person fixes its outgoing server");
+  });
+
+  it.each(["EAI_AGAIN", "ETIMEOUT", "ETIMEDOUT", "ESERVFAIL", "ECONNREFUSED", "EREFUSED"])("a temporary DNS failure (%s) does not disable later sends", async (originalCode) => {
+    let calls = 0;
+    const { call, service, host, rows } = await fixture({ sendMessage: async (account) => {
+      calls++;
+      if (calls === 1) throw sendingError(Object.assign(new Error("private resolver detail"), { code: "EDNS", originalCode }), account.smtp!);
+      return { messageId: "<1@x>", accepted: ["a@b.example"], rejected: [], filed: false };
+    } });
+    const send = () => call("EMAIL_SEND_MESSAGE", { to: ["a@b.example"], subject: "Hi", text: "Body" });
+    const failed = await send();
+    expect(failed.isError).toBe(true);
+    expect(failed.content[0]!.text).not.toContain("private resolver detail");
+    expect(service.sendingProblem("me@shop.example")).toBeUndefined();
+    expect(host.prompt({ id: "b1", name: "Ada" })).not.toContain("doesn't work until the person fixes");
+    expect((await send()).isError).toBeUndefined();
+    expect(calls).toBe(2);
+    expect(rows).toHaveLength(1);
   });
 
   it("a header can't be smuggled into a send", async () => {
@@ -134,6 +178,16 @@ describe("a turn's Email tools", () => {
     expect(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name)).toEqual(["EMAIL_SAVE_DRAFT", "EMAIL_SEND_MESSAGE"]);
   });
 
+  it("in read-only mode (work from the person's other place) lists and runs only its reads, and says why for a send", async () => {
+    const { host } = await fixture(ALL_READS);
+    const { tools } = await host.handle({ method: "tools/list" }, { botId: "b1", threadId: "t1" }, () => {}, "Only reads here.") as unknown as { tools: Array<{ name: string }> };
+    expect(tools.map((tool) => tool.name)).toEqual(EMAIL_READ_TOOL_NAMES);
+    const sent = await host.handle({ method: "tools/call", params: { name: "EMAIL_SEND_MESSAGE", arguments: { to: ["x@shop.example"], subject: "s", text: "b" } } }, { botId: "b1", threadId: "t1" }, () => {}, "Only reads here.");
+    expect(JSON.stringify(sent)).toContain("Only reads here.");
+    const read = await host.handle({ method: "tools/call", params: { name: "EMAIL_LIST_MAILBOXES", arguments: {} } }, { botId: "b1", threadId: "t1" }, () => {}, "Only reads here.");
+    expect(JSON.stringify(read)).toContain("INBOX");
+  });
+
   it("a turn no longer active is refused before anything runs", async () => {
     const { host, marked } = await fixture(ALL_READS);
     await expect(host.handle({ method: "tools/call", params: { name: "EMAIL_LIST_MESSAGES", arguments: {} } }, { botId: "b1", threadId: "t1" }, () => { throw new Error("ended"); })).rejects.toThrow("ended");
@@ -152,6 +206,16 @@ describe("a turn's Email tools", () => {
     expect(host.prompt({ id: "b", name: "A" })).toContain("me@shop.example");
     expect(host.prompt({ id: "b", name: "A" })).not.toContain(PASSWORD);
     expect(host.prompt({ id: "b", name: "A", composio: false })).toBe("");
+    expect(empty.host.available()).toBe(false);
+    expect(host.available()).toBe(true);
+  });
+
+  it("a bot with Email turned off is neither given the tools nor told about them", async () => {
+    const { host } = await fixture();
+    const off = { id: "b", name: "A", toolsOff: ["email"] };
+    expect(host.integration(off, () => "cap", "http://127.0.0.1:1")).toBeNull();
+    expect(host.prompt(off)).toBe("");
+    expect(host.integration({ ...off, toolsOff: ["data", "pages"] }, () => "cap", "http://127.0.0.1:1")).not.toBeNull();
   });
 
   it("saves drafts via EMAIL_SAVE_DRAFT and enforces the read-and-draft fence on confined threads", async () => {
@@ -204,4 +268,18 @@ describe("a turn's Email tools", () => {
     expect(draftTwice.isError).toBe(true);
     expect(draftTwice.content[0]!.text).toBe(READ_AND_DRAFT_REFUSAL);
   });
+});
+
+it.each([
+  ["en", "Sent from me@shop.example to 1 recipient(s)"],
+  ["pt-br", "Enviado de me@shop.example. Destinatários: 1"],
+  ["de", "Von me@shop.example an 1 Empfänger gesendet"],
+])("the send activity uses the conversation's language %s", async (language, summary) => {
+  setConversationLanguage(() => language);
+  try {
+    const { rows, call } = await fixture({ sendMessage: (async () => ({ messageId: "<1@x>", accepted: ["a@b.example"], rejected: [], filed: true })) as never });
+    await call("EMAIL_SEND_MESSAGE", { to: ["a@b.example"], subject: "Hi", text: "Body" });
+    expect(rows[0]).toMatchObject({ tool: { summary } });
+    expect(JSON.stringify(rows)).not.toContain("a@b.example");
+  } finally { setConversationLanguage(() => undefined); }
 });

@@ -1,12 +1,14 @@
 // Security: local browse only, with no registry and no network fetch, so an import is exactly the bytes pasted here.
 import { Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { t } from "@/lib/i18n";
+import { intlLocale, t } from "@/lib/i18n";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { useStore } from "@/state/store";
 import { Card, Switch } from "./SettingsPrimitives";
 import type { SkillsLibrarySkillWire } from "../../shared/wire";
+import { Layer } from "./Layer";
 import { Select } from "./Select";
+import { serverFetch } from "@/lib/relay-server";
 
 export function filterLibrarySkills(
   skills: readonly SkillsLibrarySkillWire[],
@@ -23,10 +25,10 @@ export function filterLibrarySkills(
 
 export function LibrarySkillMeta({ skill }: { skill: SkillsLibrarySkillWire }) {
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-ink-secondary">
-      <span className="truncate" title={skill.source}>Source: {skill.source}</span>
+    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-secondary">
+      <span className="truncate" title={skill.source}>{t("skills.source", { source: skill.source })}</span>
       <span>{skill.version ? t("skills.library.version", { version: skill.version }) : t("skills.library.noVersion")}</span>
-      <span>{t("skills.library.importedAt", { date: new Date(skill.importedAt).toLocaleDateString() })}</span>
+      <span>{t("skills.library.importedAt", { date: new Date(skill.importedAt).toLocaleDateString(intlLocale()) })}</span>
       {skill.tags.map((tag) => (
         <span key={tag} className="rounded bg-control px-1.5 py-0.5 font-mono">{tag}</span>
       ))}
@@ -58,7 +60,7 @@ export function SkillsSection() {
 
   const refresh = async (cancelled?: () => boolean) => {
     try {
-      const response = await fetch("/api/skills-library");
+      const response = await serverFetch("/api/skills-library");
       const body = (await response.json()) as { skills?: SkillsLibrarySkillWire[]; error?: string };
       if (!response.ok) throw new Error(body.error ?? t("skills.library.loadError"));
       if (cancelled?.()) return;
@@ -89,21 +91,21 @@ export function SkillsSection() {
     try {
       // Read the complete current list while mutations are serialized, so a second row never overwrites an earlier
       // assignment.
-      const listing = await fetch("/api/skills-library");
+      const listing = await serverFetch("/api/skills-library");
       const listed = (await listing.json()) as { skills?: SkillsLibrarySkillWire[]; error?: string };
       if (!listing.ok) throw new Error(listed.error ?? t("skills.library.loadError"));
       const current = (listed.skills ?? []).filter((skill) => skill.assignedBots.some((bot) => bot.id === botId)).map((skill) => skill.name);
       const next = remove ? current.filter((skill) => skill !== name) : [...new Set([...current, name])];
-      const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/skills-library`, {
+      const response = await serverFetch(`/api/bots/${encodeURIComponent(botId)}/skills-library`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ skills: next }),
       });
       const body = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Could not update assignments.");
+      if (!response.ok) throw new Error(body.error ?? t("skills.error.assignments"));
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not update assignments.");
+      setError(cause instanceof Error ? cause.message : t("skills.error.assignments"));
     } finally {
       busy.current = false;
       setWorking("");
@@ -126,17 +128,17 @@ export function SkillsSection() {
     setWorking(skill.name);
     setError("");
     try {
-      const response = await fetch(`/api/skills-library/${encodeURIComponent(skill.name)}`, {
+      const response = await serverFetch(`/api/skills-library/${encodeURIComponent(skill.name)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ enabled: !skill.enabled }),
       });
       const body = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Could not update this skill.");
+      if (!response.ok) throw new Error(body.error ?? t("skills.error.update"));
       if (reviewed) setViewing(null);
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not update this skill.");
+      setError(cause instanceof Error ? cause.message : t("skills.error.update"));
     } finally {
       busy.current = false;
       setWorking("");
@@ -149,7 +151,7 @@ export function SkillsSection() {
     setWorking(skill.name);
     setError("");
     try {
-      const response = await fetch(`/api/skills-library/${encodeURIComponent(skill.name)}`, {
+      const response = await serverFetch(`/api/skills-library/${encodeURIComponent(skill.name)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ everyBot: !skill.everyBot }),
@@ -168,13 +170,13 @@ export function SkillsSection() {
   const view = async (skill: SkillsLibrarySkillWire, review = false) => {
     setError("");
     try {
-      const response = await fetch(`/api/skills-library/${encodeURIComponent(skill.name)}`);
+      const response = await serverFetch(`/api/skills-library/${encodeURIComponent(skill.name)}`);
       const body = (await response.json()) as { text?: string; error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Could not load this skill.");
-      if (!body.text) throw new Error("The skill contents are unavailable; import it again.");
+      if (!response.ok) throw new Error(body.error ?? t("skills.error.load"));
+      if (!body.text) throw new Error(t("skills.error.contentsImport"));
       setViewing({ skill, text: body.text, review });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load this skill.");
+      setError(cause instanceof Error ? cause.message : t("skills.error.load"));
     }
   };
 
@@ -185,25 +187,25 @@ export function SkillsSection() {
     setError("");
     setImportMessage("");
     try {
-      const response = await fetch("/api/skills-library", {
+      const response = await serverFetch("/api/skills-library", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text }),
       });
       const body = (await response.json()) as { skill?: { name: string }; error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Could not import that skill.");
+      if (!response.ok) throw new Error(body.error ?? t("skills.error.import"));
       setImportMessage(t("skills.library.imported", { name: body.skill?.name ?? "" }));
       setImportText("");
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not import that skill.");
+      setError(cause instanceof Error ? cause.message : t("skills.error.import"));
     } finally {
       setImporting(false);
     }
   };
 
   const inputClass =
-    "w-full rounded-lg border border-hairline/40 bg-inset px-3 py-2 text-body-sm text-ink placeholder:text-ink-secondary focus:outline-none";
+    "w-full rounded-lg border border-hairline/40 bg-inset px-3 py-2 text-[14px] text-ink placeholder:text-ink-secondary focus:outline-none";
 
   return (
     <div className="flex flex-col gap-4">
@@ -226,8 +228,8 @@ export function SkillsSection() {
                 onClick={() => setActiveTag(null)}
                 className={
                   activeTag === null
-                    ? "rounded-full bg-control px-2.5 py-1 text-caption font-medium text-ink"
-                    : "rounded-full px-2.5 py-1 text-caption text-ink-secondary hover:bg-control/50 hover:text-ink"
+                    ? "rounded-full bg-control px-2.5 py-1 text-[12px] font-medium text-ink"
+                    : "rounded-full px-2.5 py-1 text-[12px] text-ink-secondary hover:bg-control/50 hover:text-ink"
                 }
               >
                 {t("skills.library.allTags")}
@@ -239,8 +241,8 @@ export function SkillsSection() {
                   onClick={() => setActiveTag(activeTag === tag ? null : tag)}
                   className={
                     activeTag === tag
-                      ? "rounded-full bg-control px-2.5 py-1 font-mono text-caption font-medium text-ink"
-                      : "rounded-full px-2.5 py-1 font-mono text-caption text-ink-secondary hover:bg-control/50 hover:text-ink"
+                      ? "rounded-full bg-control px-2.5 py-1 font-mono text-[12px] font-medium text-ink"
+                      : "rounded-full px-2.5 py-1 font-mono text-[12px] text-ink-secondary hover:bg-control/50 hover:text-ink"
                   }
                 >
                   {tag}
@@ -250,9 +252,9 @@ export function SkillsSection() {
           )}
 
           {loading ? (
-            <div className="text-caption text-ink-secondary">{t("skills.library.loading")}</div>
+            <div className="text-[12px] text-ink-secondary">{t("skills.library.loading")}</div>
           ) : visible.length === 0 ? (
-            <div className="rounded-lg bg-inset px-3 py-2 text-caption text-ink-secondary">
+            <div className="rounded-lg bg-inset px-3 py-2 text-[12px] text-ink-secondary">
               {skills.length === 0 ? t("skills.library.empty") : t("skills.library.noMatches")}
             </div>
           ) : (
@@ -261,8 +263,8 @@ export function SkillsSection() {
                 <div key={skill.name} className="px-3 py-2.5">
                   <div className="flex items-center gap-2">
                     <button type="button" onClick={() => void view(skill)} className="min-w-0 flex-1 text-left" aria-label={t("skills.library.view", { skill: skill.name })}>
-                      <div className="truncate font-mono text-small text-ink">{skill.name}</div>
-                      <div className="mt-0.5 line-clamp-2 text-caption text-ink-secondary">{skill.description}</div>
+                      <div className="truncate font-mono text-[13px] text-ink">{skill.name}</div>
+                      <div className="mt-0.5 line-clamp-2 text-[12px] text-ink-secondary">{skill.description}</div>
                     </button>
                     <Switch
                       checked={skill.enabled}
@@ -274,8 +276,8 @@ export function SkillsSection() {
                   <LibrarySkillMeta skill={skill} />
                   <div className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-inset px-2.5 py-2">
                     <div>
-                      <div className="text-caption font-medium text-ink">{t("skills.library.everyBot")}</div>
-                      <div className="text-micro text-ink-secondary">{t("skills.library.everyBotHint")}</div>
+                      <div className="text-[12px] font-medium text-ink">{t("skills.library.everyBot")}</div>
+                      <div className="text-[11px] text-ink-secondary">{t("skills.library.everyBotHint")}</div>
                     </div>
                     <Switch
                       checked={skill.everyBot}
@@ -285,9 +287,9 @@ export function SkillsSection() {
                     />
                   </div>
                   {skill.warnings.length > 0 && (
-                    <div className="mt-1 text-micro text-warning">{skill.warnings.join(" · ")}</div>
+                    <div className="mt-1 text-[11px] text-warning">{skill.warnings.join(" · ")}</div>
                   )}
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-micro text-ink-secondary">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-secondary">
                     {skill.assignedBots.length === 0 ? (
                       <span>{t("skills.library.notAssigned")}</span>
                     ) : (
@@ -327,7 +329,7 @@ export function SkillsSection() {
                         type="button"
                         disabled={!assignBot || Boolean(working || importing)}
                         onClick={() => void assign(skill)}
-                        className="rounded-lg bg-control px-2.5 py-1 text-caption text-ink hover:bg-raised-hover disabled:opacity-50"
+                        className="rounded-lg bg-control px-2.5 py-1 text-[12px] text-ink hover:bg-raised-hover disabled:opacity-50"
                       >
                         {t("skills.library.assign")}
                       </button>
@@ -337,7 +339,7 @@ export function SkillsSection() {
               ))}
             </div>
           )}
-          {error && <div role="alert" className="mt-2 text-caption text-danger">{error}</div>}
+          {error && <div role="alert" className="mt-2 text-[12px] text-danger">{error}</div>}
         </div>
       </Card>
 
@@ -350,18 +352,18 @@ export function SkillsSection() {
           }}
         >
           <textarea
-            className={`${inputClass} min-h-32 font-mono text-caption`}
+            className={`${inputClass} min-h-32 font-mono text-[12px]`}
             placeholder={t("skills.library.importPlaceholder")}
             aria-label={t("skills.library.importTitle")}
             value={importText}
             onChange={(e) => setImportText(e.target.value)}
           />
           <div className="flex items-center justify-between gap-2">
-            {importMessage ? <div className="text-caption text-ink-secondary">{importMessage}</div> : <span />}
+            {importMessage ? <div className="text-[12px] text-ink-secondary">{importMessage}</div> : <span />}
             <button
               type="submit"
               disabled={importing || Boolean(working) || !importText.trim()}
-              className="shrink-0 rounded-lg bg-control px-3 py-2 text-small text-ink hover:bg-raised-hover disabled:opacity-50"
+              className="shrink-0 rounded-lg bg-control px-3 py-2 text-[13px] text-ink hover:bg-raised-hover disabled:opacity-50"
             >
               {importing ? t("skills.library.importing") : t("skills.library.importButton")}
             </button>
@@ -369,7 +371,7 @@ export function SkillsSection() {
         </form>
       </Card>
 
-      {viewing && <SkillSourceDialog viewing={viewing} error={error} working={Boolean(working)} onClose={() => { if (!working) setViewing(null); }} onEnable={() => void toggle(viewing.skill, true)} />}
+      {viewing && <Layer modal><SkillSourceDialog viewing={viewing} error={error} working={Boolean(working)} onClose={() => { if (!working) setViewing(null); }} onEnable={() => void toggle(viewing.skill, true)} /></Layer>}
     </div>
   );
 }
@@ -394,27 +396,27 @@ function SkillSourceDialog({ viewing, error, working, onClose, onEnable }: {
         >
           <div className="flex max-h-[min(760px,90vh)] w-full max-w-2xl flex-col rounded-2xl bg-card p-5 shadow-2xl">
             <div className="flex items-center justify-between gap-3">
-              <div id="skills-library-view-title" className="text-[16px] font-semibold text-ink">{viewing.review ? `Review ${viewing.skill.name} before enabling` : viewing.skill.name}</div>
+              <div id="skills-library-view-title" className="text-[16px] font-semibold text-ink">{viewing.review ? t("skills.reviewTitle", { name: viewing.skill.name }) : viewing.skill.name}</div>
               <button
                 type="button"
                 disabled={working}
                 onClick={onClose}
-                className="rounded-md px-2 py-1 text-small text-ink-secondary hover:bg-control hover:text-ink"
+                className="rounded-md px-2 py-1 text-[13px] text-ink-secondary hover:bg-control hover:text-ink"
               >
                 {t("skills.library.close")}
               </button>
             </div>
             {viewing.review && <LibrarySkillMeta skill={viewing.skill} />}
-            {viewing.skill.warnings.length > 0 && <div className="mt-2 text-caption text-warning">{viewing.skill.warnings.join(" · ")}</div>}
+            {viewing.skill.warnings.length > 0 && <div className="mt-2 text-[12px] text-warning">{viewing.skill.warnings.join(" · ")}</div>}
             <pre
               tabIndex={0}
               aria-label={`${t("skills.library.view", { skill: viewing.skill.name })}`}
-              className="mt-3 min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-inset p-3 font-mono text-caption leading-relaxed text-ink"
+              className="mt-3 min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-inset p-3 font-mono text-[12px] leading-relaxed text-ink"
             >
               {viewing.text}
             </pre>
-            {error && <div role="alert" className="mt-2 text-caption text-danger">{error}</div>}
-            {viewing.review && <button type="button" disabled={working} onClick={onEnable} className="mt-4 self-end rounded-lg bg-accent px-4 py-2 text-small font-semibold text-white disabled:opacity-40">Enable reviewed skill</button>}
+            {error && <div role="alert" className="mt-2 text-[12px] text-danger">{error}</div>}
+            {viewing.review && <button type="button" disabled={working} onClick={onEnable} className="mt-4 self-end rounded-lg bg-accent px-4 py-2 text-[13px] font-semibold text-white disabled:opacity-40">{t("skills.enableReviewed")}</button>}
           </div>
         </div>
   );

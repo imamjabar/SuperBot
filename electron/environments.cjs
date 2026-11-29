@@ -1,4 +1,6 @@
 // A remote's session credential is the HttpOnly cookie /pair set, held by Chromium's cookie jar, never by this file.
+const { englishText } = require("./native-text.cjs");
+
 const LOCAL_ID = "local";
 const MAX_NAME = 60;
 /** A saved server's colour: one of these names, never a value a page could style with. The renderer maps each to its skin's tone. */
@@ -6,8 +8,8 @@ const ENTRY_COLORS = Object.freeze(["blue", "teal", "purple", "orange", "red", "
 const cleanColor = (value) => (ENTRY_COLORS.includes(value) ? value : null);
 /** A team's Cloud is listed by the verified session (`team`: its id and this person's role), never by a page. */
 const TEAM_ROLES = Object.freeze(["owner", "admin", "member"]);
-const TEAM_ROLE_LABELS = Object.freeze({ owner: "Super admin", admin: "Admin", member: "User" });
-const teamRoleLabel = (role) => TEAM_ROLE_LABELS[role] ?? TEAM_ROLE_LABELS.member;
+const TEAM_ROLE_LABELS = Object.freeze({ owner: "native.teamRole.owner", admin: "native.teamRole.admin", member: "native.teamRole.member" });
+const teamRoleLabel = (role, t = englishText.t) => t(TEAM_ROLE_LABELS[role] ?? TEAM_ROLE_LABELS.member);
 const cleanTeam = (value) => (value && typeof value === "object" && typeof value.id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.id) && TEAM_ROLES.includes(value.role)
   ? { id: value.id, role: value.role } : null);
 /** A Cloud of the person's own besides My Cloud is listed by the verified session too (`cloud`: its id and their role). */
@@ -15,6 +17,8 @@ const cleanCloud = (value) => (value && typeof value === "object" && typeof valu
   ? { id: value.id, role: value.role } : null);
 /** A place the Admin lists and removes: a team's Cloud, or another Cloud of the person's own. */
 const listedPlace = (entry) => Boolean(entry?.team || entry?.cloud);
+/** My Cloud first, then each Cloud and team, then saved servers. */
+const placeRank = (entry, homeOrigin) => (entry.origin === homeOrigin ? 0 : listedPlace(entry) ? 1 : 2);
 
 function normalizeOrigin(input) {
   if (typeof input !== "string") return null;
@@ -29,45 +33,6 @@ function normalizeOrigin(input) {
   return url.origin;
 }
 
-function parsePairingLink(input) {
-  const origin = normalizeOrigin(input);
-  if (!origin) return null;
-  let url;
-  try {
-    url = new URL(input.trim());
-  } catch {
-    return null;
-  }
-  // A code travels in the hash only: a query string reaches server logs.
-  if (url.searchParams.has("code")) return null;
-  const code = /(?:^|[#&])code=([^&]+)/.exec(url.hash)?.[1] ?? null;
-  const isPairPage = url.pathname === "/pair" || url.pathname === "/pair/";
-  if (code && !isPairPage) return null;
-  try {
-    return { origin, code: code ? decodeURIComponent(code) : null, url: code ? `${origin}/pair#code=${code}` : origin };
-  } catch {
-    return null;
-  }
-}
-
-function parseHostedWorkspaceLink(input) {
-  if (typeof input !== "string") return null;
-  const text = input.trim();
-  if (!text || /[\s\\]/.test(text)) return null;
-  try {
-    const url = new URL(text.includes("://") ? text : `https://${text}`);
-    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) return null;
-    if (url.username || url.password || url.search || !["/", "/pair", "/pair/"].includes(url.pathname)) return null;
-    if (!loopback && !url.hostname.includes(".")) return null;
-    const parsed = parsePairingLink(url.href);
-    if (!parsed || (url.hash && (!parsed.code || !/^[A-Z0-9-]{12,16}$/i.test(parsed.code)))) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
 /** Remote renderers learn only their current workspace, never the local list. */
 function workspaceSummary(state) {
   const active = activeEnvironment(state);
@@ -79,11 +44,11 @@ function workspaceSummary(state) {
 
 /** Native identity must not depend on a hosted renderer's version/title. `homeOrigin`: My Cloud once it is the person's
  * home: alone, it is simply the app; with a team or another place besides, the window names the place it shows. */
-function workspaceWindowTitle(state, companion, homeOrigin = null) {
-  if (companion) return `SuperBot — Connected to: ${companion.serverName} (${new URL(companion.endpoint).host})`;
+function workspaceWindowTitle(state, companion, homeOrigin = null, t = englishText.t) {
+  if (companion) return t("native.title.connected", { server: companion.serverName, host: new URL(companion.endpoint).host });
   const active = activeEnvironment(state);
   if (listedPlace(active)) return `SuperBot — ${active.name}`;
-  if (active && active.kind !== "local" && active.origin !== homeOrigin) return `SuperBot — Hosted: ${active.name} (${new URL(active.origin).host})`;
+  if (active && active.kind !== "local" && active.origin !== homeOrigin) return t("native.title.hosted", { name: active.name, host: new URL(active.origin).host });
   if (active && homeOrigin && active.origin === homeOrigin && otherPlaces(state, homeOrigin) > 0) return `SuperBot — ${active.name}`;
   return "SuperBot";
 }
@@ -109,29 +74,56 @@ function workspaceSenderAllowed(event, contents, state, localOrigin) {
 
 /** Native menu choices, never renderer-supplied destinations or callbacks. `iconFor`: a saved colour's small dot, when main can draw one.
  * `places`: the one line saying which side has which bots, shown first; `copyToCloud`: the send line under the list. `foldSublabels`: where menus show no sublabels (Windows, Linux), My Cloud's status line
- * joins its name instead of vanishing. */
-function workspaceMenuTemplate(state, { onSwitch, onConnect, onForget, iconFor = null }) {
-  const active = activeEnvironment(state);
+ * joins its name instead of vanishing. `locals`: the workspaces of this computer's own (local-profiles.mjs), each opened by
+ * `onLocal(id)` (`shown`: the one on screen); `onNewLocal`: a new one, named on this computer's own page. */
+function workspaceMenuTemplate(state, { onSwitch, onConnect, onForget, onAddCloud, sublabels = {}, iconFor = null, places = null, copyToCloud = null, foldSublabels = false, homeOrigin = null, localPlace = true, locals = [], onLocal = null, onNewLocal = null, text = englishText }) {
+  const active = activeEnvironment(state), { t } = text;
+  const own = onLocal ? locals.map((local) => ({ id: `workspace-local-${local.id}`, label: local.label, type: "radio", checked: local.shown === true, click: () => onLocal(local.id) })) : [];
+  const fresh = onNewLocal ? [{ id: "workspace-new-local", label: t("native.menu.newLocal"), click: onNewLocal }] : [];
+  if (homeOrigin) return homeMenuTemplate(state, { onSwitch, onForget, sublabels, iconFor, foldSublabels, homeOrigin, own, fresh, t });
   return [
-    { id: "workspace-local", label: "This computer", type: "radio", checked: !active, ...(iconFor && cleanColor(state.localColor) ? { icon: iconFor(state.localColor) } : {}), click: () => onSwitch(LOCAL_ID) },
-    ...state.environments.map((entry) => {
-      const isCurrent = entry.id === state.activeId;
-      const dot = iconFor && cleanColor(entry.color) ? iconFor(entry.color) : null;
+    ...(places ? [{ id: "workspace-places", label: places, enabled: false }, { type: "separator" }] : []),
+    ...(localPlace ? [{ id: "workspace-local", label: t("place.local"), type: "radio", checked: !active && !own.some((item) => item.checked), ...(iconFor && cleanColor(state.localColor) ? { icon: iconFor(state.localColor) } : {}), click: () => onSwitch(LOCAL_ID) }] : []),
+    ...own,
+    ...[...state.environments].sort((a, b) => listedPlace(b) - listedPlace(a)).map((entry) => {
+      const icon = iconFor && cleanColor(entry.color) ? iconFor(entry.color) : null;
+      const status = Object.hasOwn(sublabels, entry.id) ? sublabels[entry.id] : entry.team ? teamRoleLabel(entry.team.role, t) : null;
       return {
-        id: `workspace-${entry.id}`,
-        label: entry.name,
-        type: "radio",
-        checked: isCurrent,
-        ...(dot ? { icon: dot } : {}),
-        click: () => onSwitch(entry.id),
+        id: `workspace-${entry.id}`, label: foldSublabels && status ? `${entry.name} · ${status}` : entry.name,
+        sublabel: status ?? (entry.kind === "local" ? entry.dataDir : new URL(entry.origin).host),
+        ...(icon ? { icon } : {}), type: "radio", checked: entry.id === state.activeId, click: () => onSwitch(entry.id),
       };
     }),
+    ...(copyToCloud ? [{ id: "workspace-copy-to-cloud", label: copyToCloud.label, click: copyToCloud.click }] : []),
+    ...(onAddCloud ? [{ id: "workspace-add-cloud", label: t("native.menu.addCloud"), sublabel: t("native.switcher.addCloudSub"), click: onAddCloud }] : []),
     { type: "separator" },
-    { id: "workspace-connect", label: "Connect to a server…", click: onConnect },
-    ...(active && active.kind !== "local" ? [{ id: "workspace-forget", label: `Forget “${active.name}”…`, click: () => onForget(active.id) }] : []),
+    ...fresh,
+    { id: "workspace-connect", label: t("native.menu.connectOther"), click: onConnect },
+    ...(active && !listedPlace(active) ? [{ id: "workspace-forget", label: t("native.switcher.forgetNamed", { name: active.name }), click: () => onForget(active.id) }] : []),
   ];
 }
 
+/** Once My Cloud is the person's home: My Cloud, each Cloud of theirs and each team's Cloud (with this person's role),
+ * then the other saved servers, each a whole place of its own; this computer is not one of them, and nothing here sends
+ * or copies. A Cloud or a team is the Admin's to list and remove, so it has no Forget. */
+function homeMenuTemplate(state, { onSwitch, onForget, sublabels, iconFor, foldSublabels, homeOrigin, own = [], fresh = [], t }) {
+  const active = activeEnvironment(state);
+  const places = state.environments.filter((entry) => entry.kind !== "local").sort((a, b) => placeRank(a, homeOrigin) - placeRank(b, homeOrigin));
+  const shown = own.some((item) => item.checked);
+  return [
+    ...own,
+    ...places.map((entry) => {
+      const icon = iconFor && cleanColor(entry.color) ? iconFor(entry.color) : null;
+      const status = Object.hasOwn(sublabels, entry.id) ? sublabels[entry.id] : entry.team ? teamRoleLabel(entry.team.role, t) : null;
+      return {
+        id: `workspace-${entry.id}`, label: foldSublabels && status ? `${entry.name} · ${status}` : entry.name, sublabel: status ?? new URL(entry.origin).host,
+        ...(icon ? { icon } : {}), type: "radio", checked: entry.id === state.activeId && !shown, click: () => onSwitch(entry.id),
+      };
+    }),
+    ...(fresh.length ? [{ type: "separator" }, ...fresh] : []),
+    ...(active && active.origin !== homeOrigin && !listedPlace(active) ? [{ type: "separator" }, { id: "workspace-forget", label: t("native.switcher.forgetNamed", { name: active.name }), click: () => onForget(active.id) }] : []),
+  ];
+}
 
 /** Places besides My Cloud the window can show once My Cloud is home: teams' Clouds and saved self-hosted servers. */
 function otherPlaces(state, homeOrigin) {
@@ -216,17 +208,17 @@ function reconcileOwnClouds(state, clouds, makeId, homeOrigin = null) {
   return next === state ? state : withActiveKept(next, homeOrigin);
 }
 
-function botList(names, shown = 2) {
+function botList(names, text, shown = 2) {
   const clean = names.filter((name) => typeof name === "string" && name.trim()).map((name) => name.trim().replace(/\s+/g, " ").slice(0, 40));
-  if (clean.length <= shown + 1) return clean.length > 1 ? `${clean.slice(0, -1).join(", ")} and ${clean.at(-1)}` : clean[0] ?? "";
-  return `${clean.slice(0, shown).join(", ")} and ${clean.length - shown} more`;
+  if (clean.length <= shown + 1) return text.listFormat(clean);
+  return text.t("native.switcher.andMore", { names: clean.slice(0, shown).join(", "), count: clean.length - shown });
 }
 
 /** Bots, chats and skills live on each side by design; this says which side has which, from where the person is now. */
-function placesLine({ cloudName = "My Cloud", onCloud, localBots }) {
-  const names = botList(localBots);
-  if (onCloud) return names ? `Your bots live on ${cloudName}. This computer has its own: ${names}.` : `Your bots live on ${cloudName}. This computer has none of its own.`;
-  return names ? `These bots live on this computer: ${names}. ${cloudName} has its own.` : `This computer has no bots of its own yet. ${cloudName} has its own.`;
+function placesLine({ cloudName = "My Cloud", onCloud, localBots, text = englishText }) {
+  const names = botList(localBots, text), cloud = cloudName;
+  if (onCloud) return names ? text.t("native.places.cloudWith", { cloud, names }) : text.t("native.places.cloudNone", { cloud });
+  return names ? text.t("native.places.hereWith", { cloud, names }) : text.t("native.places.hereNone", { cloud });
 }
 
 /** One line under My Cloud: what of this computer's is not on it yet, with Send (Send to My Cloud, cloud-send.mjs), or
@@ -242,7 +234,7 @@ function sendLine({ cloudName = "My Cloud", waiting }) {
  * beside its name where menus show no sublabels. Bot names come from this computer's own server; when it does not
  * answer at once the line is left out, never guessed. `home`: the bots moved and home is My Cloud, which the line says
  * only then, whichever place the window shows. `send`: what waits (main's last comparison) and its actions. */
-async function placesMenuOptions({ cloud, home = false, homeOrigin = null, platform, port, send = null,
+async function placesMenuOptions({ cloud, home = false, homeOrigin = null, platform, port, send = null, text = englishText,
   localBots = () => fetch(`http://127.0.0.1:${port}/api/bots`, { signal: AbortSignal.timeout(700) }).then((response) => response.json()) }) {
   const foldSublabels = platform !== "darwin";
   if (homeOrigin) return { foldSublabels, homeOrigin };
@@ -253,7 +245,7 @@ async function placesMenuOptions({ cloud, home = false, homeOrigin = null, platf
   return {
     foldSublabels,
     ...(send ? { copyToCloud: waiting ? { label: waiting, click: send.onSend } : { label: `This computer and ${cloud.name}…`, click: send.onOpen } } : {}),
-    ...(names ? { places: placesLine({ cloudName: cloud.name, onCloud: home === true, localBots: names }) } : {}),
+    ...(names ? { places: placesLine({ cloudName: cloud.name, onCloud: home === true, localBots: names, text }) } : {}),
   };
 }
 
@@ -329,9 +321,10 @@ function parseEnvironments(raw) {
     if (!origin || (entry?.kind !== undefined && entry.kind !== "remote") || seen.has(origin)) continue;
     seen.add(id);
     seen.add(origin);
-    const color = cleanColor(entry?.color);
+    const color = cleanColor(entry?.color), team = entry?.home === true ? null : cleanTeam(entry?.team);
+    const cloud = entry?.home === true || team ? null : cleanCloud(entry?.cloud);
     environments.push({ id, kind: "remote", name: cleanName(entry?.name, nameFromOrigin(origin)), origin, ...(entry?.microphone === true ? { microphone: true } : {}),
-      ...(color ? { color } : {}) });
+      ...(color ? { color } : {}), ...(entry?.home === true ? { home: true } : {}), ...(team ? { team } : {}), ...(cloud ? { cloud } : {}) });
   }
   const activeId = typeof value?.activeId === "string" && environments.some((e) => e.id === value.activeId) ? value.activeId : LOCAL_ID;
   const localColor = cleanColor(value?.localColor);
@@ -370,6 +363,16 @@ function withPlaceColor(state, id, color) {
   const { color: _old, ...rest } = existing;
   const next = color ? { ...rest, color } : rest;
   return { ...state, environments: state.environments.map((entry) => (entry === existing ? next : entry)) };
+}
+
+/** A server saved here under a name the person chose on this computer (its rail's Rename): only this app's own record
+ * changes, never the server or its own name for itself. Null for no such server or no name left once tidied. */
+function withPlaceName(state, id, name) {
+  const existing = state.environments.find((entry) => entry.id === id && entry.kind !== "local");
+  const next = existing ? cleanName(name, "") : "";
+  if (!next) return null;
+  if (next === existing.name) return state;
+  return { ...state, environments: state.environments.map((entry) => (entry === existing ? { ...entry, name: next } : entry)) };
 }
 
 /** The place `id` names (the one on screen by default): a saved entry, or This computer as one, named and coloured. */
@@ -482,8 +485,6 @@ module.exports = {
   normalizeOrigin,
   otherPlaces,
   parseEnvironments,
-  parsePairingLink,
-  parseHostedWorkspaceLink,
   savedPlace,
   serializeEnvironments,
   startupEnvironmentDir,
@@ -492,6 +493,7 @@ module.exports = {
   withEnvironmentLook,
   withListedColors,
   withPlaceColor,
+  withPlaceName,
   withLocalEnvironment,
   withMicrophone,
   withoutEnvironment,

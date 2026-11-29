@@ -62,8 +62,8 @@ describe("BotListItem", () => {
     expect(badge).not.toContain("size-2.5");
     expect(badge).not.toContain("size-3");
     expect(waiting).toContain('aria-hidden="true">!</span>');
-    expect(waiting).toContain('class="flex min-w-0 items-center gap-1.5 truncate text-small leading-[18px] font-semibold text-warning"');
-    expect(waiting).toContain('class="truncate">Waiting for you…</span>');
+    expect(waiting).toContain('class="flex min-w-0 items-center gap-1.5 truncate text-[13px] leading-[18px] font-semibold text-warning"');
+    expect(waiting).toContain('class="min-w-0 overflow-hidden whitespace-nowrap">Waiting for you…</span>');
 
     const icons = opening(renderRow(bot({ activity: "waiting-on-you" }), "icons"), "waiting-dot");
     expect(icons).toContain("size-5");
@@ -75,8 +75,8 @@ describe("BotListItem", () => {
     const teammateDot = opening(teammate, "teammate-wait-dot");
     expect(teammateDot).toContain("size-2.5");
     expect(teammateDot).not.toContain("size-4");
-    expect(teammate).toContain('class="truncate">Waiting on a teammate…</span>');
-    expect(teammate).toContain("truncate text-small leading-[18px] text-ink-secondary");
+    expect(teammate).toContain('class="min-w-0 overflow-hidden whitespace-nowrap">Waiting on a teammate…</span>');
+    expect(teammate).toContain("truncate text-[13px] leading-[18px] text-ink-secondary");
     expect(teammate).not.toContain("font-semibold text-warning");
 
     const working = renderRow(bot({ busy: true }));
@@ -87,8 +87,8 @@ describe("BotListItem", () => {
     const preview = renderRow(bot({
       messages: [{ id: "b1", role: "bot", kind: "text", text: "Created notes.txt", at: 2 }] as Bot["messages"],
     }));
-    expect(preview).toContain('class="truncate">Created notes.txt</span>');
-    expect(preview).toContain("truncate text-small leading-[18px] text-ink-secondary");
+    expect(preview).toContain('class="min-w-0 overflow-hidden whitespace-nowrap">Created notes.txt</span>');
+    expect(preview).toContain("truncate text-[13px] leading-[18px] text-ink-secondary");
     expect(preview).not.toContain("text-warning");
     expect(preview).not.toContain("waiting-dot");
   });
@@ -257,7 +257,7 @@ describe("BotListItem", () => {
     expect(untitled).toContain('title="Atlas"');
   });
 
-  const titleLine = /<div class="truncate text-micro[^"]*">([^<]*)<\/div>/;
+  const titleLine = /<div class="truncate text-\[11px\][^"]*">([^<]*)<\/div>/;
   const roleOf = (markup: string) => /<span data-testid="bot-role"[^>]*><span title="([^"]*)" class="([^"]*)"><span class="sr-only">, <\/span>([^<]*)<\/span>/.exec(markup);
 
   it("shows the bot's role beside its name as one muted, truncated line, read out after the name", () => {
@@ -265,7 +265,7 @@ describe("BotListItem", () => {
     const role = roleOf(markup);
     expect(role?.[1]).toBe("Developer");
     expect(role?.[3]).toBe("Developer");
-    expect(role?.[2].split(" ")).toEqual(expect.arrayContaining(["truncate", "text-small", "font-normal", "text-ink-secondary"]));
+    expect(role?.[2].split(" ")).toEqual(expect.arrayContaining(["truncate", "text-[13px]", "font-normal", "text-ink-secondary"]));
     expect(markup.indexOf('data-testid="bot-role"')).toBeGreaterThan(markup.indexOf(">Atlas<"));
     expect(markup.indexOf('data-testid="bot-role"')).toBeLessThan(markup.indexOf(">All set.<"));
     expect(titleLine.test(markup)).toBe(false);
@@ -296,10 +296,10 @@ describe("BotListItem", () => {
     expect(rowClass(chief)).toBe(rowClass(plain));
   });
 
-  it("reads the name at 15px semibold and the preview at 13px", () => {
+  it("reads the name at 14px medium and the preview at 13px", () => {
     const markup = renderRow(bot({ messages: [{ id: "b1", role: "bot", kind: "text", text: "All set.", at: 1 }] as Bot["messages"] }));
-    expect(markup).toMatch(/class="[^"]*text-body font-semibold[^"]*"/);
-    expect(markup).toMatch(/class="[^"]*truncate text-small[^"]*text-ink-secondary[^"]*"/);
+    expect(markup).toMatch(/class="[^"]*text-\[14px\] font-medium[^"]*"/);
+    expect(markup).toMatch(/class="[^"]*truncate text-\[13px\][^"]*text-ink-secondary[^"]*"/);
   });
 
   it("previews the last reply as plain text, without its markdown", () => {
@@ -349,6 +349,46 @@ describe("BotListItem", () => {
     expect(markup).not.toContain('data-testid="working-dot"');
     expect(markup).not.toContain("animate-status-pulse");
     expect(markup).toContain("Waiting on a teammate…");
+  });
+
+  it("marks a bot whose last turn failed with a red dot, kept apart from the orange waiting badge", () => {
+    const failedTurn = [
+      { id: "u1", role: "user", kind: "text", text: "check the site", at: 1 },
+      { id: "e1", role: "bot", kind: "activity", at: 2, tool: { name: "error: The site did not answer.", ok: false } },
+    ] as Bot["messages"];
+    const opening = (markup: string, testId: string) => markup.match(new RegExp(`<span[^>]*data-testid="${testId}"[^>]*>`))?.[0] ?? "";
+    const failed = renderRow(bot({ messages: failedTurn }));
+    const dot = opening(failed, "failed-dot");
+    expect(dot).toContain("bg-danger");
+    expect(dot).toContain('role="status"');
+    expect(dot).toContain('aria-label="Ran into a problem"');
+    expect(dot).toContain("size-2.5");
+    expect(failed).not.toContain('data-testid="waiting-dot"');
+    expect(failed).not.toContain("bg-warning");
+    const icons = renderRow(bot({ messages: failedTurn }), "icons");
+    expect(opening(icons, "failed-dot")).toContain("size-3");
+    expect(icons).toContain('aria-label="Atlas · Ran into a problem"');
+    // An engine that could not start writes the same row in its own thread; another thread's state alone paints nothing.
+    expect(renderRow(bot({ activity: "dead" }))).not.toContain('data-testid="failed-dot"');
+    // A failure outranks a teammate wait, but a question for you or a new turn already running wins.
+    const teammate = renderRow(bot({ messages: failedTurn, waitingForTeammates: true }));
+    expect(teammate).toContain('data-testid="failed-dot"');
+    expect(teammate).not.toContain('data-testid="teammate-wait-dot"');
+    // The preview follows the dot: the failed turn's line, not the teammate wait.
+    expect(teammate).not.toContain("Waiting on a teammate");
+    expect(teammate).toContain("The site did not answer.");
+    const waiting = renderRow(bot({ messages: failedTurn, activity: "waiting-on-you" }));
+    expect(waiting).toContain('data-testid="waiting-dot"');
+    expect(waiting).not.toContain('data-testid="failed-dot"');
+    const retrying = renderRow(bot({ messages: failedTurn, busy: true }));
+    expect(retrying).toContain('data-testid="working-dot"');
+    expect(retrying).not.toContain('data-testid="failed-dot"');
+    expect(renderRow(bot({ messages: [{ ...failedTurn[1]!, tool: { name: "Read", ok: true } }] }))).not.toContain('data-testid="failed-dot"');
+    // A message queued behind the failed turn leaves the preview on the failure, like the dot.
+    const queuedState = { ...initialState, pendingQueued: { "thread-atlas": [{ queueId: "q1", text: "try again" }] } };
+    const queuedBehind = renderToStaticMarkup(createElement(BotListItem, botRowProps(queuedState, vi.fn(), bot({ messages: failedTurn }), { density: "comfortable", query: "", onMenu: vi.fn() })));
+    expect(queuedBehind).toContain('data-testid="failed-dot"');
+    expect(queuedBehind).not.toContain(">Queued<");
   });
 
   it("keeps real sibling work visible while another thread waits for a teammate", () => {

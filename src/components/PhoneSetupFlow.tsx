@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { t } from "@/lib/i18n";
+import { PairingFailureCheck } from "./RemoteAccessCheck";
 import {
   ArrowLeft,
   Check,
@@ -17,16 +18,15 @@ import {
   QrCode,
   ShieldCheck,
   Smartphone,
-  Wifi,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { phonePairingLink } from "../../shared/pairing-link";
+import { codeUntil } from "@/lib/pairing-time";
 import {
   companionPairingAddressText,
   companionPairingRoute,
   companionPairingRoutePin,
   companionPairingRoutePinAvailable,
-  type CompanionEndpoint,
   type CompanionPairingRoutePin,
   type CompanionPairingRouteMode,
 } from "../lib/companion-pairing";
@@ -50,6 +50,7 @@ import {
   preparePhonePairingRoute,
   queuePhonePairingAttempt,
   releasePhonePairingAttempt,
+  pairThroughRelayWithoutAddress, relayServesPairing,
   secureAddressRequestLapsed,
   shouldArmPhoneSetupProvisioningTimeout,
   shouldPrepareSecureAddress,
@@ -65,49 +66,13 @@ import {
   phonePairingManualCodeMode,
 } from "../lib/companion-state";
 import { ConnectionDetail } from "./ConnectionDetail";
+import { FirewallNotes } from "./HostFirewallNote";
+import { PhonePairingQr } from "./PhonePairingQr";
+import { PhoneSetupSignInRoutes } from "./PhoneSetupSignInRoutes";
 import { productName } from "../lib/brand";
 
-export interface PhoneDevice {
-  id: string;
-  name: string;
-  createdAt: number;
-  lastSeenAt: number;
-  cloudDesktopAccess: boolean;
-  /** Absent (older sidecars) means no browser access. */
-  browserControlAccess?: boolean;
-}
-
-export interface CompanionState {
-  enabled: boolean;
-  keepAwake: boolean;
-  port: number;
-  devices: PhoneDevice[];
-  connectedDeviceIds?: string[];
-  pairing: { code: string; token: string; expiresAt: number } | null;
-  addresses?: string[];
-  tailscale?: string;
-  tailnetName?: string;
-  lan?: string | null;
-  hosts?: string[];
-  endpoints?: CompanionEndpoint[];
-  secretPublicKey?: string;
-  discovery?: { advertising: boolean; name: string };
-  /** Windows has that network down as Public, where its firewall drops a phone's connection. */
-  publicNetwork?: string;
-  error?: string;
-}
-
-export type CompanionBridge = {
-  state: () => Promise<CompanionState>;
-  start: () => Promise<CompanionState>;
-  stop: () => Promise<CompanionState>;
-  keepAwake: (enabled: boolean) => Promise<CompanionState>;
-  refreshTailscale: () => Promise<CompanionState>;
-  pairing: (open: boolean, expectedToken?: string) => Promise<CompanionState>;
-  cloudDesktop: (deviceId: string, allowed: boolean) => Promise<CompanionState>;
-  browserControl: (deviceId: string, allowed: boolean) => Promise<CompanionState>;
-  revoke: (deviceId: string) => Promise<CompanionState>;
-};
+import type { CompanionBridge, CompanionState } from "../lib/companion-types";
+export type { CompanionBridge, CompanionRoute, CompanionState, PhoneDevice } from "../lib/companion-types";
 
 type AccountBridge = NonNullable<NonNullable<Window["ogb"]>["companionAccount"]>;
 type StateBridge<T> = { state: () => Promise<T> };
@@ -171,7 +136,6 @@ export interface PhoneSetupController {
   error: string | null;
   accountError: string | null;
   pairingLink: string | null;
-  secondsLeft: number;
   address: string | undefined;
   pairingPort: number;
   addressText: string | undefined;
@@ -194,7 +158,7 @@ export interface PhoneSetupController {
   cancel: () => void;
   refreshCode: () => void;
   finish: () => void;
-  act: (call: (companion: CompanionBridge) => Promise<CompanionState>) => Promise<void>;
+  act: (call: (companion: CompanionBridge) => Promise<CompanionState>) => Promise<CompanionState | null>;
   accountAct: (call: (remote: AccountBridge) => Promise<CompanionAccountState>) => Promise<void>;
 }
 
@@ -211,7 +175,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
   const [setupTimedOut, setSetupTimedOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const [, setNow] = useState(() => Date.now());
   const [flow, dispatchFlow] = useReducer(phoneSetupReducer, initialPhoneSetupFlowState);
   const emailEdited = useRef(false);
   const pairingUiOwner = useRef<PhonePairingAttemptLock>({ generation: null });
@@ -278,7 +242,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
 
   const act = useCallback(async (call: (companion: CompanionBridge) => Promise<CompanionState>) => {
     const companion = companionBridge();
-    if (!companion) return;
+    if (!companion) return null;
     setActionBusy(true);
     setError(null);
     try {
@@ -286,14 +250,14 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
         companionMutationEpoch,
         () => call(companion),
       );
-      if (mounted.current) setState(next);
+      if (mounted.current) setState(next); return next;
     } catch (cause) {
       if (mounted.current) setError(
         normalizePhoneSetupActionError(
           cause,
           t("phone.error.remoteUpdate"),
         ),
-      );
+      ); return null;
     } finally {
       if (mounted.current) setActionBusy(false);
     }
@@ -360,14 +324,14 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
       }
       setError(null);
       try {
-        const started = await preparePhonePairingRoute(
+        let started = await preparePhonePairingRoute(
           routeMode,
           Boolean(state?.enabled),
           {
             read: () => companion.state(),
             start: () => mutateCompanionBridgeState(
               companionMutationEpoch,
-              () => companion.start(),
+              () => companion.start(routeMode === "automatic" ? undefined : []),
             ),
             refreshTailscale: () => mutateCompanionBridgeState(
               companionMutationEpoch,
@@ -391,18 +355,17 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
         const prepare = remote?.prepare && shouldPrepareSecureAddress(routeMode, gate, accountOverride ?? account)
           ? remote.prepare
           : null;
+        let mode = routeMode;
         if (gate !== "open") {
-          setProvisioning(gate === "wait" || gate === "start");
-          if (prepare) {
-            const next = await mutateCompanionBridgeState(companionMutationEpoch, () => prepare());
-            if (isCurrent()) setAccount(next);
-          }
-          return;
-        }
-        if (prepare) void Promise.resolve().then(() => prepare()).catch(() => {});
-        if (explicitRoute && !companionPairingRoute(started, routeMode)) {
+          const relayed = await pairThroughRelayWithoutAddress(gate, accountOverride ?? account, started, { prepare: prepare && (() => mutateCompanionBridgeState(companionMutationEpoch, () => prepare())), latest: () => companion.state(), isCurrent, setAccount, setProvisioning });
+          if (!relayed) return;
+          setState((started = relayed));
+          mode = "local";
+          dispatchFlow({ type: "use-local" });
+        } else if (prepare) void Promise.resolve().then(() => prepare()).catch(() => {});
+        if (mode !== "automatic" && !companionPairingRoute(started, mode)) {
           setProvisioning(false);
-          setError(routeMode === "tailscale"
+          setError(mode === "tailscale"
             ? t("phone.error.tailscaleUnavailable")
             : directPairingUnavailable());
           dispatchFlow({ type: "reset" });
@@ -431,7 +394,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
           paired,
           started.pairing?.token ?? null,
         );
-        const routePin = pairingFailure ? null : companionPairingRoutePin(paired, routeMode);
+        const routePin = pairingFailure ? null : companionPairingRoutePin(paired, mode);
         if (pairingFailure || !routePin || !pairingWindow) {
           await closePhonePairingIfOwned(
             paired,
@@ -446,9 +409,9 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
           publishPairingRoutePin(null);
           setState({ ...paired, pairing: null });
           setProvisioning(false);
-          setError(pairingFailure ?? (routeMode === "local"
+          setError(pairingFailure ?? (mode === "local"
             ? directPairingUnavailable()
-            : routeMode === "tailscale"
+            : mode === "tailscale"
               ? t("phone.error.tailscaleUnavailable")
               : protectedPairingUnavailable()));
           dispatchFlow({ type: "reset" });
@@ -742,7 +705,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
       return;
     }
     if (
-      phonePairingGate(account, state, false) === "open"
+      phonePairingGate(account, state, false) === "open" || relayServesPairing(account, state)
       || (!provisioning && secureAddressRequestLapsed(account, state))
     ) {
       void openPairing("automatic");
@@ -779,13 +742,9 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
   );
   const pairingLink = useMemo(() => {
     if (!state?.pairing || !pairingRoute) return null;
-    return phonePairingLink({
-      ...pairingRoute,
-      code: state.pairing.code,
-      token: state.pairing.token,
-      name: state.discovery?.name,
-      secretPublicKey: state.secretPublicKey,
-    });
+    // An encrypted-connection QR carries no six-digit code: phones pair by the QR or a pasted link only.
+    return phonePairingLink({ ...pairingRoute, code: state.e2e?.enabled ? undefined : state.pairing.code, token: state.pairing.token,
+      name: state.discovery?.name, secretPublicKey: state.secretPublicKey, e2e: state.e2e?.descriptor });
   }, [pairingRoute, state]);
 
   const cancel = useCallback(() => {
@@ -829,9 +788,6 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
     error,
     accountError,
     pairingLink,
-    secondsLeft: state?.pairing
-      ? Math.max(0, Math.round((state.pairing.expiresAt - now) / 1000))
-      : 0,
     address: pairingRoute?.address,
     pairingPort: pairingRoute?.port ?? state?.port ?? 8810,
     addressText: pairingRoute ? companionPairingAddressText(pairingRoute) : undefined,
@@ -889,8 +845,8 @@ function ValuePoints() {
       {points.map(({ Icon, title, detail }) => (
         <div key={title} className="rounded-xl bg-inset px-3 py-3 text-left">
           <Icon size={16} className="text-accent" />
-          <div className="mt-2 text-small font-medium text-ink">{title}</div>
-          <div className="mt-0.5 text-caption leading-relaxed text-ink-secondary">{detail}</div>
+          <div className="mt-2 text-[13px] font-medium text-ink">{title}</div>
+          <div className="mt-0.5 text-[12px] leading-relaxed text-ink-secondary">{detail}</div>
         </div>
       ))}
     </div>
@@ -902,6 +858,7 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
   const actionError = companionAccountActionError(c.account, c.accountError);
   const canSubmitEmail = /^\S+@\S+\.\S+$/.test(c.email.trim());
   const manualCodeMode = phonePairingManualCodeMode(Boolean(c.state?.pairing), c.pairingLink);
+  if (c.phase === "qr" && c.state?.e2e?.enabled && c.pairingLink) return <PhonePairingQr c={c} signedIn={Boolean(c.account?.email)} />;
 
   if (c.phase === "intro") {
     return (
@@ -910,7 +867,7 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
           <Smartphone size={26} />
         </div>
         <h2 className="mt-4 text-[19px] font-semibold text-ink">{t("phone.intro.title", { app: productName() })}</h2>
-        <p className="mt-1.5 max-w-[460px] text-body-sm leading-relaxed text-ink-secondary">
+        <p className="mt-1.5 max-w-[460px] text-[14px] leading-relaxed text-ink-secondary">
           {t("phone.intro.detail")}
         </p>
         <ValuePoints />
@@ -918,11 +875,11 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
           data-phone-pairing-action
           onClick={c.start}
           disabled={!c.state || c.busy || c.accountBusy}
-          className="mt-5 w-full max-w-[320px] rounded-lg bg-accent py-2.5 text-body-sm font-medium text-white hover:opacity-90 disabled:cursor-wait disabled:opacity-40"
+          className="mt-5 w-full max-w-[320px] rounded-lg bg-accent py-2.5 text-[14px] font-medium text-white hover:opacity-90 disabled:cursor-wait disabled:opacity-40"
         >
           {c.state?.devices.length ? t("phone.intro.pairAnother") : t("phone.intro.pair")}
         </button>
-        {c.error && <p role="alert" className="mt-3 max-w-[390px] text-small text-danger">{c.error}</p>}
+        {c.error && <p role="alert" className="mt-3 max-w-[390px] text-[13px] text-danger">{c.error}</p>}
       </div>
     );
   }
@@ -932,7 +889,7 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
     const failed = c.account?.status === "error" || c.setupTimedOut;
     return (
       <div className="mx-auto flex w-full max-w-[430px] flex-col">
-        <button onClick={c.cancel} className="mb-4 flex w-fit items-center gap-1.5 text-caption text-ink-secondary hover:text-ink">
+        <button onClick={c.cancel} className="mb-4 flex w-fit items-center gap-1.5 text-[12px] text-ink-secondary hover:text-ink">
           <ArrowLeft size={13} /> {t("phone.back")}
         </button>
         <div className="flex size-11 items-center justify-center rounded-xl bg-accent/12 text-accent">
@@ -941,10 +898,7 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
         <h2 className="mt-3 text-[18px] font-semibold text-ink">
           {unavailable || failed ? t("phone.signIn.attention") : t("phone.signIn.title")}
         </h2>
-        <p
-          role={c.setupTimedOut ? "alert" : undefined}
-          className="mt-1 text-small leading-relaxed text-ink-secondary"
-        >
+        <p role={c.setupTimedOut ? "alert" : undefined} className="mt-1 text-[13px] leading-relaxed text-ink-secondary">
           {unavailable
             ? t("phone.signIn.unavailable")
             : c.setupTimedOut
@@ -953,11 +907,12 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
               ? c.account?.message ?? t("phone.signIn.failed")
               : t("phone.signIn.emailPrompt")}
         </p>
+        {(unavailable || failed) && <PairingFailureCheck account={c.account} state={c.state} setupTimedOut={c.setupTimedOut} />}
 
         {!unavailable && !failed && (
           <div className="mt-5 flex flex-col gap-3">
             <label className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-ink-secondary">{t("phone.signIn.email")}</span>
+              <span className="text-[12px] font-medium text-ink-secondary">{t("phone.signIn.email")}</span>
               <input
                 autoFocus
                 autoComplete="email"
@@ -966,15 +921,15 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
                 disabled={c.accountBusy || c.codeSent}
                 onChange={(event) => c.setEmail(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && !c.codeSent && canSubmitEmail) c.requestCode();
+                  if (event.key === "Enter" && !c.codeSent && canSubmitEmail && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) c.requestCode();
                 }}
-                placeholder="you@example.com"
-                className="rounded-lg border border-hairline/50 bg-inset px-3 py-2.5 text-body-sm text-ink outline-none placeholder:text-ink-tertiary focus:border-accent disabled:opacity-50"
+                placeholder={t("common.emailPlaceholder")}
+                className="rounded-lg border border-hairline/50 bg-inset px-3 py-2.5 text-[14px] text-ink outline-none placeholder:text-ink-tertiary focus:border-accent disabled:opacity-50"
               />
             </label>
             {c.codeSent && (
               <label className="flex flex-col gap-1.5">
-                <span className="text-caption font-medium text-ink-secondary">{t("phone.signIn.code")}</span>
+                <span className="text-[12px] font-medium text-ink-secondary">{t("phone.signIn.emailCode")}</span>
                 <input
                   autoFocus
                   autoComplete="one-time-code"
@@ -983,7 +938,7 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
                   disabled={c.accountBusy}
                   onChange={(event) => c.setCode(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" && c.code.length === 8) c.verifyCode();
+                    if (event.key === "Enter" && c.code.length === 8 && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) c.verifyCode();
                   }}
                   placeholder="12345678"
                   className="rounded-lg border border-hairline/50 bg-inset px-3 py-2.5 font-mono text-[16px] tracking-[0.18em] text-ink outline-none placeholder:tracking-normal placeholder:text-ink-tertiary focus:border-accent disabled:opacity-50"
@@ -993,7 +948,7 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
             <button
               disabled={c.accountBusy || (!c.codeSent && !canSubmitEmail) || (c.codeSent && c.code.length !== 8)}
               onClick={c.codeSent ? c.verifyCode : c.requestCode}
-              className="rounded-lg bg-accent py-2.5 text-body-sm font-medium text-white hover:opacity-90 disabled:opacity-40"
+              className="rounded-lg bg-accent py-2.5 text-[14px] font-medium text-white hover:opacity-90 disabled:opacity-40"
             >
               {c.accountBusy ? t("phone.signIn.working") : c.codeSent ? t("phone.signIn.verify") : t("phone.signIn.sendCode")}
             </button>
@@ -1001,13 +956,13 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
               <button
                 disabled={c.accountBusy}
                 onClick={c.changeEmail}
-                className="text-caption text-ink-secondary hover:text-ink disabled:opacity-40"
+                className="text-[12px] text-ink-secondary hover:text-ink disabled:opacity-40"
               >
                 {t("phone.signIn.otherEmail")}
               </button>
             )}
             {c.codeSent && !actionError && (
-              <p className="text-caption text-ink-secondary">{t("phone.signIn.expires")}</p>
+              <p className="text-[12px] text-ink-secondary">{t("phone.signIn.expires")}</p>
             )}
           </div>
         )}
@@ -1016,25 +971,13 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
           <button
             disabled={c.accountBusy}
             onClick={c.retryAccount}
-            className="mt-5 rounded-lg bg-accent py-2.5 text-body-sm font-medium text-white disabled:opacity-40"
+            className="mt-5 rounded-lg bg-accent py-2.5 text-[14px] font-medium text-white disabled:opacity-40"
           >
             {c.accountBusy ? t("remote.account.retrying") : t("phone.signIn.retry")}
           </button>
         )}
-        {actionError && <p role="alert" className="mt-3 text-small text-danger">{actionError}</p>}
-        <div className="my-4 flex items-center gap-3 text-micro text-ink-secondary">
-          <span className="h-px flex-1 bg-hairline/40" /> {t("phone.signIn.or")} <span className="h-px flex-1 bg-hairline/40" />
-        </div>
-        <button
-          disabled={c.busy || c.accountBusy}
-          onClick={c.useLocal}
-          className="flex items-center justify-center gap-2 rounded-lg border border-hairline/50 py-2.5 text-small text-ink hover:bg-control disabled:opacity-40"
-        >
-          <Wifi size={15} /> {t("phone.signIn.wifiInstead")}
-        </button>
-        <p className="mt-2 text-center text-micro leading-relaxed text-ink-secondary">
-          {t("phone.signIn.wifiNote")}
-        </p>
+        {actionError && <p role="alert" className="mt-3 text-[13px] text-danger">{actionError}</p>}
+        <PhoneSetupSignInRoutes c={c} />
       </div>
     );
   }
@@ -1052,17 +995,17 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
               ? t("phone.verifying.tailscale")
               : t("phone.verifying.secure")}
         </h2>
-        <p className="mt-1.5 max-w-[360px] text-small leading-relaxed text-ink-secondary">
+        <p className="mt-1.5 max-w-[360px] text-[13px] leading-relaxed text-ink-secondary">
           {c.localFallback
             ? t("phone.verifying.localDetail")
             : c.tailscaleFallback
-              ? t("phone.verifying.tailscaleDetail")
+              ? t("phone.verifying.privateNetworkDetail")
             : t("phone.verifying.secureDetail")}
         </p>
         {(c.error || c.accountError) && (
-          <p role="alert" className="mt-3 max-w-[380px] text-small text-danger">{c.error ?? c.accountError}</p>
+          <p role="alert" className="mt-3 max-w-[380px] text-[13px] text-danger">{c.error ?? c.accountError}</p>
         )}
-        <button onClick={c.cancel} className="mt-5 text-caption text-ink-secondary hover:text-ink">{t("common.cancel")}</button>
+        <button onClick={c.cancel} className="mt-5 text-[12px] text-ink-secondary hover:text-ink">{t("common.cancel")}</button>
       </div>
     );
   }
@@ -1074,12 +1017,12 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
           <Check size={28} />
         </div>
         <h2 className="mt-4 text-[19px] font-semibold text-ink">{t("phone.success.title")}</h2>
-        <p className="mt-1.5 text-small text-ink-secondary">
+        <p className="mt-1.5 text-[13px] text-ink-secondary">
           {t("phone.success.detail")}
         </p>
         <button
           onClick={c.finish}
-          className="mt-5 w-full max-w-[280px] rounded-lg bg-accent py-2.5 text-body-sm font-medium text-white"
+          className="mt-5 w-full max-w-[280px] rounded-lg bg-accent py-2.5 text-[14px] font-medium text-white"
         >
           {t("phone.success.done")}
         </button>
@@ -1095,40 +1038,36 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
       <h2 className="mt-3 text-[18px] font-semibold text-ink">
         {c.pairingExpired ? t("phone.code.expired") : t("phone.code.title")}
       </h2>
-      <p className="mt-1 text-small text-ink-secondary">
-        {c.pairingExpired ? t("phone.code.expiredDetail") : t("phone.code.detail")}
-      </p>
+      {c.pairingExpired && <p className="mt-1 text-[13px] text-ink-secondary">{t("phone.code.expiredDetail")}</p>}
       {!c.pairingExpired && c.pairingLink && (
-        <div className="mt-4 rounded-2xl bg-white p-3.5" aria-label={t("phone.code.qrAria")}>
-          <QRCodeSVG value={c.pairingLink} size={180} level="M" bgColor="#ffffff" fgColor="#111111" />
-        </div>
+        <>
+          <div className="mt-4 rounded-2xl bg-white p-3.5" aria-label={t("phone.code.qrAria")}><QRCodeSVG value={c.pairingLink} size={180} level="M" bgColor="#ffffff" fgColor="#111111" /></div>
+          <p className="mt-3 text-[13px] text-ink-secondary">{t("phone.code.installAndScan", { app: productName() })}</p>
+          <p className="mt-1 text-[12px] text-ink-tertiary">{t("phone.code.notCamera", { app: productName() })}</p>
+        </>
       )}
       {!c.pairingExpired && manualCodeMode === "direct" && c.state?.pairing && (
-        <div className="mt-4 w-full max-w-[320px] rounded-xl bg-inset px-4 py-3 text-small text-ink-secondary">
-          <div>{t("phone.code.manualIntro")}</div>
+        <div className="mt-4 w-full max-w-[320px] rounded-xl bg-inset px-4 py-3 text-[13px] text-ink-secondary">
+          <div>{t("phone.code.typeIntro", { app: productName() })}</div>
           <div className="mt-2 font-mono text-[22px] tracking-[0.25em] text-ink">
             {c.state.pairing.code}
           </div>
         </div>
       )}
       {!c.pairingExpired && manualCodeMode === "details" && c.state?.pairing && (
-        <p className="mt-3 text-caption text-ink-secondary">{t("phone.code.expiresIn", { seconds: c.secondsLeft })}</p>
+        <p className="mt-3 text-[12px] text-ink-secondary">{codeUntil(c.state.pairing.expiresAt)}</p>
       )}
-      {!c.pairingExpired && c.localFallback && c.state?.publicNetwork && (
-        <p role="note" className="mt-3 w-full max-w-[390px] rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-left text-caption leading-relaxed text-warning">
-          {t("phone.code.publicNetwork", { network: c.state.publicNetwork })}
-        </p>
-      )}
+      {!c.pairingExpired && c.localFallback && c.state && <FirewallNotes state={c.state} />}
       {c.pairingExpired && (
-        <button onClick={c.refreshCode} className="mt-5 rounded-lg bg-accent px-5 py-2.5 text-body-sm font-medium text-white">
+        <button onClick={c.refreshCode} className="mt-5 rounded-lg bg-accent px-5 py-2.5 text-[14px] font-medium text-white">
           {t("phone.code.createNew")}
         </button>
       )}
       {!c.pairingExpired && c.state?.pairing && (
         <details className="mt-4 w-full max-w-[390px] rounded-lg border border-hairline/40 px-3 py-2 text-left">
-          <summary className="cursor-pointer text-caption text-ink-secondary">{t("phone.code.trouble")}</summary>
-          <div className="mt-3 text-caption text-ink-secondary">
-            {t("phone.code.manual")}
+          <summary className="cursor-pointer text-[12px] text-ink-secondary">{t("phone.code.trouble")}</summary>
+          <div className="mt-3 text-[12px] text-ink-secondary">
+            {t("phone.code.pairingCode")}
             <div className="mt-1 font-mono text-[22px] tracking-[0.25em] text-ink">{c.state.pairing.code}</div>
             {c.address && (
               <div className="mt-3">
@@ -1138,7 +1077,7 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
           </div>
         </details>
       )}
-      <button onClick={c.cancel} className="mt-4 text-caption text-ink-secondary hover:text-ink">{t("common.cancel")}</button>
+      <button onClick={c.cancel} className="mt-4 text-[12px] text-ink-secondary hover:text-ink">{t("common.cancel")}</button>
     </div>
   );
 }

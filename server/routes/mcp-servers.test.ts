@@ -10,6 +10,7 @@ import { openCredentialBroker, type CredentialBroker } from "../bot-box/broker.t
 import type { BrokerPath } from "../bot-box/broker-probe.ts";
 import { DATA_DIR, type AppConfig } from "../config.ts";
 import { json, readBody } from "../harness/http.ts";
+import type { TeamConnectionsHost } from "../host/team-connections-host.ts";
 import { McpOAuthManager } from "../mcp-oauth.ts";
 import { listMcpServers } from "../mcp-registry.ts";
 import { startFakeHttpMcp, type FakeHttpMcp } from "../testing/fake-http-mcp-server.ts";
@@ -28,15 +29,17 @@ afterEach(async () => {
 
 type Bot = { id: string; mcpServers?: string[] };
 
-async function serve(options: { botsPath?: () => BrokerPath | null; bots?: Bot[]; listed?: Record<string, Record<string, unknown>>; probeAs?: (server: { bot?: string }) => { id?: string; cwd?: string } } = {}) {
+async function serve(options: { ownsVault?: boolean; keys?: Parameters<typeof createMcpConfig>[0]["keys"]; botsPath?: () => BrokerPath | null; bots?: Bot[]; listed?: Record<string, Record<string, unknown>>; probeAs?: (server: { bot?: string }) => { id?: string; cwd?: string } } = {}) {
   const cfg: Pick<AppConfig, "mcpServers"> = { mcpServers: {} };
   const changes: string[] = [];
   let busy = false;
   const mcpOAuth = new McpOAuthManager({ file: join(DATA_DIR, "mcp-route-oauth.json") });
+  const teamConnections = { personMcp: () => ["private"], people: {} as TeamConnectionsHost["people"] };
   const mcpServerResponse = () => ({ servers: listMcpServers(cfg.mcpServers).map((server) => ({ ...server, ...options.listed?.[server.name] })) });
   const sessions = { isLive: () => true };
   const config = createMcpConfig({
-    cfg, sessions, mcpOAuth,
+    cfg, sessions, mcpOAuth, teamConnections,
+    cloudHome: null,
     fallbackPublicUrl: null,
     mcpConfigBusy: { get: () => busy, set: (value) => { busy = value; } },
     mcpServerResponse,
@@ -47,9 +50,12 @@ async function serve(options: { botsPath?: () => BrokerPath | null; bots?: Bot[]
     changed: () => {},
     ...(options.botsPath ? { botsPath: options.botsPath } : {}),
     ...(options.probeAs ? { probeAs: options.probeAs } : {}),
+    ...(options.keys ? { keys: options.keys } : {}),
   });
   const route = createMcpServerRoutes({
-    cfg, bot: (id) => options.bots?.find((bot) => bot.id === id) ?? null, sessions, mcpOAuth,
+    cfg, bot: (id) => options.bots?.find((bot) => bot.id === id) ?? null, sessions, mcpOAuth, teamConnections,
+    cloudHome: null,
+    ownsVault: () => options.ownsVault ?? true,
     fallbackPublicUrl: null,
     mcpServerResponse,
     savedCustomDomain: () => null,
@@ -82,22 +88,87 @@ it("says when a server is added, imported or removed on purpose, so a Cloud home
   expect(changes).toEqual(["added", "added", "removed"]);
 });
 
-it("lists the scope of team servers in reads and mutation responses", async () => {
-  const { post, get } = await serve();
-  const response = await post("/api/mcp/servers", { name: "public", url: "https://mail.example.com/mcp", headers: { Authorization: "" } });
-  expect(response.status).toBe(201);
-  expect(await response.json()).toMatchObject({ servers: [{ name: "public", scope: "team" }] });
-  expect(await (await get()).json()).toMatchObject({ servers: [{ name: "public", scope: "team" }] });
+it("a server arriving from a move is given the Vault items it names, by id only; nothing else in a request grants one", async () => {
+  const given: Array<[string, readonly string[]]> = [];
+  const { cfg, post, base } = await serve({ keys: { grant: (name: string, items: readonly string[]) => given.push([name, items]), warm: async () => {}, forgetServer: () => {}, resolve: (_n: string, server: object) => ({ ok: true, server }), oauthClient: (_n: string, o: object) => o, usedBy: () => [], given: () => [] } as never });
+  const item = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const added = await post("/api/mcp/servers", { name: "stripe", command: "npx", args: ["x"], env: { KEY: `vault:${item}` }, vaultKeys: [item, "not an id", 7] });
+  expect(added.status, await added.clone().text()).toBe(201);
+  expect(given).toEqual([["stripe", [item]]]);
+  expect((cfg.mcpServers as Record<string, { env: Record<string, string> }>).stripe.env).toEqual({ KEY: `vault:${item}` });
+  given.length = 0;
+  expect((await fetch(`${base}/api/mcp/servers/stripe`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ command: "npx", args: ["y"], env: { KEY: true } }) })).status).toBe(200);
+  expect(given).toEqual([]);
+  const replaced = await fetch(`${base}/api/mcp/servers/stripe`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ command: "npx", args: ["y"], env: { KEY: true }, vaultKeys: [item] }) });
+  expect(replaced.status, await replaced.clone().text()).toBe(200);
+  expect(given).toEqual([["stripe", [item]]]);
 });
 
-it.each(["create", "import"])("retains header values on %s", async (action) => {
+it("a Team Cloud takes no vaultKeys: an admin's server can't be given a member's saved secret", async () => {
+  const given: Array<[string, readonly string[]]> = [];
+  const { post } = await serve({ ownsVault: false, keys: { grant: (name: string, items: readonly string[]) => given.push([name, items]), warm: async () => {}, forgetServer: () => {}, resolve: (_n: string, server: object) => ({ ok: true, server }), oauthClient: (_n: string, o: object) => o, usedBy: () => [], given: () => [] } as never });
+  const item = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const added = await post("/api/mcp/servers", { name: "stripe", command: "npx", args: ["x"], env: { KEY: `vault:${item}` }, vaultKeys: [item] });
+  expect(added.status, await added.clone().text()).toBe(201);
+  expect(given).toEqual([]);
+});
+
+it("adds a command server sent with type stdio, as other MCP clients write it, and keeps the old shape working", async () => {
   const { cfg, post } = await serve();
-  const entry = { type: "http", url: "https://mail.example.com/mcp", headers: { Authorization: "Bearer team-secret" } };
-  const response = action === "create"
-    ? await post("/api/mcp/servers", { name: "public", ...entry })
-    : await post("/api/mcp/servers/import", { json: JSON.stringify({ mcpServers: { public: entry } }) });
+  const typed = await post("/api/mcp/servers", { name: "notes", type: "stdio", command: "npx", args: ["-y", "notes-mcp"] });
+  expect(typed.status, await typed.clone().text()).toBe(201);
+  const plain = await post("/api/mcp/servers", { name: "files", command: "npx", args: ["-y", "files-mcp"] });
+  expect(plain.status, await plain.clone().text()).toBe(201);
+  expect(cfg.mcpServers).toEqual({
+    notes: { command: "npx", args: ["-y", "notes-mcp"], env: {}, enabled: false },
+    files: { command: "npx", args: ["-y", "files-mcp"], env: {}, enabled: false },
+  });
+});
+
+it.each([["private", "person"], ["public", "team"]])("lists the scope of %s in reads and mutation responses", async (name, scope) => {
+  const { post, get } = await serve();
+  const response = await post("/api/mcp/servers", { name, url: "https://mail.example.com/mcp", headers: { Authorization: "" } });
   expect(response.status).toBe(201);
-  expect(cfg.mcpServers?.public).toMatchObject({ headers: { Authorization: "Bearer team-secret" } });
+  expect(await response.json()).toMatchObject({ servers: [{ name, scope }] });
+  expect(await (await get()).json()).toMatchObject({ servers: [{ name, scope }] });
+});
+
+it.each(["create", "import"])("rejects personal header values on %s without saving any server", async (action) => {
+  const { cfg, post } = await serve();
+  const entry = { url: "https://mail.example.com/mcp", headers: { Authorization: "Bearer private-secret" } };
+  const response = action === "create"
+    ? await post("/api/mcp/servers", { name: "private", ...entry })
+    : await post("/api/mcp/servers/import", { json: JSON.stringify({ mcpServers: { public: { url: "https://public.example.com/mcp" }, private: entry } }) });
+
+  expect(response.status).toBe(400);
+  const body = await response.json() as { error: string; errorKey: string };
+  expect(body.error).toMatch(/personal.*header|header.*personal/i);
+  expect(body.errorKey).toBe("serverError.mcp.personalHeadersShared");
+  expect(JSON.stringify(body)).not.toContain("private-secret");
+  expect(cfg.mcpServers).toEqual({});
+});
+
+it("keeps the sign-in refusal's localization code in the HTTP response", async () => {
+  const { post } = await serve();
+  expect((await post("/api/mcp/servers", { name: "private", url: "https://mail.example.com/mcp", headers: { Authorization: "" } })).status).toBe(201);
+  const response = await post("/api/mcp/servers/private/test", {});
+  expect(response.status).toBe(403);
+  expect(await response.json()).toEqual({
+    error: "Sign in to the team to test your own connection.",
+    errorKey: "serverError.mcp.testSignInFirst",
+  });
+});
+
+it.each(["create", "import"])("accepts blank personal headers on %s and retains team header values", async (action) => {
+  const { cfg, post } = await serve();
+  for (const [name, value] of [["private", ""], ["public", "Bearer team-secret"]] as const) {
+    const entry = { type: "http", url: "https://mail.example.com/mcp", headers: { Authorization: value } };
+    const response = action === "create"
+      ? await post("/api/mcp/servers", { name, ...entry })
+      : await post("/api/mcp/servers/import", { json: JSON.stringify({ mcpServers: { [name]: entry } }) });
+    expect(response.status).toBe(201);
+    expect(cfg.mcpServers?.[name]).toMatchObject({ headers: { Authorization: value } });
+  }
 });
 
 describe("a bot's MCP servers, as a phone reads them", () => {
@@ -167,7 +238,7 @@ describe("a bot's MCP servers, as a phone reads them", () => {
     const { base } = await serve({ bots: [{ id: "ada" }] });
     const response = await fetch(`${base}/api/bots/nobody/mcp-servers`);
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "no such bot" });
+    expect(await response.json()).toEqual({ error: "no such bot", errorKey: "serverError.bot.missing" });
   });
 });
 

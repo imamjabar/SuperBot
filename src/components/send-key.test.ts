@@ -40,9 +40,12 @@ vi.mock("@/components/onboarding/view-transition", () => ({ withViewTransition: 
 const { Composer } = await import("./Composer");
 const { ChatView } = await import("./ChatView");
 const { CitationBadge } = await import("./CitationUI");
+const { CloudIntent } = await import("./CloudIntent");
 const { GuidedTour } = await import("./onboarding/GuidedTour");
 const { setSendKey } = await import("@/lib/send-key");
-const { setLocale, t } = await import("@/lib/i18n");
+const { setFollowUpDefault } = await import("@/lib/follow-up");
+const { setPendingIntent } = await import("@/lib/cloud-intent");
+const { setLocale } = await import("@/lib/i18n");
 const { api } = await import("@/state/store");
 
 const bot: Bot = {
@@ -103,6 +106,7 @@ beforeEach(() => {
   fixture.config = undefined;
   fixture.tourOpen = false;
   setSendKey("enter");
+  setFollowUpDefault("steer");
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } })));
   host = document.createElement("div");
   document.body.append(host);
@@ -163,6 +167,16 @@ describe.each(SEND_KEYS)("in %s mode", (mode) => {
     expect(onChange.mock.calls[0]![0]).toMatchObject({ id: "c1", comment: "why" });
   });
 
+  it("the Cloud's first job starts on the same key", () => {
+    setPendingIntent("Watch my inbox");
+    render(createElement(CloudIntent));
+    const job = () => textarea('textarea[aria-label="What should the Cloud do while you\'re away?"]');
+    expect(job().value).toBe("Watch my inbox");
+    const given = () => vi.mocked(api).mock.calls.filter(([, init]) => String(init?.body).includes("cloud-intent-given")).length;
+    expectSendKey(mode, job, given);
+    expect(given()).toBe(1);
+    setPendingIntent(null);
+  });
 });
 
 describe("an input method in the composer's menus", () => {
@@ -207,7 +221,7 @@ describe("the send key in hints", () => {
     expect(host.querySelector('button[aria-label="Send message"]')?.getAttribute("title")).toBe("Send (Ctrl+Enter)");
 
     type(textarea(), "");
-    render(createElement(Composer, { group: { ...room, busyBotId: "bot" }, members: [bot] }));
+    render(createElement(Composer, { bot: { ...bot, busy: true, tasks: [{ ...bot.tasks![0]!, busy: true }] } }));
     expect(textarea().placeholder).toBe("Pepper is working. Ctrl+Enter sends this into the running turn");
     render(createElement(Composer, { group: { ...room, busyBotId: "bot" }, members: [{ ...bot, modelSelection: { instanceId: "none", model: "x" } }] }));
     expect(textarea().placeholder).toBe("Pepper is working. Ctrl+Enter queues your message");
@@ -218,7 +232,7 @@ describe("the send key in hints", () => {
     setSendKey("mod-enter");
     setLocale("ja");
     try {
-      render(createElement(Composer, { group: { ...room, busyBotId: "bot" }, members: [bot] }));
+      render(createElement(Composer, { bot: { ...bot, busy: true, tasks: [{ ...bot.tasks![0]!, busy: true }] } }));
       expect(textarea().placeholder).toBe("Pepper が作業中です — Ctrl+Enter で実行中のターンに送ります");
     } finally {
       setLocale("en");
@@ -235,45 +249,139 @@ describe("the send key in hints", () => {
     expect(document.body.textContent).toContain(`Type anything and press ${label}. Every chat`);
   });
 
+  it("names the key on the Cloud's first-job button", () => {
+    setSendKey("mod-enter");
+    render(createElement(CloudIntent));
+    expect(host.querySelector('button[aria-label="Start setting it up"]')?.getAttribute("title")).toBe("Start setting it up (Ctrl+Enter)");
+  });
 });
 
 describe("a message sent while a one-to-one bot works", () => {
   const steers = { instanceId: "test", driverKind: "codex", displayName: "Test", capabilities: { queueing: true } } as unknown as InstanceInfo;
+  const cannotSteer = { ...steers, capabilities: { queueing: false } } as unknown as InstanceInfo;
   const working = { ...bot, busy: true, tasks: [{ ...bot.tasks![0]!, busy: true }] };
-  const sendButton = () => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("composer.send.message")}"]`)!;
+  const followUps = () => sends().map((action) => action.followUp);
+  const sendButton = () => host.querySelector<HTMLButtonElement>("[data-composer-follow-up] > button")!;
   const chooser = () => host.querySelector<HTMLButtonElement>('button[aria-label="Choose how to send this message"]');
+  const openChoices = () => {
+    flushSync(() => chooser()!.click());
+    return [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
+  };
 
-  it("sends with no followUp on Enter, Ctrl+Enter, and click, with the normal send label and no follow-up menu", () => {
+  it("steers on Enter and queues with Ctrl/⌘, by key or by click", () => {
     fixture.instances = [steers];
     render(createElement(Composer, { bot: working }));
-    type(textarea(), "words on enter");
-    expect(press(textarea()).defaultPrevented).toBe(true);
-    expect(sends().at(-1)).toMatchObject({ type: "send", text: "words on enter" });
-    expect("followUp" in sends().at(-1)!).toBe(false);
-
-    type(textarea(), "words on ctrl-enter");
-    expect(press(textarea(), { ctrlKey: true }).defaultPrevented).toBe(true);
-    expect(sends().at(-1)).toMatchObject({ type: "send", text: "words on ctrl-enter" });
-    expect("followUp" in sends().at(-1)!).toBe(false);
-
+    for (const [init, followUp] of [[{}, "steer"], [{ ctrlKey: true }, "queue"], [{ metaKey: true }, "queue"]] as const) {
+      type(textarea(), "words");
+      expect(press(textarea(), init).defaultPrevented).toBe(true);
+      expect(sends().at(-1), JSON.stringify(init)).toMatchObject({ type: "send", text: "words", followUp });
+    }
     type(textarea(), "clicked");
-    expect(sendButton().getAttribute("title")).toBe("Send (Enter)");
+    expect(sendButton().getAttribute("title")).toBe("Send into the running turn · Ctrl+Enter: Queue");
     flushSync(() => sendButton().click());
-    expect(sends().at(-1)).toMatchObject({ type: "send", text: "clicked" });
-    expect("followUp" in sends().at(-1)!).toBe(false);
-
-    expect(chooser()).toBeNull();
+    type(textarea(), "ctrl-clicked");
+    flushSync(() => sendButton().dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })));
+    expect(sends().slice(-2).map((action) => [action.text, action.followUp])).toEqual([["clicked", "steer"], ["ctrl-clicked", "queue"]]);
   });
-  it("leaves an idle bot and a room's queue as they were", () => {
+
+  it("keeps the person's choice when a failed send is retried, and again when the retry fails", () => {
+    fixture.instances = [steers];
+    render(createElement(Composer, { bot: working }));
+    const retry = () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Retry")!;
+    type(textarea(), "a new task for later");
+    press(textarea(), { ctrlKey: true });
+    const failed = sends().at(-1);
+    expect(failed.followUp).toBe("queue");
+    type(textarea(), "a newer draft");
+    flushSync(() => failed.onError());
+
+    flushSync(() => retry().click());
+    const retried = sends().at(-1);
+    expect(retried).toMatchObject({ type: "send", sendId: failed.sendId, text: "a new task for later", followUp: "queue" });
+
+    flushSync(() => retried.onError());
+    flushSync(() => retry().click());
+    expect(sends().at(-1)).toMatchObject({ sendId: failed.sendId, followUp: "queue" });
+  });
+
+  it("follows the setting: Enter queues and Ctrl/⌘ steers once the person picks queue", () => {
+    fixture.instances = [steers];
+    setFollowUpDefault("queue");
+    render(createElement(Composer, { bot: working }));
+    expect(textarea().placeholder).toBe("Pepper is working. Sends when this turn finishes");
+    type(textarea(), "later");
+    press(textarea());
+    type(textarea(), "now");
+    press(textarea(), { ctrlKey: true });
+    expect(followUps()).toEqual(["queue", "steer"]);
+  });
+
+  it("needs Shift too when Ctrl/⌘+Enter is the send key", () => {
+    fixture.instances = [steers];
+    setSendKey("mod-enter");
+    render(createElement(Composer, { bot: working }));
+    type(textarea(), "one");
+    expect(press(textarea()).defaultPrevented).toBe(false);
+    press(textarea(), { ctrlKey: true });
+    type(textarea(), "two");
+    press(textarea(), { ctrlKey: true, shiftKey: true });
+    expect(followUps()).toEqual(["steer", "queue"]);
+  });
+
+  it("offers steer, queue and restart beside Send, each saying what it does", () => {
+    fixture.instances = [steers];
+    render(createElement(Composer, { bot: working }));
+    expect(chooser()).toBeNull();
+    type(textarea(), "start again with this");
+    const choices = openChoices();
+    expect(choices.map((choice) => choice.textContent)).toEqual([
+      "Steer nowSteer it into the running turnEnter",
+      "QueueRun after the current turnCtrl+Enter",
+      "Restart turnStart the turn over with this message. Also stops work it handed to other bots",
+    ]);
+    flushSync(() => choices[2]!.click());
+    expect(sends().at(-1)).toMatchObject({ type: "send", text: "start again with this", followUp: "restart" });
+  });
+
+  it("always queues for a bot whose turn cannot be steered, and still offers restart", () => {
+    fixture.instances = [cannotSteer];
+    render(createElement(Composer, { bot: working }));
+    type(textarea(), "a");
+    press(textarea());
+    type(textarea(), "b");
+    press(textarea(), { ctrlKey: true });
+    expect(followUps()).toEqual(["queue", "queue"]);
+    type(textarea(), "c");
+    expect(openChoices().map((choice) => choice.textContent)).toEqual([
+      "QueueRun after the current turnEnter",
+      "Restart turnStart the turn over with this message. Also stops work it handed to other bots",
+    ]);
+  });
+
+  it("leaves an idle bot as it was", () => {
     fixture.instances = [steers];
     render(createElement(Composer, { bot }));
     type(textarea(), "idle");
     press(textarea(), { ctrlKey: true });
     expect(chooser()).toBeNull();
+    expect(sends().map((action) => [action.type, "followUp" in action])).toEqual([["send", false]]);
+  });
+
+  it("lets a busy room follow the same setting with Enter and Ctrl+Enter, without the send menu", () => {
+    fixture.instances = [steers];
     render(createElement(Composer, { group: { ...room, busyBotId: "bot" }, members: [bot] }));
-    type(textarea(), "room");
+    type(textarea(), "steer");
+    press(textarea());
+    type(textarea(), "queue");
     press(textarea(), { ctrlKey: true });
     expect(chooser()).toBeNull();
-    expect(sends().map((action) => [action.type, "followUp" in action])).toEqual([["send", false], ["sendGroup", false]]);
+    expect(sends().map((action) => [action.type, (action as { followUp?: string }).followUp])).toEqual([["sendGroup", "steer"], ["sendGroup", "queue"]]);
+    fixture.instances = [cannotSteer];
+    render(createElement(Composer, { group: { ...room, busyBotId: "bot" }, members: [bot] }));
+    type(textarea(), "held");
+    press(textarea());
+    // A speaking engine that cannot steer: no follow-up at all, so the room queues the line as it always has.
+    expect(sends().at(-1)).toMatchObject({ type: "sendGroup", text: "held" });
+    expect(sends().at(-1)).not.toHaveProperty("followUp");
   });
 });

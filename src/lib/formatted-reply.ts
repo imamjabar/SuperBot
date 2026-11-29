@@ -12,12 +12,12 @@ export function isFormattedReply(text: string): boolean {
   return BLOCK_MARKDOWN.some((pattern) => pattern.test(text));
 }
 
-/** A formatted reply without a table sits in the bot's bubble at prose width; one with a table takes the message's full
- * width on the open page so every column shows, and its prose stays at reading width (`.chat-wide` in styles.css). */
-export function formattedReplySurface(text: string): string {
+/** A formatted reply reads at prose width; one with a table takes the message's full width so every column shows,
+ * and its prose runs to the same edge as its widest table. */
+export function formattedReplyWidth(text: string): string {
   return TABLE_DIVIDER.test(text)
-    ? "chat-wide w-full sm:max-w-[var(--chat-card-pct)] px-1 text-ink"
-    : "w-fit max-w-[min(var(--chat-prose-max),var(--chat-bubble-pct))] rounded-[20px] bg-card px-4 py-3 text-ink";
+    ? "chat-wide w-full max-w-[var(--chat-card-pct)]"
+    : "w-full max-w-[min(var(--chat-prose-max),var(--chat-card-pct))]";
 }
 
 export interface ReplyBlock {
@@ -27,7 +27,7 @@ export interface ReplyBlock {
 
 const PIPE_ROW = /^ {0,3}\|/;
 const DELIMITER_ROW = /^ {0,3}\|?(?: *:?-+:? *\|)+(?: *:?-+:? *)?$/;
-const FENCE = /^ {0,3}(```|~~~)/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
 /** Splits a reply into prose and its tables, so Simple mode can draw each table as its own card. A table starts at a
  * top-level line opening with "|" that a delimiter row follows, and runs while its lines open with "|"; nothing inside a
@@ -46,8 +46,16 @@ export function splitReplyBlocks(text: string): ReplyBlock[] {
   let fence: string | null = null;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
-    const marker = FENCE.exec(line)?.[1];
-    if (marker && (!fence || marker === fence)) fence = fence ? null : marker;
+    const match = FENCE.exec(line);
+    const marker = match?.[1];
+    if (match && marker) {
+      const suffix = match[2] ?? "";
+      if (!fence) {
+        if (marker[0] === "~" || !suffix.includes("`")) fence = marker;
+      } else if (marker[0] === fence[0] && marker.length >= fence.length && /^[ \t]*$/.test(suffix)) {
+        fence = null;
+      }
+    }
     if (fence || marker || !PIPE_ROW.test(line) || !DELIMITER_ROW.test(lines[index + 1] ?? "")) {
       prose.push(line);
       continue;

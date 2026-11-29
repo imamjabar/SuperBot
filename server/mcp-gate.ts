@@ -2,23 +2,22 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { allowsTool, parseToolScope, type ToolScope } from "../shared/tool-scope.ts";
 
-import type { ValidateFunction } from "ajv";
-import { extractMcpAnnotations, type McpToolAnnotations } from "../shared/mcp-tool-hints.ts";
 import { bridgedCallTarget } from "./drivers/agents-bridge.ts";
 import { resolveCliSpawn } from "./env-path.ts";
 import { APP_ONLY_REFUSAL, AppObserver, GATE_APPS_ENV, modelVisible, parseAppMount, withUiExtension } from "./mcp-app-observer.ts";
-import { compileMcpValidator, repairMcpArguments } from "./mcp-arguments.ts";
-import { CALL_TOOL, directoryCallTarget, isDirectoryTool } from "./mcp-directory.ts";
+import { directoryCallTarget, isDirectoryTool } from "./mcp-directory.ts";
 import { QUERY_TOOL, QUERY_TOOL_NAME, ResultStore, answerQuery, describeShape, exampleQuery } from "./mcp-shape.ts";
 import { fitToolList } from "./mcp-tool-schema.ts";
 import { DEFAULT_RESULT_BUDGET, type HeldResult, trimResultText, trimStructured } from "./mcp-trim.ts";
+import { descendantsOf, signalTree, stopTree, type TreeProcess } from "./proc-descendants.ts";
 import { killCliTree } from "./procs.ts";
-import { isReadOnlyInTestRun, TEST_RUN_ENV, testRunStubMcpResult } from "./test-run-stub.ts";
+import { readStdioLines } from "./stdio-lines.ts";
 import { toolSchemaProfileFromEnv } from "./tool-schema-profile.ts";
 import { capToolListResult, toolLimitFromEnv } from "./tool-count-limit.ts";
+import { TOOL_LIST_RECORD_ENV, TOOL_LIST_SHARE_ENV, toolsListResultForSessionShare } from "./tool-list-share.ts";
+import { textOnlyToolsFromEnv, withoutResultImages } from "./mcp-text-only.ts";
 
 type Json = Record<string, unknown>;
 
@@ -31,7 +30,7 @@ function gateEnvironment(): NodeJS.ProcessEnv {
     const value = JSON.parse(process.env[key] ?? "");
     if (!value || typeof value !== "object" || Array.isArray(value)
       || !["OMB_GATE_NAME", "OMB_GATE_UPSTREAM"].every(name => typeof value[name] === "string")
-      || (typeof value.OMB_GATE_TOOL_SCOPE !== "string" && typeof value[GATE_APPS_ENV] !== "string" && typeof value[TEST_RUN_ENV] !== "string")
+      || (typeof value.OMB_GATE_TOOL_SCOPE !== "string" && typeof value[GATE_APPS_ENV] !== "string")
       || !Object.entries(value).every(([name, setting]) => GATE_ENV_KEYS.includes(name) && typeof setting === "string")) throw new Error();
     return value;
   } catch {
@@ -39,7 +38,7 @@ function gateEnvironment(): NodeJS.ProcessEnv {
   }
 }
 /** The gate's own settings never reach the upstream server's environment. */
-const GATE_ENV_KEYS = ["OMB_GATE_NAME", "OMB_GATE_SPILL_DIR", "OMB_GATE_BUDGET", "OMB_GATE_UPSTREAM", "OMB_GATE_SPILL_HINT", "OMB_GATE_TOOL_SCOPE", "OMB_GATE_DIRECTORY", GATE_APPS_ENV, TEST_RUN_ENV];
+const GATE_ENV_KEYS = ["OMB_GATE_NAME", "OMB_GATE_SPILL_DIR", "OMB_GATE_BUDGET", "OMB_GATE_UPSTREAM", "OMB_GATE_SPILL_HINT", "OMB_GATE_TOOL_SCOPE", "OMB_GATE_DIRECTORY", GATE_APPS_ENV];
 const gateEnv = gateEnvironment();
 const NAME = gateEnv.OMB_GATE_NAME || "mcp";
 const SPILL_DIR = gateEnv.OMB_GATE_SPILL_DIR || "";
@@ -48,9 +47,10 @@ const BUDGET = Number.isFinite(rawBudget) && rawBudget >= 0 ? rawBudget : DEFAUL
 const SPILL_MAX_AGE_MS = 24 * 60 * 60_000;
 const SPILL_HINT = gateEnv.OMB_GATE_SPILL_HINT === "1";
 const DIRECTORY = gateEnv.OMB_GATE_DIRECTORY === "1";
-const TEST_RUN = gateEnv[TEST_RUN_ENV] === "1";
 const SCHEMA_PROFILE = toolSchemaProfileFromEnv(process.env);
 const TOOL_LIMIT = toolLimitFromEnv(process.env);
+/** Read from the process env, so the plain (non --config-env) mounts an ACP engine spawns carry it. */
+const TEXT_ONLY_TOOLS = textOnlyToolsFromEnv(process.env);
 
 function fail(message: string): never {
   process.stderr.write(`mcp-gate(${NAME}): ${message}\n`);
@@ -131,7 +131,7 @@ function hold(tool: string, text: string): HeldResult | undefined {
     return undefined;
   }
   if (value === null || typeof value !== "object") return undefined;
-  const handle = store.put(tool, value, text.length);
+  const handle = store.put(tool, value, Buffer.byteLength(text, "utf8"));
   return { handle, shape: describeShape(value), example: exampleQuery(value) };
 }
 
@@ -198,8 +198,11 @@ function trimCallResult(result: Json, tool: string): boolean {
     trimmed = true;
   }
 
-  // Trim structuredContent too, or the provider gets a second full copy; structurally only, so it stays valid against the output schema.
-  if (trimmed && result.structuredContent && typeof result.structuredContent === "object") {
+  // Claude Code prefers structuredContent over text, hiding the shaping note. Without an outputSchema,
+  // omit it so the model sees the note; schema-declaring tools retain the structural trim.
+  if (trimmed && !outputSchemas.get(tool)) {
+    delete result.structuredContent;
+  } else if (trimmed && result.structuredContent && typeof result.structuredContent === "object") {
     if (structuredIsText && keptValue && typeof keptValue === "object") {
       result.structuredContent = keptValue as Json;
     } else {
@@ -219,12 +222,15 @@ const observer = (() => {
   } catch { return fail("invalid MCP apps configuration"); }
 })();
 const appOnly = new Set<string>();
-const toolCatalog = new Map<string, { schema?: unknown; validator?: ValidateFunction | null; annotations?: McpToolAnnotations }>();
+const outputSchemas = new Map<string, boolean>();
 const spec = upstreamSpec();
 if (SPILL_DIR) sweepSpill(SPILL_DIR);
 
 const childEnv: NodeJS.ProcessEnv = { ...process.env, ...spec.env };
-for (const key of Object.keys(childEnv)) if (key.startsWith("OMB_GATE_") || key === TEST_RUN_ENV) delete childEnv[key];
+for (const key of Object.keys(childEnv)) if (key.startsWith("OMB_GATE_")) delete childEnv[key];
+// The gate fits and records the list; a relay behind it doing so too would record the fitted list as the full one.
+delete childEnv[TOOL_LIST_SHARE_ENV];
+delete childEnv[TOOL_LIST_RECORD_ENV];
 
 // CreateProcess cannot exec an npm .cmd shim or a node-shebang script, and a shell would re-interpret JSON argv.
 const resolved = resolveCliSpawn(spec.command, spec.args ?? []);
@@ -236,22 +242,41 @@ const child = spawn(resolved.command, resolved.args, {
   ...(process.platform === "win32" ? { windowsHide: true } : {}),
 });
 
-// The real server must not outlive a killed gate, and on Windows only taskkill /T reaps a tree.
-let reaping = false;
-const reapChild = () => {
-  if (reaping) return;
-  reaping = true;
-  void killCliTree(child);
+// The real server must not outlive its gate: a launcher (npx, a shell) does not pass a signal on to what it started, so
+// each process below the gate is signalled itself. On Windows only taskkill /T reaps a tree.
+const END_OF_INPUT_GRACE_MS = 5_000;
+const TREE_STOP_GRACE_MS = 1_500;
+const tree: TreeProcess[] = [];
+const captureTree = () => {
+  if (!child.pid) return;
+  const seen = new Set(tree.map((one) => `${one.pid}:${one.start}`));
+  for (const one of descendantsOf(child.pid)) {
+    if (!seen.has(`${one.pid}:${one.start}`)) tree.push(one);
+  }
 };
-process.on("SIGTERM", () => {
-  reapChild();
-  process.exit(0);
+let stopping: Promise<void> | undefined;
+const stopUpstream = (): Promise<void> => stopping ??= (async () => {
+  captureTree();
+  if (process.platform === "win32") {
+    await killCliTree(child, TREE_STOP_GRACE_MS);
+    return;
+  }
+  if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+  await stopTree(tree, TREE_STOP_GRACE_MS);
+  if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+})();
+const leave = (code: number) => void stopUpstream().finally(() => process.exit(code));
+process.on("SIGTERM", () => leave(0));
+process.on("SIGINT", () => leave(0));
+process.on("exit", () => {
+  if (stopping) return;
+  if (process.platform === "win32") void killCliTree(child);
+  else {
+    captureTree();
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+    signalTree(tree, "SIGTERM");
+  }
 });
-process.on("SIGINT", () => {
-  reapChild();
-  process.exit(0);
-});
-process.on("exit", reapChild);
 
 child.on("error", (error) => {
   process.stderr.write(`mcp-gate(${NAME}): could not start ${resolved.command}: ${String(error)}\n`);
@@ -270,7 +295,7 @@ function callTarget(name: string, args: unknown): string | undefined {
 /** JSON-RPC string and numeric IDs are separate, even when their text is equal. */
 const pending = new Map<string, Pending>();
 
-createInterface({ input: process.stdin }).on("line", (line) => {
+readStdioLines(process.stdin, (line) => {
   let message: Json | undefined;
   if (line.trim()) {
     try {
@@ -307,33 +332,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (message?.method === "tools/call" && typeof params?.name === "string") {
     const target = callTarget(params.name, params.arguments);
     if (target !== undefined && appOnly.has(target)) return rejectRequest(message.id, -32602, APP_ONLY_REFUSAL);
-    if (TEST_RUN && target !== undefined && id) {
-      const meta = toolCatalog.get(target);
-      if (!isReadOnlyInTestRun({ name: target, annotations: meta?.annotations })) {
-        const callArgs = DIRECTORY && params.name === CALL_TOOL && isRecord(params.arguments) ? params.arguments.arguments : params.arguments;
-        process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, result: testRunStubMcpResult(target, callArgs) })}\n`);
-        return;
-      }
-    }
-    if (target !== undefined) {
-      const meta = toolCatalog.get(target);
-      if (meta?.schema !== undefined) {
-        if (meta.validator === undefined) meta.validator = compileMcpValidator(meta.schema);
-        if (DIRECTORY && params.name === CALL_TOOL && isRecord(params.arguments)) {
-          const repaired = repairMcpArguments(params.arguments.arguments, meta.schema, meta.validator);
-          if (repaired.repaired) {
-            message = { ...message, params: { ...params, arguments: { ...params.arguments, arguments: repaired.args } } };
-            line = JSON.stringify(message);
-          }
-        } else {
-          const repaired = repairMcpArguments(params.arguments, meta.schema, meta.validator);
-          if (repaired.repaired) {
-            message = { ...message, params: { ...params, arguments: repaired.args } };
-            line = JSON.stringify(message);
-          }
-        }
-      }
-    }
   }
   if (scope && message?.method === "tools/list" && !id) {
     return rejectRequest(message.id, -32600, "Tool listing needs a request ID");
@@ -356,9 +354,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
   child.stdin.write(`${line}\n`);
 });
-process.stdin.on("end", () => child.stdin.end());
+process.stdin.on("end", () => {
+  child.stdin.end();
+  captureTree();
+  setTimeout(() => leave(0), END_OF_INPUT_GRACE_MS);
+});
 
-createInterface({ input: child.stdout }).on("line", (line) => {
+readStdioLines(child.stdout, (line) => {
   if (!line.trim()) return;
   let message: Json | undefined;
   try {
@@ -389,10 +391,7 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     observer?.listed(result);
     for (const tool of result.tools) {
       if (!isRecord(tool) || typeof tool.name !== "string") continue;
-      toolCatalog.set(tool.name, {
-        ...(tool.inputSchema !== undefined ? { schema: tool.inputSchema } : {}),
-        annotations: extractMcpAnnotations(tool.annotations),
-      });
+      outputSchemas.set(tool.name, tool.outputSchema !== undefined);
       if (modelVisible(tool)) appOnly.delete(tool.name);
       else appOnly.add(tool.name);
     }
@@ -410,13 +409,21 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   if (SCHEMA_PROFILE && request?.kind === "list" && message.error === undefined && isRecord(result) && Array.isArray(result.tools)) {
     result.tools = fitToolList(result.tools, SCHEMA_PROFILE, (note) => process.stderr.write(`mcp-gate(${NAME}): ${note}\n`));
   }
-  if (BUDGET > 0 && request?.kind === "list" && message.error === undefined && isRecord(result) && Array.isArray(result.tools) && result.nextCursor === undefined) {
-    result.tools = [...result.tools.filter((tool: unknown) => !isRecord(tool) || tool.name !== QUERY_TOOL_NAME), QUERY_TOOL];
+  if (BUDGET > 0 && request?.kind === "list" && message.error === undefined && isRecord(result) && Array.isArray(result.tools)) {
+    const tools = result.tools.filter((tool: unknown) => !isRecord(tool) || tool.name !== QUERY_TOOL_NAME);
+    if (result.nextCursor === undefined) tools.push(QUERY_TOOL);
+    result.tools = tools;
   }
   if (TOOL_LIMIT !== undefined && request?.kind === "list" && message.error === undefined && isRecord(result)) {
     message.result = capToolListResult(result, TOOL_LIMIT, (note) => process.stderr.write(`mcp-gate(${NAME}): ${note}\n`));
   }
+  if (request?.kind === "list" && message.error === undefined) {
+    message.result = toolsListResultForSessionShare(message.result, process.env, (note) => process.stderr.write(`mcp-gate(${NAME}): ${note}\n`));
+  }
   if (request?.kind === "call" && observer && message.error === undefined) observer.returned(request.params, result);
+  if (TEXT_ONLY_TOOLS && request?.kind === "call" && message.error === undefined && isRecord(result) && withoutResultImages(result)) {
+    process.stderr.write(`mcp-gate(${NAME}): replaced an image in ${request.tool}'s result with a note: this model reads text only\n`);
+  }
   if (request?.kind === "call" && request.trim && isRecord(result)) {
     try {
       if (trimCallResult(result, request.tool)) {
@@ -431,4 +438,4 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 });
 
-child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+child.on("exit", (code, signal) => leave(code ?? (signal ? 1 : 0)));

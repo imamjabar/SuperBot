@@ -29,6 +29,11 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const UI_TOOLS_DIR = join(ROOT, ".omb-scratch", "verify-tools");
 /** Verbs that change the fixture or the page; they take the explicit handle, never discovery. */
 export const UI_MUTATING = new Set(["click", "type", "press", "flag", "eval"]);
+export const ENABLE_ADVANCED_UI = `(() => {
+  localStorage.setItem("omb-advanced-mode", "1");
+  window.dispatchEvent(new StorageEvent("storage", { key: "omb-advanced-mode", storageArea: localStorage }));
+  return true;
+})()`;
 /** The sidebar's Tools section starts open, and a click on its header closes it. */
 export const OPEN_SIDEBAR_TOOLS = "(() => { document.querySelector('[data-tour=tools] button[aria-expanded=false]')?.click(); return true; })()";
 
@@ -415,30 +420,23 @@ function parkUntilSignalOrExit(child: ChildProcess, stopRequested: () => boolean
   });
 }
 
-export function parseUiLaunch(args: string[]): {
-  entryName: keyof typeof ENTRIES;
-  entry: (typeof ENTRIES)[keyof typeof ENTRIES];
-  firstRun: boolean;
-  engine: "codex" | undefined;
-  fakeEnv: NodeJS.ProcessEnv;
-} {
-  const values = parse("ui launch", args, {
-    entry: { type: "string" },
-    "tool-calls": { type: "string" },
-    mode: { type: "string" },
-    engine: { type: "string" },
-    "first-run": { type: "boolean", default: false },
-  });
-  if (values.engine !== undefined && values.engine !== "codex") {
-    throw new ControlOmbError(`unknown --engine ${JSON.stringify(values.engine)}`, "the fake Claude CLI always runs; --engine codex adds the fake Codex app-server beside it");
+/** `ui launch`: fixture, preview, seeded bot, browser session, handle file;
+ * park until interrupted, then close the browser, the preview and the
+ * fixture in that order. Only ever runs from the executable CLI. */
+export async function launchUi(
+  args: string[],
+  parentEnv: NodeJS.ProcessEnv = process.env,
+  io: { stdout: NodeJS.WritableStream; stderr: NodeJS.WritableStream } = process,
+  fixtureOptions: { boatFixtureApi?: string } = {},
+): Promise<void> {
+  const values = parse("ui launch", args, { entry: { type: "string" }, "tool-calls": { type: "string" }, mode: { type: "string" }, engine: { type: "string" } });
+  const extraEngines: Record<string, "codex" | "customAcp" | "cline" | "copilot" | "opencode"> = { codex: "codex", acp: "customAcp", cline: "cline", copilot: "copilot", opencode: "opencode" };
+  if (values.engine !== undefined && !Object.hasOwn(extraEngines, String(values.engine))) {
+    throw new ControlOmbError(`unknown --engine ${JSON.stringify(values.engine)}`, "the fake Claude CLI always runs; --engine codex adds the fake Codex app-server beside it, --engine acp, cline or copilot a fake ACP agent, --engine opencode the OpenCode at OMB_VERIFY_OPENCODE_CLI");
   }
   const entryName = typeof values.entry === "string" ? values.entry : "threads";
   if (!Object.hasOwn(ENTRIES, entryName)) {
     throw new ControlOmbError(`unknown --entry ${JSON.stringify(entryName)}`, `available entries: ${Object.keys(ENTRIES).join(", ")}`);
-  }
-  const firstRun = values["first-run"] === true;
-  if (firstRun && entryName !== "threads") {
-    throw new ControlOmbError("--first-run requires the default --entry threads");
   }
   const entry = ENTRIES[entryName as keyof typeof ENTRIES];
   const fakeEnv: NodeJS.ProcessEnv = {};
@@ -454,19 +452,6 @@ export function parseUiLaunch(args: string[]): {
     if (!FAKE_MODES.includes(String(values.mode))) throw new ControlOmbError(`unknown --mode ${JSON.stringify(values.mode)}`, `fake engine modes: ${FAKE_MODES.join(", ")}`);
     fakeEnv.FAKE_CLAUDE_MODE = String(values.mode);
   }
-  return { entryName: entryName as keyof typeof ENTRIES, entry, firstRun, engine: values.engine, fakeEnv };
-}
-
-/** `ui launch`: fixture, preview, seeded bot (or unseeded first run with --first-run),
- * browser session, handle file; park until interrupted, then close the browser,
- * the preview and the fixture in that order. Only ever runs from the executable CLI. */
-export async function launchUi(
-  args: string[],
-  parentEnv: NodeJS.ProcessEnv = process.env,
-  io: { stdout: NodeJS.WritableStream; stderr: NodeJS.WritableStream } = process,
-  fixtureOptions: { boatFixtureApi?: string } = {},
-): Promise<void> {
-  const { entry, firstRun, engine, fakeEnv } = parseUiLaunch(args);
   const note = (line: string) => io.stderr.write(`ui launch: ${line}\n`);
 
   // A Ctrl-C at any point after this stops the launch at its next step and
@@ -485,37 +470,30 @@ export async function launchUi(
     const { binary, chrome } = await ensureUiBrowser(parentEnv, note);
     checkpoint();
     fixture = await launchVerificationServer({ ...parentEnv, ...fakeEnv }, startup.signal, undefined,
-      { binaryPath: binary, executablePath: chrome ?? "" }, undefined, undefined, engine === "codex" ? ["codex"] : [], fixtureOptions.boatFixtureApi);
+      { binaryPath: binary, executablePath: chrome ?? "" }, undefined, undefined, values.engine === undefined ? [] : [extraEngines[String(values.engine)]!], fixtureOptions.boatFixtureApi);
     checkpoint();
     const api = fixtureApi(fixture.info.url);
+    await api("PATCH", "/api/config", { language: "en" });
     const { bots } = await api("GET", "/api/bots") as { bots: Array<{ id: string; defaultBot?: object }> };
-    let botId: string;
-    if (firstRun) {
-      botId = bots.find((bot) => bot.defaultBot)?.id ?? bots[0]?.id ?? "";
-    } else {
-      await api("PATCH", "/api/config", { language: "en" });
-      for (const bot of bots.filter((bot) => bot.defaultBot)) await api("PATCH", `/api/bots/${bot.id}`, { welcomed: true });
-      const created = await runControlOmb(["new-bot", "--name", SEEDED_BOT, "--url", fixture.info.url]) as { bot: { id: string } };
-      botId = created.bot.id;
-    }
+    for (const bot of bots.filter((bot) => bot.defaultBot)) await api("PATCH", `/api/bots/${bot.id}`, { welcomed: true });
+    const created = await runControlOmb(["new-bot", "--name", SEEDED_BOT, "--url", fixture.info.url]) as { bot: { id: string } };
     checkpoint();
     // stdout carries the handle and nothing else; Vite's port and dependency
     // notes would otherwise land there first.
     preview = await mountPreview(fixture, { ...entry, logLevel: "warn" });
     checkpoint();
-    const previewUrl = firstRun ? `${preview.previewUrl}?onboarding=1` : preview.previewUrl;
     const session: SessionEnv = { home: fixture.info.dataDir, session: `omb-ui-${new URL(fixture.info.url).port}`, chrome };
     const env = sessionEnv(session, parentEnv);
     opened = { binary, env };
-    await agentBrowser(binary, env, ["open", previewUrl], 120_000);
+    await agentBrowser(binary, env, ["open", preview.previewUrl], 120_000);
     checkpoint();
     const handle: UiHandle = {
       url: fixture.info.url,
-      previewUrl,
+      previewUrl: preview.previewUrl,
       session: session.session,
       binary,
       home: fixture.info.dataDir,
-      botId,
+      botId: created.bot.id,
       logPath: fixture.info.logPath,
       chrome,
     };

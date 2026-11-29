@@ -3,19 +3,16 @@
 import type { ServerResponse } from "node:http";
 
 import { botMayWatchApp, type AppEventCatalog } from "../shared/app-triggers.ts";
-import { EMAIL_SLUG } from "../shared/email.ts";
+import { accountLimit, type ConnectorScopes } from "../shared/connector-scopes.ts";
 import type { ConnectorToolGrant } from "../shared/wire.ts";
 import { appEventCatalog, appLabel } from "./app-event-catalog.ts";
-import { BrokerError, type AppTriggerBroker } from "./app-trigger-broker.ts";
+import { brokerClient, type AppTriggerBroker, type BrokerAccess } from "./app-trigger-broker.ts";
 import { AppTriggerRequestService, type AppTriggerRequestStore } from "./app-trigger-requests.ts";
 import { AppTriggerError, AppTriggerManager, type AppTriggerPatch } from "./app-triggers.ts";
-import { DATA_DIR } from "./config.ts";
-import type { EmailGuard } from "./email/client.ts";
-import { createEmailEventBroker } from "./email/event-broker.ts";
-import type { EmailAccount } from "./email/store.ts";
+import { managedComposioBrokerOff } from "./composio-broker-access.ts";
 import type { RosterMember } from "./peer-roster.ts";
 import type { RequestAuth } from "./request-auth.ts";
-import type { RoutineManager } from "./routines.ts";
+import type { Routine, RoutineManager } from "./routines.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./routes/table.ts";
 import { listTriggers, triggerTarget } from "./trigger-tools.ts";
 import { addressFor } from "./webhook-address.ts";
@@ -23,21 +20,17 @@ import type { WebhookManager } from "./webhooks.ts";
 
 type Bot = RosterMember & {
   color: string; composio?: boolean;
-  connectorTools?: Record<string, ConnectorToolGrant>; connectorScopes?: { apps: Record<string, "read" | "write"> };
+  connectorTools?: Record<string, ConnectorToolGrant>; connectorScopes?: ConnectorScopes;
 };
 type Connected = Record<string, { connected: boolean; accounts: Array<{ id: string; alias?: string; status: string }> }>;
 
 export interface AppTriggerHostDeps {
   file?: string;
-  dataDir?: string;
   store: AppTriggerRequestStore & { bot(id: string): Bot | null | undefined };
   /** "self-hosted" when the owner saved their own Composio key, which app events do not support. */
   connectionMode: () => "managed" | "self-hosted" | "unavailable";
+  access: () => BrokerAccess | null;
   connectedApps: () => Promise<Connected>;
-  email?: {
-    store: { list(): readonly EmailAccount[]; get(address: string): EmailAccount | null };
-    guard: EmailGuard;
-  };
   routines: () => RoutineManager;
   webhooks: WebhookManager;
   /** Where webhook addresses start: this computer's receiver, or the workspace's public address. */
@@ -54,59 +47,39 @@ export interface InternalTriggerContext {
   from: Bot;
   threadId: string;
   ownsThread: (botId: string, threadId: string) => boolean;
+  /** A turn on a Cloud its owner did not drive. */
+  guestDriven: boolean;
   /** A run a webhook or app event started, or work one handed on. */
   outsideDriven: () => boolean;
   canCommit: () => boolean;
+  /** Whether this turn may know of the routine: on a Team Cloud one that lives in someone's private chat only in theirs. */
+  routineShown?: (routine: Routine) => boolean;
 }
+
+const GUEST_REFUSAL = "Only the Cloud's owner can make a bot watch their connected apps. Tell the person to ask from their own conversation.";
 
 function status(error: unknown): number {
   return error instanceof AppTriggerError ? error.status : typeof (error as { status?: unknown }).status === "number" ? (error as { status: number }).status : 400;
 }
 
-const unavailableBroker: AppTriggerBroker = {
-  triggerTypes: async () => ({}),
-  triggerType: async () => null,
-  create: async () => { throw new BrokerError("App events are unavailable here.", 0); },
-  setEnabled: async () => {},
-  remove: async () => {},
-  inventory: async () => ({ triggers: [], unbound: [], limits: { plan: "desktop", eventsPerDay: 0 }, usage: { eventsToday: 0 } }),
-  poll: async ({ after }) => ({ events: [], cursor: after }),
-  testEvent: async () => { throw new BrokerError("App events are unavailable here.", 0); },
-};
-
 export function createAppTriggerHost(deps: AppTriggerHostDeps) {
-  const localBroker = !deps.broker && deps.email
-    ? createEmailEventBroker({ dataDir: deps.dataDir ?? DATA_DIR, store: deps.email.store, guard: deps.email.guard })
-    : null;
-  const broker = deps.broker ?? localBroker ?? unavailableBroker;
-  const hasEmail = () => (deps.email?.store.list().length ?? 0) > 0;
+  const broker = deps.broker ?? brokerClient(deps.access);
   const service = () => {
-    if (hasEmail()) return { available: true as const };
     const mode = deps.connectionMode();
     if (mode === "self-hosted") return { available: false as const, reason: "self-hosted" as const };
-    return { available: false as const, reason: "unavailable" as const };
-  };
-  const connectedApps = async (): Promise<Connected> => {
-    const base = await deps.connectedApps().catch(() => ({} as Connected));
-    const accounts = deps.email?.store.list() ?? [];
-    if (!accounts.length) return base;
-    return {
-      ...base,
-      [EMAIL_SLUG]: {
-        connected: true,
-        accounts: accounts.map((account) => ({ id: account.address, alias: account.address, status: "ACTIVE" })),
-      },
-    };
+    if (managedComposioBrokerOff()) return { available: false as const, reason: "off" as const };
+    return mode === "managed" && deps.access() ? { available: true as const } : { available: false as const, reason: "unavailable" as const };
   };
   const manager = new AppTriggerManager({
     file: deps.file,
     broker,
     service,
-    connectedApps,
+    connectedApps: deps.connectedApps,
     botState: deps.botState,
+    accountLimit: (botId, app) => accountLimit(deps.store.bot(botId)?.connectorScopes, app),
     runs: {
       enqueue: (input) => deps.routines().enqueueWebhook(input),
-      merge: (triggerId, eventId, merge) => deps.routines().mergeIntoQueuedRun(triggerId, eventId, merge),
+      merge: (triggerId, eventId, sameConversation, merge) => deps.routines().mergeIntoQueuedRun(triggerId, eventId, sameConversation, merge),
       receipt: (triggerId, eventId) => deps.routines().webhookRunReceipt(triggerId, eventId),
       pending: (triggerId) => deps.routines().activeWebhookRunCount(triggerId),
       cancelQueued: (triggerId, message) => deps.routines().cancelQueuedWebhook(triggerId, message),
@@ -115,18 +88,19 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
   });
   const requests = new AppTriggerRequestService({ store: deps.store, triggers: manager, botName: (botId) => deps.store.bot(botId)?.name ?? "the bot" });
 
-  const unavailableText = (reason: "self-hosted" | "unavailable") => reason === "self-hosted"
-    ? "Connect a mailbox under Connected apps (Email) to watch for new mail here. For other Composio apps with your own key, use a schedule or a webhook."
-    : "Connect a mailbox under Connected apps (Email) to watch for new mail here.";
+  const unavailableText = (reason: "self-hosted" | "unavailable" | "off") => reason === "self-hosted"
+    ? "App events need SuperBot's connected apps. This server uses its own Composio key, so a bot cannot watch apps here yet: use a schedule that checks the app, or a webhook."
+    : "Connected apps are not set up here, so a bot cannot watch apps yet.";
 
   async function catalog(bot: Bot, app?: string, search?: string): Promise<AppEventCatalog> {
     const current = service();
     if (!current.available) return { apps: [], notConnected: [], unavailable: unavailableText(current.reason) };
-    const connected = await connectedApps();
+    const connected = await deps.connectedApps();
     const result = await appEventCatalog({ broker, connected, bot, app, search });
     const wanted = app?.trim().toLowerCase();
-    if (wanted && !result.apps.length && connected[wanted]?.connected && !botMayWatchApp(bot, wanted)) {
-      return { ...result, unavailable: `${bot.name} has not been given access to ${appLabel(wanted)}. Ask the person to allow it under the bot's Access settings.` };
+    if (wanted && !result.apps.length && connected[wanted]?.connected) {
+      if (!botMayWatchApp(bot, wanted)) return { ...result, unavailable: `${bot.name} has not been given access to ${appLabel(wanted)}. Ask the person to allow it under the bot's Access settings.` };
+      if (accountLimit(bot.connectorScopes, wanted)) return { ...result, unavailable: `None of the ${appLabel(wanted)} accounts ${bot.name} may use is connected and working. Ask the person to reconnect one, or to allow another under the bot's Access settings.` };
     }
     return result;
   }
@@ -162,6 +136,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
           ...(body.filter && typeof body.filter === "object" ? { filter: body.filter as never } : {}),
           ...(body.config && typeof body.config === "object" ? { config: body.config as Record<string, unknown> } : {}),
           ...(body.runOn === "cloud" ? { runOn: "cloud" as const } : {}),
+          ...(body.sameConversation === true ? { sameConversation: true } : {}),
         });
         return json(res, 201, { trigger });
       }
@@ -181,6 +156,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
           ...(body.filter === null || (body.filter && typeof body.filter === "object") ? { filter: body.filter as never } : {}),
           ...(body.config && typeof body.config === "object" ? { config: body.config as Record<string, unknown> } : {}),
           ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
+          ...(typeof body.sameConversation === "boolean" ? { sameConversation: body.sameConversation } : {}),
         };
         const trigger = await manager.update(id, patch);
         return trigger ? json(res, 200, { trigger }) : json(res, 404, { error: "no such automation" });
@@ -199,6 +175,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     if (method !== "GET" || (path !== "/api/internal/triggers" && path !== "/api/internal/trigger-events")) return PASS;
     if (!context.ownsThread(context.from.id, context.threadId)) return json(res, 403, { error: "source conversation does not belong to sender" });
     if (path === "/api/internal/trigger-events") {
+      if (context.guestDriven) return json(res, 403, { error: GUEST_REFUSAL });
       try {
         return json(res, 200, await catalog(context.from, url.searchParams.get("app") ?? undefined, url.searchParams.get("search") ?? undefined));
       } catch (error) {
@@ -209,14 +186,14 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     if ("error" in target) return json(res, target.status, { error: target.error });
     const ownerId = target.forBot?.botId ?? context.from.id;
     const listing = listTriggers({
-      botId: ownerId, triggerId: url.searchParams.get("triggerId") ?? undefined, routines: deps.routines().listRoutines(),
+      botId: ownerId, triggerId: url.searchParams.get("triggerId") ?? undefined, routines: deps.routines().listRoutines().filter((routine) => context.routineShown?.(routine) ?? true),
       webhooks: deps.webhooks.list(), appTriggers: manager.list(), runs: deps.routines().listRuns(), timeZone: deps.timeZone(), now: Date.now(),
     });
     const shown = listing.trigger;
     if (url.searchParams.get("includeAddress") !== "1" || !shown) return json(res, 200, listing);
     if (shown.kind !== "webhook") return json(res, 200, { ...listing, trigger: { ...shown, addressRefused: "Only an automation another app sends to (a webhook) has an address." } });
     const owner = deps.store.bot(ownerId);
-    const address = owner ? addressFor({ from: context.from, owner, outsideDriven: context.outsideDriven() }, deps.webhooks, shown.id, deps.webhookBase()) : {};
+    const address = owner ? addressFor({ from: context.from, owner, guestDriven: context.guestDriven, outsideDriven: context.outsideDriven() }, deps.webhooks, shown.id, deps.webhookBase()) : {};
     return json(res, 200, { ...listing, trigger: { ...shown, ...address } });
   };
 
@@ -226,6 +203,8 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     forBot?: { botId: string; name: string };
     sender?: { botId: string; name: string; color: string };
   }): Promise<void> {
+    // Its events would stream the owner's app data into a conversation someone else drives.
+    if (input.guestDriven) return json(res, 403, { error: GUEST_REFUSAL });
     const owner = deps.store.bot(input.forBot?.botId ?? input.from.id);
     const app = input.operation.action === "create" && input.operation.trigger && typeof input.operation.trigger === "object"
       ? String((input.operation.trigger as { app?: unknown }).app ?? "").toLowerCase() : "";
@@ -242,6 +221,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     }
   }
 
+  const runRefusal = (run: { webhookId?: string; eventSource?: string }) => (run.eventSource === "app" && run.webhookId ? manager.runRefusal(run.webhookId) : null);
   return {
     manager,
     routes,
@@ -249,9 +229,16 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     submit,
     undo: (args: { botId: string; threadId: string; requestId: string }) => requests.undo(args),
     isApp: (id: string) => manager.get(id) !== null,
-    start: () => { localBroker?.start(); manager.start(); },
-    stop: async () => { await localBroker?.stop(); await manager.stop(); },
-    /** Access to the service changed (a mailbox connected/disconnected, or a Cloud registered). */
-    wake: () => { localBroker?.sync(); manager.wake(); },
+    /** For the run scheduler, right before a queued run starts: why this app-event run may not. */
+    runRefusal,
+    /** The same check right before the run's turn is sent, since its setup awaits and the bot can lose the account meanwhile. */
+    turnRefusal: (threadId: string, runId: string | undefined) => {
+      const run = runId ? deps.routines().runForThread(threadId) : null;
+      return run && run.id === runId ? runRefusal(run) : null;
+    },
+    start: () => manager.start(),
+    stop: () => manager.stop(),
+    /** Access to the service changed (the desktop handed its token over, or a Cloud registered). */
+    wake: () => manager.wake(),
   };
 }

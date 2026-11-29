@@ -1,19 +1,14 @@
 // The shapes a routine request takes: the tool input a bot sends, and the normalized operation a card stores.
 import { z } from "zod";
 
-import { normalizeCronSchedule } from "../shared/routine-schedule.ts";
+import {
+  ENGINE_ID, MAX_DATE_MS, TIME, intervalWindowMinutes, refineStoredInterval, storedCronScheduleSchema,
+  storedIntervalWindowSchema, storedLimitResetDefinition, storedWeekdaysSchema,
+} from "../shared/routine-schedule-schema.ts";
 import type { JsonValue } from "./schema.ts";
 
-export const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+export { ENGINE_ID, MAX_DATE_MS, TIME, intervalWindowMinutes, storedCronScheduleSchema, storedIntervalWindowSchema, storedWeekdaysSchema };
 export const ROUTINE_ID = /^[A-Za-z0-9_-]{1,128}$/;
-export const MAX_DATE_MS = 8_640_000_000_000_000;
-export const ENGINE_ID = /^[\w.:-]{1,128}$/;
-
-export function intervalWindowMinutes(window: { start: string; end: string }): number {
-  const [startHour, startMinute] = window.start.split(":").map(Number);
-  const [endHour, endMinute] = window.end.split(":").map(Number);
-  return endHour * 60 + endMinute - (startHour * 60 + startMinute);
-}
 
 export const jsonObjectSchema = z.record(z.string(), z.custom<JsonValue>());
 export const toolIntervalWindowSchema = z.object({
@@ -48,22 +43,16 @@ export const routineToolDefinitionSchema = z.object({
   durationMinutes: z.number().optional(),
   timeoutMinutes: z.number().nullable().optional(),
   continuity: z.boolean().optional(),
+  sameConversation: z.boolean().optional(),
   overlap: z.enum(["skip", "queue"]).optional(),
   runOnStartup: z.boolean().optional(),
-  checks: z.array(z.enum(["calendar", "mail", "runs", "github", "page", "feed", "price"])).optional(),
-  github: z.object({ repo: z.string(), branch: z.string().optional() }).optional(),
-  probe: z.object({ url: z.string(), selector: z.string().optional() }).optional(),
 }).strict();
 
 export const routineToolChangesSchema = routineToolDefinitionSchema
   .omit({ timeoutMinutes: true })
   .partial()
-  .extend({
-    timeoutMinutes: z.number().nullable().optional(),
-    checks: z.array(z.enum(["calendar", "mail", "runs", "github", "page", "feed", "price"])).nullable().optional(),
-    github: z.object({ repo: z.string(), branch: z.string().optional() }).nullable().optional(),
-    probe: z.object({ url: z.string(), selector: z.string().optional() }).nullable().optional(),
-  })
+  .extend({ timeoutMinutes: z.number().nullable().optional() })
+  .strict()
   .refine(
   (changes) => Object.values(changes).some((value) => value !== undefined),
   "Choose at least one routine field to update",
@@ -83,29 +72,9 @@ export const routineProposalSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("delete"), routineId: z.string().max(128), forBot: targetBotSchema.optional() }).strict(),
 ]);
 
-export const storedWeekdaysSchema = z.array(z.number().int().min(0).max(6)).min(1).max(7).refine(
-  (weekdays) => new Set(weekdays).size === weekdays.length,
-  "Stored routine weekdays must be unique",
-);
-export const storedIntervalWindowSchema = z.object({
-  start: z.string().regex(TIME),
-  end: z.string().regex(TIME),
-}).strict().refine(
-  ({ start, end }) => start < end,
-  "Stored interval window must end later on the same day",
-);
-export const storedCronScheduleSchema = z.object({
-  type: z.literal("cron"), expression: z.string().max(256), timeZone: z.string().max(128),
-}).strict().superRefine((schedule, context) => {
-  try {
-    normalizeCronSchedule(schedule);
-  } catch (error) {
-    context.addIssue({ code: "custom", message: error instanceof Error ? error.message : "Invalid stored cron schedule" });
-  }
-});
 export const storedScheduleSchema = z.discriminatedUnion("type", [
   storedCronScheduleSchema,
-  z.object({ type: z.literal("limit_reset"), engine: z.string().regex(ENGINE_ID), repeat: z.enum(["once", "every_reset"]) }).strict(),
+  z.object({ type: z.literal("limit_reset"), ...storedLimitResetDefinition }).strict(),
   z.object({ type: z.literal("once"), at: z.number().int().nonnegative() }).strict(),
   z.object({
     type: z.literal("daily"),
@@ -120,26 +89,10 @@ export const storedScheduleSchema = z.discriminatedUnion("type", [
     window: storedIntervalWindowSchema.optional(),
     endsAt: z.number().int().nonnegative().max(MAX_DATE_MS).optional(),
   }).strict(),
-]).superRefine((schedule, context) => {
-  if (schedule.type !== "interval") return;
-  if (schedule.window && intervalWindowMinutes(schedule.window) < schedule.everyMinutes) {
-    context.addIssue({
-      code: "custom",
-      message: "Stored interval window must be at least as long as the cadence",
-      path: ["window"],
-    });
-  }
-  if (schedule.endsAt !== undefined && schedule.anchorAt !== undefined && schedule.endsAt < schedule.anchorAt) {
-    context.addIssue({
-      code: "custom",
-      message: "Stored interval end must not be before its anchor",
-      path: ["endsAt"],
-    });
-  }
-});
+]).superRefine((schedule, context) => refineStoredInterval(schedule, context));
 export const storedScheduleChangesSchema = z.discriminatedUnion("type", [
   storedCronScheduleSchema,
-  z.object({ type: z.literal("limit_reset"), engine: z.string().regex(ENGINE_ID), repeat: z.enum(["once", "every_reset"]) }).strict(),
+  z.object({ type: z.literal("limit_reset"), ...storedLimitResetDefinition }).strict(),
   z.object({ type: z.literal("once"), at: z.number().int().nonnegative() }).strict(),
   z.object({
     type: z.literal("daily"),
@@ -154,51 +107,25 @@ export const storedScheduleChangesSchema = z.discriminatedUnion("type", [
     window: storedIntervalWindowSchema.nullable().optional(),
     endsAt: z.number().int().nonnegative().max(MAX_DATE_MS).nullable().optional(),
   }).strict(),
-]).superRefine((schedule, context) => {
-  if (schedule.type !== "interval") return;
-  if (schedule.window && intervalWindowMinutes(schedule.window) < schedule.everyMinutes) {
-    context.addIssue({
-      code: "custom",
-      message: "Stored interval window must be at least as long as the cadence",
-      path: ["window"],
-    });
-  }
-  if (
-    schedule.endsAt !== undefined &&
-    schedule.endsAt !== null &&
-    schedule.anchorAt !== undefined &&
-    schedule.endsAt < schedule.anchorAt
-  ) {
-    context.addIssue({
-      code: "custom",
-      message: "Stored interval end must not be before its anchor",
-      path: ["endsAt"],
-    });
-  }
-});
+]).superRefine((schedule, context) => refineStoredInterval(schedule, context));
 export const storedDefinitionSchema = z.object({
   name: z.string().trim().min(1).max(80),
   instructions: z.string().trim().min(1).max(20_000),
   schedule: storedScheduleSchema,
   runOn: z.enum(["maus", "cloud"]),
   durationMinutes: z.number().int().min(5).max(240),
-  timeoutMinutes: z.number().int().min(5).max(240).optional(),
+  timeoutMinutes: z.number().int().min(5).max(1_440).optional(),
   continuity: z.boolean().optional(),
+  sameConversation: z.boolean().optional(),
   overlap: z.enum(["skip", "queue"]).optional(),
   runOnStartup: z.boolean().optional(),
-  checks: z.array(z.enum(["calendar", "mail", "runs", "github", "page", "feed", "price"])).optional(),
-  github: z.object({ repo: z.string(), branch: z.string().optional() }).optional(),
-  probe: z.object({ url: z.string(), selector: z.string().optional() }).optional(),
 }).strict();
 export const storedChangesSchema = storedDefinitionSchema
   .omit({ schedule: true, timeoutMinutes: true })
   .partial()
   .extend({
     schedule: storedScheduleChangesSchema.optional(),
-    timeoutMinutes: z.number().int().min(5).max(240).nullable().optional(),
-    checks: z.array(z.enum(["calendar", "mail", "runs", "github", "page", "feed", "price"])).nullable().optional(),
-    github: z.object({ repo: z.string(), branch: z.string().optional() }).nullable().optional(),
-    probe: z.object({ url: z.string(), selector: z.string().optional() }).nullable().optional(),
+    timeoutMinutes: z.number().int().min(5).max(1_440).nullable().optional(),
   })
   .strict()
   .refine(
