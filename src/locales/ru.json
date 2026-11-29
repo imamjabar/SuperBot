@@ -5932,5 +5932,21 @@
   "whereBotsLive.error.unreachable": "Не удалось связаться с сервером. Проверьте адрес и попробуйте снова.",
   "whereBotsLive.error.connectFailed": "Не удалось подключиться к серверу. Попробуйте ещё раз.",
   "connectedWorkspaces.botHomePrompt": "Боты на этом Mac или на вашем сервере?",
-  "connectedWorkspaces.changeBotHome": "Изменить место работы ботов"
+  "connectedWorkspaces.changeBotHome": "Изменить место работы ботов",
+  "settings.updates.manualAvailable": "Доступна версия {app} {latest}. У вас установлена {current}.",
+  "settings.updates.manualNoticeTitle": "Доступна версия {app} {version}",
+  "settings.updates.download": "Скачать",
+  "settings.lentComputers.title": "Компьютеры, подключённые к этому серверу",
+  "settings.lentComputers.empty": "Пока ни один компьютер не подключён. В приложении SuperBot для Mac подключитесь к этому серверу и включите Терминал.",
+  "settings.lentComputers.online": "В сети",
+  "settings.lentComputers.offline": "Не в сети",
+  "settings.lentComputers.offlineLastSeen": "Не в сети (был в сети {ago})",
+  "settings.lentComputers.justNow": "только что",
+  "settings.lentComputers.minutesAgo": "{count} мин назад",
+  "settings.lentComputers.hoursAgo": "{count} ч назад",
+  "settings.lentComputers.daysAgo": "{count} дн назад",
+  "settings.lentComputers.terminal": "Терминал",
+  "settings.lentComputers.folderOne": "1 папка",
+  "settings.lentComputers.foldersMany": "Папок: {count}",
+  "settings.lentComputers.screen": "Экран"
 }

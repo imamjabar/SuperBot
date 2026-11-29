@@ -11,6 +11,7 @@ import { TalkShortcutRow } from "./TalkShortcutRow";
 import { AttachmentStorageSettings } from "./AttachmentStorageSettings";
 import { DiagnosticsRow } from "./DiagnosticsRow";
 import { EnginesSettings } from "./EnginesSettings";
+import { LentComputersCard } from "./LentComputersCard";
 import { LocalComputerSection } from "./LocalComputerSection";
 import { PeopleSection } from "./PeopleSection";
 import { ActivitySection } from "./ActivitySection";
@@ -132,6 +133,7 @@ export function SimpleComputerPage({ has, remoteAccess, servers, disclose }: { h
         </SettingsGroup>
       )}
       {has("computer") && <SettingsGroup label={t("settings.simple.computer.bots")} block="computer"><AdminOnly><LocalComputerSection simple /></AdminOnly></SettingsGroup>}
+      {has("computer") && <LentComputersCard />}
       {has("companion") && (
         <SettingsGroup label={t("settings.simple.computer.devices")} block="companion">
           {remoteAccess.pairing}

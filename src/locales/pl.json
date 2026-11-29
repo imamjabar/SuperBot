@@ -5885,5 +5885,21 @@
   "whereBotsLive.error.unreachable": "Nie udało się połączyć z tym serwerem. Sprawdź adres i spróbuj ponownie.",
   "whereBotsLive.error.connectFailed": "Nie udało się połączyć z tym serwerem. Spróbuj ponownie.",
   "connectedWorkspaces.botHomePrompt": "Boty na tym Macu czy na Twoim serwerze?",
-  "connectedWorkspaces.changeBotHome": "Zmień miejsce działania botów"
+  "connectedWorkspaces.changeBotHome": "Zmień miejsce działania botów",
+  "settings.updates.manualAvailable": "{app} {latest} jest dostępny. Masz {current}.",
+  "settings.updates.manualNoticeTitle": "{app} {version} jest dostępny",
+  "settings.updates.download": "Pobierz",
+  "settings.lentComputers.title": "Komputery udostępnione temu serwerowi",
+  "settings.lentComputers.empty": "Żaden komputer nie został jeszcze udostępniony. W aplikacji SuperBot na Maca połącz się z tym serwerem i włącz Terminal.",
+  "settings.lentComputers.online": "Online",
+  "settings.lentComputers.offline": "Offline",
+  "settings.lentComputers.offlineLastSeen": "Offline (ostatnio widziany {ago})",
+  "settings.lentComputers.justNow": "przed chwilą",
+  "settings.lentComputers.minutesAgo": "{count} min temu",
+  "settings.lentComputers.hoursAgo": "{count} godz. temu",
+  "settings.lentComputers.daysAgo": "{count} dni temu",
+  "settings.lentComputers.terminal": "Terminal",
+  "settings.lentComputers.folderOne": "1 folder",
+  "settings.lentComputers.foldersMany": "{count} foldery",
+  "settings.lentComputers.screen": "Ekran"
 }

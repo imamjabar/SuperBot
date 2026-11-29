@@ -6577,5 +6577,21 @@
   "whereBotsLive.error.unreachable": "无法访问该服务器。请检查地址后重试。",
   "whereBotsLive.error.connectFailed": "无法连接到该服务器。请重试。",
   "connectedWorkspaces.botHomePrompt": "机器人在这台 Mac 上还是在你的服务器上？",
-  "connectedWorkspaces.changeBotHome": "更改机器人运行位置"
+  "connectedWorkspaces.changeBotHome": "更改机器人运行位置",
+  "settings.updates.manualAvailable": "{app} {latest} 现已发布。您当前使用的是 {current}。",
+  "settings.updates.manualNoticeTitle": "{app} {version} 现已发布",
+  "settings.updates.download": "下载",
+  "settings.lentComputers.title": "借给此服务器的电脑",
+  "settings.lentComputers.empty": "尚未借出任何电脑。请在 SuperBot Mac 应用中连接到此服务器并开启终端。",
+  "settings.lentComputers.online": "在线",
+  "settings.lentComputers.offline": "离线",
+  "settings.lentComputers.offlineLastSeen": "离线（上次在线：{ago}）",
+  "settings.lentComputers.justNow": "刚刚",
+  "settings.lentComputers.minutesAgo": "{count} 分钟前",
+  "settings.lentComputers.hoursAgo": "{count} 小时前",
+  "settings.lentComputers.daysAgo": "{count} 天前",
+  "settings.lentComputers.terminal": "终端",
+  "settings.lentComputers.folderOne": "1 个文件夹",
+  "settings.lentComputers.foldersMany": "{count} 个文件夹",
+  "settings.lentComputers.screen": "屏幕"
 }

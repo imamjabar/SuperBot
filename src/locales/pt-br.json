@@ -5797,5 +5797,21 @@
   "whereBotsLive.error.unreachable": "Não foi possível alcançar esse servidor. Verifique o endereço e tente novamente.",
   "whereBotsLive.error.connectFailed": "Não foi possível conectar a esse servidor. Tente novamente.",
   "connectedWorkspaces.botHomePrompt": "Bots neste Mac ou no seu servidor?",
-  "connectedWorkspaces.changeBotHome": "Alterar onde seus bots ficam"
+  "connectedWorkspaces.changeBotHome": "Alterar onde seus bots ficam",
+  "settings.updates.manualAvailable": "{app} {latest} está disponível. Você tem {current}.",
+  "settings.updates.manualNoticeTitle": "{app} {version} está disponível",
+  "settings.updates.download": "Baixar",
+  "settings.lentComputers.title": "Computadores emprestados a este servidor",
+  "settings.lentComputers.empty": "Nenhum computador foi emprestado ainda. No app SuperBot para Mac, conecte-se a este servidor e ative o Terminal.",
+  "settings.lentComputers.online": "Online",
+  "settings.lentComputers.offline": "Offline",
+  "settings.lentComputers.offlineLastSeen": "Offline (visto por último {ago})",
+  "settings.lentComputers.justNow": "agora mesmo",
+  "settings.lentComputers.minutesAgo": "há {count} min",
+  "settings.lentComputers.hoursAgo": "há {count} h",
+  "settings.lentComputers.daysAgo": "há {count} d",
+  "settings.lentComputers.terminal": "Terminal",
+  "settings.lentComputers.folderOne": "1 pasta",
+  "settings.lentComputers.foldersMany": "{count} pastas",
+  "settings.lentComputers.screen": "Tela"
 }

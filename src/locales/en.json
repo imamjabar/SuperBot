@@ -6861,5 +6861,21 @@
   "whereBotsLive.error.unreachable": "Couldn't reach that server. Check the address and try again.",
   "whereBotsLive.error.connectFailed": "Couldn't connect to that server. Please try again.",
   "connectedWorkspaces.botHomePrompt": "Bots on this Mac or on your server?",
-  "connectedWorkspaces.changeBotHome": "Change where your bots live"
+  "connectedWorkspaces.changeBotHome": "Change where your bots live",
+  "settings.updates.manualAvailable": "{app} {latest} is available. You have {current}.",
+  "settings.updates.manualNoticeTitle": "{app} {version} is available",
+  "settings.updates.download": "Download",
+  "settings.lentComputers.title": "Computers lent to this server",
+  "settings.lentComputers.empty": "No computer is lent yet. In the SuperBot Mac app, connect to this server and turn on Terminal.",
+  "settings.lentComputers.online": "Online",
+  "settings.lentComputers.offline": "Offline",
+  "settings.lentComputers.offlineLastSeen": "Offline (last seen {ago})",
+  "settings.lentComputers.justNow": "just now",
+  "settings.lentComputers.minutesAgo": "{count} min ago",
+  "settings.lentComputers.hoursAgo": "{count} h ago",
+  "settings.lentComputers.daysAgo": "{count} d ago",
+  "settings.lentComputers.terminal": "Terminal",
+  "settings.lentComputers.folderOne": "1 folder",
+  "settings.lentComputers.foldersMany": "{count} folders",
+  "settings.lentComputers.screen": "Screen"
 }

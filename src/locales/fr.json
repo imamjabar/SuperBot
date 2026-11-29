@@ -2552,5 +2552,21 @@
   "whereBotsLive.error.unreachable": "Impossible de joindre ce serveur. Vérifiez l'adresse et réessayez.",
   "whereBotsLive.error.connectFailed": "Impossible de se connecter à ce serveur. Veuillez réessayer.",
   "connectedWorkspaces.botHomePrompt": "Des bots sur ce Mac ou sur votre serveur ?",
-  "connectedWorkspaces.changeBotHome": "Changer où vivent vos bots"
+  "connectedWorkspaces.changeBotHome": "Changer où vivent vos bots",
+  "settings.updates.manualAvailable": "{app} {latest} est disponible. Vous avez {current}.",
+  "settings.updates.manualNoticeTitle": "{app} {version} est disponible",
+  "settings.updates.download": "Télécharger",
+  "settings.lentComputers.title": "Ordinateurs prêtés à ce serveur",
+  "settings.lentComputers.empty": "Aucun ordinateur n’est encore prêté. Dans l’app SuperBot sur Mac, connectez-vous à ce serveur et activez Terminal.",
+  "settings.lentComputers.online": "En ligne",
+  "settings.lentComputers.offline": "Hors ligne",
+  "settings.lentComputers.offlineLastSeen": "Hors ligne (vu {ago})",
+  "settings.lentComputers.justNow": "à l’instant",
+  "settings.lentComputers.minutesAgo": "il y a {count} min",
+  "settings.lentComputers.hoursAgo": "il y a {count} h",
+  "settings.lentComputers.daysAgo": "il y a {count} j",
+  "settings.lentComputers.terminal": "Terminal",
+  "settings.lentComputers.folderOne": "1 dossier",
+  "settings.lentComputers.foldersMany": "{count} dossiers",
+  "settings.lentComputers.screen": "Écran"
 }

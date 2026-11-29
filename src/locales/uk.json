@@ -2841,5 +2841,21 @@
   "whereBotsLive.error.unreachable": "Не вдалося зв'язатися із сервером. Перевірте адресу й спробуйте ще раз.",
   "whereBotsLive.error.connectFailed": "Не вдалося підключитися до сервера. Спробуйте ще раз.",
   "connectedWorkspaces.botHomePrompt": "Боти на цьому Mac чи на вашому сервері?",
-  "connectedWorkspaces.changeBotHome": "Змінити місце роботи ботів"
+  "connectedWorkspaces.changeBotHome": "Змінити місце роботи ботів",
+  "settings.updates.manualAvailable": "Доступна версія {app} {latest}. У вас встановлена {current}.",
+  "settings.updates.manualNoticeTitle": "Доступна версія {app} {version}",
+  "settings.updates.download": "Завантажити",
+  "settings.lentComputers.title": "Комп’ютери, надані цьому серверу",
+  "settings.lentComputers.empty": "Жодного комп’ютера ще не надано. У застосунку SuperBot для Mac підключіться до цього сервера та увімкніть Термінал.",
+  "settings.lentComputers.online": "У мережі",
+  "settings.lentComputers.offline": "Не в мережі",
+  "settings.lentComputers.offlineLastSeen": "Не в мережі (востаннє {ago})",
+  "settings.lentComputers.justNow": "щойно",
+  "settings.lentComputers.minutesAgo": "{count} хв тому",
+  "settings.lentComputers.hoursAgo": "{count} год тому",
+  "settings.lentComputers.daysAgo": "{count} дн тому",
+  "settings.lentComputers.terminal": "Термінал",
+  "settings.lentComputers.folderOne": "1 тека",
+  "settings.lentComputers.foldersMany": "Тек: {count}",
+  "settings.lentComputers.screen": "Екран"
 }

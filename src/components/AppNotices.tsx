@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { Download } from "lucide-react";
 import { api, useStore } from "@/state/store";
-import { brandStatus } from "@/lib/brand";
+import { brandStatus, productName } from "@/lib/brand";
 import { cornerPopupWaits, firstChatQuiet, firstReplyPending } from "@/lib/corner-popup";
+import { t } from "@/lib/i18n";
 import { dismissNotice, GROK_MOVE_NOTICE, launchNotice, markLaunchNotice, nextNotice, noticeSeen, SIMPLE_MODE_NOTICE } from "@/lib/notices";
 import { useSimpleModePromptSeen } from "@/lib/simple-mode-prompt";
 import { welcomeFinishedThisLaunch, type WelcomeViewer } from "@/lib/onboarding";
@@ -12,6 +14,7 @@ import { readAdvancedMode } from "@/lib/interface-mode";
 import type { GrokMovePopupAction } from "./GrokMovePopup";
 import { GrokMoveDialog } from "./lazy-screens";
 import { lazyComponent } from "./lazy-component";
+import { NotNowButton, NoticeCard, PRIMARY_BUTTON } from "./NoticeCard";
 import { useDesktopNotices, useOtherDialogOpen } from "./notice-dialogs";
 import { useMausBotWelcomeDue } from "./mausbot-welcome-due";
 
@@ -59,6 +62,10 @@ export function AppNotices({ quiet = false, viewer = null }: { quiet?: boolean; 
     && launchDialogShown() !== "mausbot" && !noticeSeen(record, GROK_MOVE_NOTICE) && !desktopState?.seen.includes(GROK_MOVE_NOTICE);
   const grokBlocked = useOtherDialogOpen(grokDue) || Boolean(state.liveCall && state.liveCall.status !== "ended");
   const grokLanding = welcomeFinishedThisLaunch() && !grokLanded;
+  const manualUpdate = updater?.manualUpdate ?? null;
+  const manualUpdateId = manualUpdate ? `manual-update:${manualUpdate.latest}`.slice(0, 60) : null;
+  const manualUpdateDue = Boolean(manualUpdate && manualUpdateId && !noticeSeen(record, manualUpdateId));
+  const manualUpdateBlocked = useOtherDialogOpen(manualUpdateDue) || Boolean(state.liveCall && state.liveCall.status !== "ended");
 
   useEffect(() => {
     if (!grokDue || !grokLanding || waits) return;
@@ -98,7 +105,42 @@ export function AppNotices({ quiet = false, viewer = null }: { quiet?: boolean; 
   };
   const close = () => { setClosed(true); setFailed(false); };
   if (grokOpen) return <GrokMoveDialog onClose={() => setGrokOpen(false)} />;
-  if (!notice) return null;
+  if (!notice) {
+    if (!waits && !closed && manualUpdate && manualUpdateId && manualUpdateDue && !manualUpdateBlocked) {
+      const dismissManual = () => { close(); save(manualUpdateId); };
+      return (
+        <NoticeCard
+          titleId="manual-update-notice-title"
+          icon={Download}
+          title={t("settings.updates.manualNoticeTitle", { app: productName(), version: manualUpdate.latest })}
+          onDismiss={dismissManual}
+          notice="manual-update"
+        >
+          <p className="mt-2 text-small leading-relaxed text-ink-secondary">
+            {t("settings.updates.manualAvailable", {
+              app: productName(),
+              latest: manualUpdate.latest,
+              current: manualUpdate.current,
+            })}
+          </p>
+          <div className="mt-3 flex items-center gap-3">
+            <button
+              type="button"
+              className={PRIMARY_BUTTON}
+              onClick={() => {
+                void window.ogb?.updater?.openDownload?.();
+                dismissManual();
+              }}
+            >
+              {t("settings.updates.download")}
+            </button>
+            <NotNowButton onClick={dismissManual} />
+          </div>
+        </NoticeCard>
+      );
+    }
+    return null;
+  }
 
   if (notice === GROK_MOVE_NOTICE) {
     const done = (action: GrokMovePopupAction) => {

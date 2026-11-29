@@ -403,6 +403,8 @@ const __APP_VERSION__: string;
         /** apply the download: quit-and-install, or copy the command and open
          * a terminal. On a server's page, only from the person's click. */
         install(): Promise<void>;
+        /** open the release DMG download URL for unsigned macOS builds */
+        openDownload?(): Promise<void>;
         /** The person saw the line that the app updated itself: it is not shown again. */
         seen?(): Promise<void>;
         onState(cb: (s: UpdaterState) => void): () => void;
@@ -459,6 +461,8 @@ export interface UpdaterState {
   installsByItself?: boolean;
   /** the version the app updated itself to while the person was away, until they have seen it said */
   updated?: string;
+  /** unsigned macOS build: a newer GitHub release is available to download manually */
+  manualUpdate?: { latest: string; current: string; url: string };
 }
 
 export interface CompanionAccountState {

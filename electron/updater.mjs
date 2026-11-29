@@ -1,6 +1,6 @@
 // macOS auto-update requires a signed app, so this runs only when packaged. electron-updater is vendored
 // because the packaged app ships no node_modules.
-import { app, clipboard, ipcMain } from "electron";
+import { app, clipboard, ipcMain, shell } from "electron";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -15,6 +15,14 @@ import { releaseSingleInstanceLock } from "./single-instance.mjs";
 import { openBlankTerminal } from "./terminal-launch.mjs";
 import { createUpdaterCoordinator } from "./updater-coordinator.mjs";
 import { createQuietInstall, installFailed, launchAfter, LOOK_EVERY_MS, updateSeen } from "./update-when-quiet.mjs";
+import {
+  createManualUpdateChecker,
+  isUnsignedMacBuild,
+  isValidManualDownloadUrl,
+  MANUAL_UPDATE_DOWNLOAD_URL,
+  MANUAL_UPDATE_INTERVAL_MS,
+  MANUAL_UPDATE_STARTUP_DELAY_MS,
+} from "./manual-update-check.mjs";
 
 export { quietSignals } from "./update-when-quiet-main.mjs";
 
@@ -24,6 +32,7 @@ let autoUpdater = null;
 let win = null;
 let state = { status: "idle" };
 let updaterCoordinator = null;
+let manualChecker = null;
 let pageAllowed = () => false;
 let quiet = null;
 let launch = null;
@@ -129,8 +138,16 @@ export function registerUpdaterIpc({ pageAllowed: allowed }) {
     return handler();
   };
   ipcMain.handle("update:get-state", guarded("update:get-state", view));
-  ipcMain.handle("update:check", guarded("update:check", () => updaterCoordinator?.check(true)));
+  ipcMain.handle("update:check", guarded("update:check", async () => {
+    if (manualChecker) { await manualChecker.check(); return; }
+    await updaterCoordinator?.check(true);
+  }));
   ipcMain.handle("update:install", guarded("update:install", () => updaterCoordinator?.install()));
+  ipcMain.handle("update:open-download", guarded("update:open-download", async () => {
+    const url = state.manualUpdate?.url;
+    if (!isValidManualDownloadUrl(url)) return;
+    await shell.openExternal(MANUAL_UPDATE_DOWNLOAD_URL);
+  }));
   ipcMain.handle("update:seen", guarded("update:seen", () => {
     if (!launch?.updated) return;
     updateSeen(quietRecord());
@@ -144,13 +161,7 @@ export function attachUpdaterWindow(mainWindow) {
   win = mainWindow;
 }
 
-/** `signals` (quietSignals): what tells a quiet moment; without them a downloaded update installs only on Restart or quit. */
-export function startUpdater(signals = null) {
-  if (!app.isPackaged) {
-    updaterCoordinator = null;
-    setState({ status: "idle" });
-    return;
-  }
+function startAutoUpdater(signals = null) {
   try {
     ({ autoUpdater } = require("./vendor/electron-updater.cjs"));
   } catch {
@@ -186,4 +197,32 @@ export function startUpdater(signals = null) {
 
   setTimeout(() => void updaterCoordinator?.check(), 15_000).unref?.();
   setInterval(() => void updaterCoordinator?.check(), 60 * 60 * 1000).unref?.();
+}
+
+/** `signals` (quietSignals): what tells a quiet moment; without them a downloaded update installs only on Restart or quit. */
+export function startUpdater(signals = null) {
+  if (!app.isPackaged) {
+    updaterCoordinator = null;
+    manualChecker = null;
+    setState({ status: "idle" });
+    return;
+  }
+  if (process.platform === "darwin") {
+    void isUnsignedMacBuild({ isPackaged: app.isPackaged }).then((unsigned) => {
+      if (!unsigned) {
+        startAutoUpdater(signals);
+        return;
+      }
+      updaterCoordinator = null;
+      manualChecker = createManualUpdateChecker({
+        currentVersion: app.getVersion(),
+        onUpdate: (manualUpdate) => setState(manualUpdate ? { status: "idle", manualUpdate } : { status: "idle", manualUpdate: undefined }),
+      });
+      setState({ status: "idle" });
+      setTimeout(() => void manualChecker?.check(), MANUAL_UPDATE_STARTUP_DELAY_MS).unref?.();
+      setInterval(() => void manualChecker?.check(), MANUAL_UPDATE_INTERVAL_MS).unref?.();
+    });
+    return;
+  }
+  startAutoUpdater(signals);
 }

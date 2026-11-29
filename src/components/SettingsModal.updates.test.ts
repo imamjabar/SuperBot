@@ -28,3 +28,16 @@ it("shows this app's update where the desktop app answers, with no Download step
   expect(ready).toContain("Restart and install");
   expect(render({ status: "downloaded", version: "0.2.0", installMode: "handoff" })).toContain("SuperBot 0.2.0 is ready. Install it in a terminal.");
 });
+
+it("shows manual download text and button for unsigned Mac releases", () => {
+  const html = render({
+    status: "idle",
+    manualUpdate: {
+      latest: "0.2.0",
+      current: "0.1.136",
+      url: "https://github.com/imamjabar/SuperBot/releases/latest/download/SuperBot-arm64.dmg",
+    },
+  });
+  expect(html).toContain("SuperBot 0.2.0 is available. You have 0.1.136.");
+  expect(html).toContain("Download");
+});
