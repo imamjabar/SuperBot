@@ -1723,6 +1723,7 @@
   "chat.copyMessageDone": "Copied",
   "chat.copyMessageFailed": "Copy failed",
   "chat.selectText": "Select text",
+  "chat.selectTextHint": "Press and hold to start selecting, then drag the handles.",
   "chat.showRawMarkdown": "Show raw markdown",
   "chat.showRenderedMarkdown": "Show rendered markdown",
   "chat.retry": "Retry",

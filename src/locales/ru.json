@@ -1449,6 +1449,7 @@
   "chat.copyMessageId": "Копировать ID сообщения",
   "chat.copyMessageDone": "Скопировано",
   "chat.copyMessageFailed": "Не удалось скопировать",
+  "chat.selectTextHint": "Нажмите и удерживайте, чтобы начать выделение, затем перетащите маркеры.",
   "chat.showRawMarkdown": "Показать исходный markdown",
   "chat.showRenderedMarkdown": "Показать обработанный markdown",
   "chat.retry": "Повторить",

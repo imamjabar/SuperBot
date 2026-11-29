@@ -1554,6 +1554,7 @@
   "chat.copyMessageId": "메시지 ID 복사",
   "chat.copyMessageDone": "복사됨",
   "chat.copyMessageFailed": "복사 실패",
+  "chat.selectTextHint": "길게 눌러 선택을 시작한 다음 핸들을 드래그하세요.",
   "chat.showRawMarkdown": "원본 마크다운 보기",
   "chat.showRenderedMarkdown": "렌더링된 마크다운 보기",
   "chat.retry": "다시 시도",

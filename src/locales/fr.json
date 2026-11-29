@@ -540,6 +540,7 @@
   "chat.timeline.title": "Chronologie d'exécution",
   "chat.timeline.titleRunning": "Chronologie d'exécution · en cours",
   "chat.copyMessage": "Copier le message",
+  "chat.selectTextHint": "Appuyez longuement pour commencer la sélection, puis faites glisser les poignées.",
   "chat.retry": "Réessayer",
   "chat.error.signedOut": "{name} n’est pas encore connecté. Connectez-vous ci-dessous, puis renvoyez votre message.",
   "chat.error.details": "Détails",

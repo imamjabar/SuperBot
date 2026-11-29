@@ -7,7 +7,7 @@ import { AlertTriangle, ChevronLeft, ChevronRight, Copy, Monitor, RefreshCw, Rep
 import { WorkingDots } from "@/components/WorkingIndicator";
 import { ACTION_ICON, ChatBusyContext, CopyButton, MESSAGE_ROW, MessageActions, messageActionClass, ReplyAction, type MessageMenuItem } from "@/components/MessageActions";
 import { copyText } from "@/lib/copy-text";
-import { ReactAction, ReactionChips } from "@/components/Reactions";
+import { ReactAction, ReactionChips, useMessageReaction } from "@/components/Reactions";
 import { useBotMessageMenu, userMessageMenu } from "@/components/message-menu";
 import { useSpeech } from "@/lib/tts/useSpeech";
 import { localSystemVoiceActive } from "@/lib/local-voice";
@@ -338,6 +338,7 @@ const Bubble = memo(function Bubble({
   onReply: (message: Message) => void;
 }) {
   const { botId, threadId, botName, voiceId, tts, localVoice, bots, mentionPeers, mentionPerson, focus, dispatch, onBranch, bubbleStyle, conversational, simple, openedAt, speakerViewer, readOnlyJob } = useChatRows(), busy = onRegenerate || versions ? use(ChatBusyContext) : false;
+  const reaction = useMessageReaction(threadId, message, dispatch);
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const peer = peerLine(message) ?? peerRequest(message, botId);
   const user = message.role === "user" && !peer;
@@ -417,7 +418,7 @@ const Bubble = memo(function Bubble({
     dispatch({ type: "updateTask", botId, threadId, patch: { pinnedMessageId: pinned ? "" : message.id } });
   const botActions = !user && (
     <MessageActions side="bot" forceOpen={viewRaw || speaking} menu={simple ? [...replyAndCopy(() => onReply(message), text), ...botMenu] : botMenu}
-      press={{ onReply: () => onReply(message), copy: text }}>
+      press={{ onReply: () => onReply(message), copy: text, ...(peer ? {} : { react: { mine: reaction.mine, react: reaction.react } }) }}>
       {!simple && <ReplyAction onReply={() => onReply(message)} />}
       {!peer && <ReactAction threadId={threadId} message={message} />}
       {!simple && text && <CopyButton text={text} className={messageActionClass} />}

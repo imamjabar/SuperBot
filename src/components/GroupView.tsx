@@ -34,7 +34,7 @@ import { SIMPLE_BOT_BUBBLE, SIMPLE_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT, SIMPLE_USER_B
 import { ReplyBlocks } from "./ReplyBlocks";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { CopyButton, MESSAGE_ROW, MessageActions, messageActionClass, ReplyAction } from "./MessageActions";
-import { ReactAction, ReactionChips } from "./Reactions";
+import { ReactAction, ReactionChips, useMessageReaction } from "./Reactions";
 import { ClusterLabel } from "./RoomClusterLabel";
 import { roomPin, useBotMessageMenu, userMessageMenu } from "./message-menu";
 import { RawMarkdownView, RawToggleAction } from "./RawMarkdownToggle";
@@ -169,6 +169,7 @@ function RoomTextMessage({
   const speakerBot = members.find((member) => member.id === m.from?.botId);
   const botText = rawText; const peers = members;
   const pin = roomPin(group, m, dispatch);
+  const reaction = useMessageReaction(group.threadId, m, dispatch);
   const botMenu = useBotMessageMenu({
     text: botText,
     botId: speakerBot?.id,
@@ -185,7 +186,7 @@ function RoomTextMessage({
   const blocks = useMemo(() => simple && !user && !viewRaw && botText.trim() ? splitReplyBlocks(botText) : null, [simple, user, viewRaw, botText]);
   const tabled = Boolean(blocks?.some((block) => block.kind === "table"));
   const botActions = !user && (
-    <MessageActions side="bot" forceOpen={viewRaw || speaking} menu={botMenu} press={{ onReply: () => onReply(m), copy: botText }}>
+    <MessageActions side="bot" forceOpen={viewRaw || speaking} menu={botMenu} press={{ onReply: () => onReply(m), copy: botText, ...(m.from ? { react: { mine: reaction.mine, react: reaction.react } } : {}) }}>
       <ReplyAction onReply={() => onReply(m)} />
       {m.from && <ReactAction threadId={group.threadId} message={m} />}
       {botText && <CopyButton text={botText} className={messageActionClass} />}

@@ -13,7 +13,7 @@ const body = () => host.querySelector<HTMLElement>("p")!;
 const tray = () => host.querySelector<HTMLElement>('[data-testid="message-actions"]')!;
 const shown = () => tray().dataset.shown === "true";
 const more = () => tray().querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
-const items = () => [...host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
+const items = () => [...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
 
 const pointer = (type: string, target: Element, pointerType: string) =>
   act(async () => {
@@ -107,30 +107,31 @@ describe("message actions row", () => {
     expect(items()).toHaveLength(0);
   });
 
-  it("selects the whole bubble on Select text and lets it go once the selection is cleared", async () => {
+  it("opens the full-screen Select text dialog and closes it on Escape", async () => {
     vi.useFakeTimers();
     await render(false, true);
     await pointer("pointerdown", body(), "touch");
     await act(async () => { vi.advanceTimersByTime(500); });
     await act(async () => items().find((item) => item.textContent === "Select text")!.click());
-    expect(window.getSelection()!.toString()).toContain("an answer");
-    expect(row().hasAttribute("data-selecting")).toBe(true);
-    await act(async () => {
-      window.getSelection()!.removeAllRanges();
-      document.dispatchEvent(new Event("selectionchange"));
-    });
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("an answer");
     expect(row().hasAttribute("data-selecting")).toBe(false);
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("drops the selection when the finger lands outside the message", async () => {
+  it("closes the press focus sheet when tapping outside the sheet", async () => {
     vi.useFakeTimers();
     await render(false, true);
     await pointer("pointerdown", body(), "touch");
     await act(async () => { vi.advanceTimersByTime(500); });
-    await act(async () => items().find((item) => item.textContent === "Select text")!.click());
-    await pointer("pointerdown", document.body, "touch");
-    expect(window.getSelection()!.toString()).toBe("");
-    expect(row().hasAttribute("data-selecting")).toBe(false);
+    expect(items().length).toBeGreaterThan(0);
+    const overlay = document.body.querySelector<HTMLElement>('[data-testid="message-focus-overlay"]')!;
+    await act(async () => { overlay.click(); });
+    expect(items()).toHaveLength(0);
   });
 
   it("does not reveal actions after a canceled touch at the same position", async () => {

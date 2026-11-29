@@ -803,6 +803,7 @@
   "chat.timeline.titleRunning": "Ausführungsverlauf · läuft",
   "inspector.run.unverified": "Kein Ergebnis",
   "chat.copyMessage": "Nachricht kopieren",
+  "chat.selectTextHint": "Zum Auswählen gedrückt halten und dann die Markierungen ziehen.",
   "chat.retry": "Erneut versuchen",
   "chat.turnStoppedByYou": "Du hast das gestoppt.",
   "chat.rescue.waiting": "{bot} hat noch keine Antwort von {ai} erhalten.",

@@ -1089,6 +1089,7 @@
   "chat.copyMessage": "複製訊息",
   "chat.copyMessageDone": "已複製",
   "chat.copyMessageFailed": "複製失敗",
+  "chat.selectTextHint": "長按開始選取，然後拖曳選取控點。",
   "chat.showRawMarkdown": "顯示原始 Markdown",
   "chat.showRenderedMarkdown": "顯示渲染後的 Markdown",
   "chat.retry": "重試",

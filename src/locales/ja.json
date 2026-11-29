@@ -1457,6 +1457,7 @@
   "chat.copyMessageId": "メッセージIDをコピー",
   "chat.copyMessageDone": "コピーしました",
   "chat.copyMessageFailed": "コピーに失敗しました",
+  "chat.selectTextHint": "長押しして選択を開始し、ハンドルをドラッグしてください。",
   "chat.showRawMarkdown": "Markdown の原文を表示",
   "chat.showRenderedMarkdown": "整形した Markdown を表示",
   "chat.retry": "再試行",

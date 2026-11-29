@@ -1260,6 +1260,7 @@
   "chat.copyMessageId": "Mesaj kimliğini kopyala",
   "chat.copyMessageDone": "Kopyalandı",
   "chat.copyMessageFailed": "Kopyalama başarısız oldu",
+  "chat.selectTextHint": "Seçmeye başlamak için basılı tutun, ardından tutamaçları sürükleyin.",
   "chat.showRawMarkdown": "Ham markdown'ı göster",
   "chat.showRenderedMarkdown": "İşlenmiş markdown'ı göster",
   "chat.retry": "Tekrar dene",

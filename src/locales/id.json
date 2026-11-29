@@ -1723,6 +1723,7 @@
   "chat.copyMessageDone": "Tersalin",
   "chat.copyMessageFailed": "Gagal menyalin",
   "chat.selectText": "Pilih teks",
+  "chat.selectTextHint": "Tekan lama untuk mulai memilih, lalu seret penandanya.",
   "chat.showRawMarkdown": "Tampilkan markdown mentah",
   "chat.showRenderedMarkdown": "Tampilkan markdown yang dirender",
   "chat.retry": "Coba lagi",
