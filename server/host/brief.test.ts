@@ -407,6 +407,7 @@ function mailSession(threads: Record<string, ThreadMessage[]>, outlook: Record<s
   return {
     events: async () => [], emails: async () => ({ emails: [], more: false }), message: async () => null, address: async () => "me@x.test",
     thread: async (threadId) => threads[threadId] ?? [], outlookMessage: async (id) => outlook[id] ?? null,
+    commits: async () => [],
   };
 }
 

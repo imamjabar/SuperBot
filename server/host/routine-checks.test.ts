@@ -42,6 +42,7 @@ function setup(options: { fenced?: boolean; may?: (app: ReadApp) => boolean; con
       },
       async message() { return null; },
       async thread() { return []; },
+      async commits() { return []; },
     }),
   };
   const sorted: Array<[string, number]> = [];
