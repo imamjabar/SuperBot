@@ -30,3 +30,5 @@ export const MENU_NOTE = "px-2 py-1 text-caption leading-4 text-ink-tertiary";
 export const MENU_ICON = "shrink-0 text-ink-secondary";
 
 export const MENU_TRAILING = "shrink-0 text-ink-tertiary rtl:-scale-x-100";
+
+export const MENU_STROKE = 1.75;
