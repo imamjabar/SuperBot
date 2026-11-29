@@ -5099,7 +5099,7 @@
   "vm.simple.summary.privateDesktop": "Escritorio privado",
   "vm.simple.summary.privateDesktopOff": "Escritorio privado (apagado)",
   "vm.simple.summary.cloud": "Escritorios en la nube",
-  "vm.simple.summary.vps": "Escritorios VPS"
+  "vm.simple.summary.vps": "Escritorios VPS",
   "whereBotsLive.title": "¿Dónde viven tus bots?",
   "whereBotsLive.local.title": "En este Mac",
   "whereBotsLive.local.desc": "Los bots se ejecutan aquí y usan los recursos de este Mac.",

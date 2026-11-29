@@ -5931,7 +5931,7 @@
   "vm.simple.summary.privateDesktop": "プライベートデスクトップ",
   "vm.simple.summary.privateDesktopOff": "プライベートデスクトップ（オフ）",
   "vm.simple.summary.cloud": "クラウドデスクトップ",
-  "vm.simple.summary.vps": "VPS デスクトップ"
+  "vm.simple.summary.vps": "VPS デスクトップ",
   "whereBotsLive.title": "ボットはどこで動かしますか？",
   "whereBotsLive.local.title": "このMacで動かす",
   "whereBotsLive.local.desc": "ボットはここで動作し、このMacのリソースを使用します。",

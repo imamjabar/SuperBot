@@ -5862,7 +5862,7 @@
   "vm.simple.summary.privateDesktop": "Prywatny pulpit",
   "vm.simple.summary.privateDesktopOff": "Prywatny pulpit (wył.)",
   "vm.simple.summary.cloud": "Pulpity w chmurze",
-  "vm.simple.summary.vps": "Pulpity VPS"
+  "vm.simple.summary.vps": "Pulpity VPS",
   "whereBotsLive.title": "Gdzie działają Twoje boty?",
   "whereBotsLive.local.title": "Na tym Macu",
   "whereBotsLive.local.desc": "Boty działają tutaj i korzystają z zasobów tego Maca.",

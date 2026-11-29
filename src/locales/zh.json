@@ -6554,7 +6554,7 @@
   "vm.simple.summary.privateDesktop": "私密桌面",
   "vm.simple.summary.privateDesktopOff": "私密桌面（已关闭）",
   "vm.simple.summary.cloud": "云桌面",
-  "vm.simple.summary.vps": "VPS 桌面"
+  "vm.simple.summary.vps": "VPS 桌面",
   "whereBotsLive.title": "你的机器人运行在哪里？",
   "whereBotsLive.local.title": "在这台 Mac 上",
   "whereBotsLive.local.desc": "机器人在此运行并使用这台 Mac 的资源。",

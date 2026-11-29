@@ -4153,7 +4153,7 @@
   "vm.simple.summary.privateDesktop": "私密桌面",
   "vm.simple.summary.privateDesktopOff": "私密桌面（已關閉）",
   "vm.simple.summary.cloud": "雲端桌面",
-  "vm.simple.summary.vps": "VPS 桌面"
+  "vm.simple.summary.vps": "VPS 桌面",
   "whereBotsLive.title": "你的機器人執行在哪裡？",
   "whereBotsLive.local.title": "在這台 Mac 上",
   "whereBotsLive.local.desc": "機器人在此執行並使用這台 Mac 的資源。",

@@ -5774,7 +5774,7 @@
   "vm.simple.summary.privateDesktop": "Desktop privado",
   "vm.simple.summary.privateDesktopOff": "Desktop privado (desligado)",
   "vm.simple.summary.cloud": "Desktops na nuvem",
-  "vm.simple.summary.vps": "Desktops VPS"
+  "vm.simple.summary.vps": "Desktops VPS",
   "whereBotsLive.title": "Onde seus bots ficam?",
   "whereBotsLive.local.title": "Neste Mac",
   "whereBotsLive.local.desc": "Os bots rodam aqui e usam os recursos deste Mac.",

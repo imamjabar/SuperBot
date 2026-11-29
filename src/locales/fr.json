@@ -2529,7 +2529,7 @@
   "vm.simple.summary.privateDesktop": "Bureau privé",
   "vm.simple.summary.privateDesktopOff": "Bureau privé (arrêté)",
   "vm.simple.summary.cloud": "Bureaux cloud",
-  "vm.simple.summary.vps": "Bureaux VPS"
+  "vm.simple.summary.vps": "Bureaux VPS",
   "whereBotsLive.title": "Où vivent vos bots ?",
   "whereBotsLive.local.title": "Sur ce Mac",
   "whereBotsLive.local.desc": "Les bots tournent ici et utilisent les ressources de ce Mac.",

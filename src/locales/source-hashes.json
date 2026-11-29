@@ -2581,7 +2581,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -7662,7 +7662,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -10173,7 +10173,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -12537,7 +12537,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -18450,7 +18450,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -24206,7 +24206,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -30742,7 +30742,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -34877,7 +34877,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -37677,7 +37677,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -42397,7 +42397,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -47117,7 +47117,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -52961,7 +52961,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -58852,7 +58852,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -64561,7 +64561,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -70959,7 +70959,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",
@@ -77708,7 +77708,7 @@
       "vm.simple.summary.privateDesktop": "a33080e717be875b81b257426fc4f5ac0224d4a67f3b6019aa9f27ba21bb70b6",
       "vm.simple.summary.privateDesktopOff": "a50abdb4a0baa6df383b389d08315ebf2688d340c18edf33dbc487ffb3dab17c",
       "vm.simple.summary.cloud": "f2fe1d5f9e36732be711271a34cbb155a9a1638a6ab0535876b63b57a60ae7da",
-      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13"
+      "vm.simple.summary.vps": "dbfe69512bc24fd4b0314b625b82bef9f43f854a4dc6f16dc0a61bae6e774d13",
       "whereBotsLive.title": "58b2d7ee5785b4b8da93256f363cda2b7dd6874844deb39036400bb4e1a1e5a4",
       "whereBotsLive.local.title": "34fe38a1b852ca03952ab63367a1cf549746c21af4dd3baa1968ab0b49b9a3a0",
       "whereBotsLive.local.desc": "660a6be0ddb6ed2c2744f50aedf2789271d34c22ddd7ea112c173a0b7cacc571",

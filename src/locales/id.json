@@ -6838,7 +6838,7 @@
   "vm.simple.summary.privateDesktop": "Desktop privat",
   "vm.simple.summary.privateDesktopOff": "Desktop privat (mati)",
   "vm.simple.summary.cloud": "Desktop cloud",
-  "vm.simple.summary.vps": "Desktop VPS"
+  "vm.simple.summary.vps": "Desktop VPS",
   "whereBotsLive.title": "Di mana bot Anda berjalan?",
   "whereBotsLive.local.title": "Di Mac ini",
   "whereBotsLive.local.desc": "Bot berjalan di sini dan memakai sumber daya Mac ini.",

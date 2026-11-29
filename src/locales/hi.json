@@ -2382,7 +2382,7 @@
   "vm.simple.summary.privateDesktop": "निजी डेस्कटॉप",
   "vm.simple.summary.privateDesktopOff": "निजी डेस्कटॉप (बंद)",
   "vm.simple.summary.cloud": "क्लाउड डेस्कटॉप",
-  "vm.simple.summary.vps": "VPS डेस्कटॉप"
+  "vm.simple.summary.vps": "VPS डेस्कटॉप",
   "whereBotsLive.title": "आपके बॉट कहाँ चलते हैं?",
   "whereBotsLive.local.title": "इस Mac पर",
   "whereBotsLive.local.desc": "बॉट यहीं चलते हैं और इस Mac के संसाधनों का उपयोग करते हैं।",

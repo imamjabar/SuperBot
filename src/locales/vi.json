@@ -4738,7 +4738,7 @@
   "vm.simple.summary.privateDesktop": "Máy tính riêng",
   "vm.simple.summary.privateDesktopOff": "Máy tính riêng (tắt)",
   "vm.simple.summary.cloud": "Máy tính đám mây",
-  "vm.simple.summary.vps": "Máy tính VPS"
+  "vm.simple.summary.vps": "Máy tính VPS",
   "whereBotsLive.title": "Bot của bạn chạy ở đâu?",
   "whereBotsLive.local.title": "Trên máy Mac này",
   "whereBotsLive.local.desc": "Bot chạy tại đây và sử dụng tài nguyên của máy Mac này.",

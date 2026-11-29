@@ -2633,7 +2633,7 @@
   "vm.simple.summary.privateDesktop": "Privater Desktop",
   "vm.simple.summary.privateDesktopOff": "Privater Desktop (aus)",
   "vm.simple.summary.cloud": "Cloud-Desktops",
-  "vm.simple.summary.vps": "VPS-Desktops"
+  "vm.simple.summary.vps": "VPS-Desktops",
   "whereBotsLive.title": "Wo laufen deine Bots?",
   "whereBotsLive.local.title": "Auf diesem Mac",
   "whereBotsLive.local.desc": "Bots laufen hier und nutzen die Ressourcen dieses Macs.",

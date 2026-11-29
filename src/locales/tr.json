@@ -4738,7 +4738,7 @@
   "vm.simple.summary.privateDesktop": "Özel masaüstü",
   "vm.simple.summary.privateDesktopOff": "Özel masaüstü (kapalı)",
   "vm.simple.summary.cloud": "Bulut masaüstleri",
-  "vm.simple.summary.vps": "VPS masaüstleri"
+  "vm.simple.summary.vps": "VPS masaüstleri",
   "whereBotsLive.title": "Botlarınız nerede çalışıyor?",
   "whereBotsLive.local.title": "Bu Mac'te",
   "whereBotsLive.local.desc": "Botlar burada çalışır ve bu Mac'in kaynaklarını kullanır.",

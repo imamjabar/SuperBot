@@ -2818,7 +2818,7 @@
   "vm.simple.summary.privateDesktop": "Приватний робочий стіл",
   "vm.simple.summary.privateDesktopOff": "Приватний робочий стіл (вимк.)",
   "vm.simple.summary.cloud": "Хмарні робочі столи",
-  "vm.simple.summary.vps": "Робочі столи VPS"
+  "vm.simple.summary.vps": "Робочі столи VPS",
   "whereBotsLive.title": "Де працюють ваші боти?",
   "whereBotsLive.local.title": "На цьому Mac",
   "whereBotsLive.local.desc": "Боти працюють тут і використовують ресурси цього Mac.",
