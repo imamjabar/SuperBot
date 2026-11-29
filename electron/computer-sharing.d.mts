@@ -4,6 +4,8 @@ export interface SharingState {
   folders: SharedFolder[];
   terminal: boolean;
   computer: boolean;
+  /** Lending is paused from the app icon's menu or Settings. */
+  paused?: boolean;
   connected?: boolean;
   error?: string;
 }
