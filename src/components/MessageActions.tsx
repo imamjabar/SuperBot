@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Children, createContext, use, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Ellipsis, Reply, TextCursor, X } from "lucide-react";
 import type { Reaction } from "../../shared/reactions";
@@ -6,6 +6,7 @@ import { popoverClosesOnKey, usePopoverDismiss } from "@/hooks/use-popover-dismi
 import { cn } from "@/lib/cn";
 import { copyText, useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
+import { StreamingReplyContext } from "@/state/live-reply";
 import { MENU_ITEM, MENU_SHEET } from "./menu-recipe";
 import { MessageFocusSheet, moveMenuFocus } from "./MessageFocusSheet";
 import { extractBubbleText, SelectTextSheet } from "./SelectTextSheet";
@@ -24,6 +25,8 @@ export type MessageMenuItem = {
   disabled?: boolean;
   /** Offered only while the chat's turn is not running. */
   idleOnly?: boolean;
+  /** Greyed out while the chat's turn is running. */
+  disabledWhileBusy?: boolean;
 };
 
 /** Whether the chat's turn is running, apart from the row values every message reads: a turn starting or ending
@@ -33,6 +36,7 @@ export const ChatBusyContext = createContext(false);
 export const MESSAGE_ROW = "data-message-row";
 
 const INTERACTIVE = "a, button, input, textarea, select, summary, label, [role=button], [contenteditable=true]";
+const OWN_MENU_MEDIA = "img, video, audio";
 const OWN_LONG_PRESS = `${INTERACTIVE}, img, video, audio, canvas, pre, [data-reply-table]`;
 const LONG_PRESS_MS = 450;
 /** On a row carrying it, a touch long-press opens the message menu: styles.css stops the browser's word selection there. */
@@ -51,11 +55,17 @@ function focusVisible(target: EventTarget | null): boolean {
   }
 }
 
+function applyBusy(list: MessageMenuItem[], busy: boolean): MessageMenuItem[] {
+  if (!busy) return list;
+  return list.filter((item) => !item.idleOnly).map((item) => (item.disabledWhileBusy ? { ...item, disabled: true } : item));
+}
+
 export function MessageActions({
   side,
   forceOpen = false,
   className,
   menu: items = [],
+  contextItems = [],
   press: pressActions,
   children,
 }: {
@@ -63,6 +73,8 @@ export function MessageActions({
   forceOpen?: boolean;
   className?: string;
   menu?: MessageMenuItem[];
+  /** Added before `menu` when a right-click on the bubble opens it, for the actions that are inline buttons otherwise. */
+  contextItems?: MessageMenuItem[];
   press?: MessagePress;
   children?: ReactNode;
 }) {
@@ -72,6 +84,7 @@ export function MessageActions({
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const [menuOpen, setMenuOpen] = useState<false | "more" | "press">(false);
+  const [pointAt, setPointAt] = useState<{ x: number; y: number; clientX: number; clientY: number } | null>(null);
   const [selectText, setSelectText] = useState<string | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const primaryPressItems: MessageMenuItem[] = menuOpen === "press" && pressActions ? [
@@ -90,19 +103,30 @@ export function MessageActions({
   const secondaryPressItems = menuOpen === "press"
     ? items.filter((item) => item.key !== "reply" && item.key !== "copy")
     : [];
-  const offered = menuOpen === "press" ? [...primaryPressItems, ...secondaryPressItems] : items;
+  const desktopOffered = pointAt ? [...contextItems, ...items] : items;
+  const offered = menuOpen === "press" ? [...primaryPressItems, ...secondaryPressItems] : desktopOffered;
   const pressMenu = Boolean(pressActions);
   // use() may run conditionally: a closed menu has no reason to follow the turn.
-  const busy = menuOpen && offered.some((item) => item.idleOnly) ? use(ChatBusyContext) : false;
-  const desktopMenu = menuOpen === "more" && busy ? items.filter((item) => !item.idleOnly) : items;
-  const pressSecondary = busy ? secondaryPressItems.filter((item) => !item.idleOnly) : secondaryPressItems;
+  const busy = menuOpen && offered.some((item) => item.idleOnly || item.disabledWhileBusy) ? use(ChatBusyContext) : false;
+  const desktopMenu = menuOpen === "more" ? applyBusy(desktopOffered, busy) : desktopOffered;
+  const pressSecondary = applyBusy(secondaryPressItems, busy);
   const [hovered, setHovered] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [tapped, setTapped] = useState(false);
   const [menuAbove, setMenuAbove] = useState(false);
   const [menuFlipped, setMenuFlipped] = useState(false);
   const mirrored = side === "user";
-  const shown = forceOpen || menuOpen === "more" || hovered || keyboardFocus || tapped;
+  const streaming = use(StreamingReplyContext);
+  const shown = !streaming && (forceOpen || menuOpen === "more" || hovered || keyboardFocus || tapped);
+  // The buttons mount on the row's first hover, focus, tap or right-click; until then the "more" button is the way in.
+  const [armed, setArmed] = useState(false);
+  if (!armed && (shown || forceOpen)) setArmed(true);
+  const drawn = armed || items.length === 0;
+  const armedRef = useRef(drawn);
+  armedRef.current = drawn;
+  const handOff = useRef(false);
+  const canPointRef = useRef(false);
+  canPointRef.current = !streaming && items.length + contextItems.length > 0;
 
   useEffect(() => {
     const row = rootRef.current?.closest<HTMLElement>(`[${MESSAGE_ROW}]`) ?? rootRef.current;
@@ -113,7 +137,15 @@ export function MessageActions({
     let menuFromPress = false;
     const enter = (event: PointerEvent) => { if (event.pointerType !== "touch") setHovered(true); };
     const leave = (event: PointerEvent) => { if (event.pointerType !== "touch") setHovered(false); };
-    const focusIn = (event: FocusEvent) => setKeyboardFocus(focusVisible(event.target));
+    const focusIn = (event: FocusEvent) => {
+      if (!armedRef.current) {
+        // Tab from above lands on "more" before the buttons ahead of it exist: focus goes on to the first of them.
+        const from = event.relatedTarget;
+        handOff.current = event.target === moreRef.current && !(from instanceof Node && rootRef.current && rootRef.current.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING);
+        setArmed(true);
+      }
+      setKeyboardFocus(focusVisible(event.target));
+    };
     const focusOut = (event: FocusEvent) => {
       if (event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
       setKeyboardFocus(false);
@@ -140,10 +172,6 @@ export function MessageActions({
       // The click a browser makes from this touch would land on the menu that just opened under the finger.
       event.preventDefault();
     };
-    const nativeMenu = (event: Event) => {
-      if (pressMenu && !(event.target instanceof Element && event.target.closest(OWN_LONG_PRESS))
-        && (event as PointerEvent).pointerType === "touch") event.preventDefault();
-    };
     const move = (event: PointerEvent) => {
       if (!press || event.pointerType !== "touch") return;
       if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
@@ -165,6 +193,23 @@ export function MessageActions({
       if (window.getSelection()?.toString()) return;
       setTapped((value) => !value);
     };
+    const context = (event: MouseEvent) => {
+      if ((event as Partial<PointerEvent>).pointerType === "touch") {
+        if (pressMenu && !(event.target instanceof Element && event.target.closest(OWN_LONG_PRESS))) {
+          event.preventDefault();
+        }
+        return;
+      }
+      if (!canPointRef.current) return;
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest("[data-chat-bubble]") || target.closest(INTERACTIVE) || target.closest(OWN_MENU_MEDIA)) return;
+      if (window.getSelection()?.toString().trim()) return;
+      const box = rootRef.current?.getBoundingClientRect();
+      if (!box) return;
+      event.preventDefault();
+      setPointAt({ x: event.clientX - box.left, y: event.clientY - box.top, clientX: event.clientX, clientY: event.clientY });
+      setMenuOpen("more");
+    };
     row.addEventListener("pointerenter", enter);
     row.addEventListener("pointerleave", leave);
     row.addEventListener("focusin", focusIn);
@@ -173,12 +218,11 @@ export function MessageActions({
     row.addEventListener("pointermove", move);
     row.addEventListener("pointerup", up);
     row.addEventListener("pointercancel", cancel);
-    row.addEventListener("contextmenu", nativeMenu);
+    row.addEventListener("contextmenu", context);
     row.addEventListener("touchend", lift, { passive: false });
     return () => {
       if (press) clearTimeout(press.timer);
       row.removeAttribute(PRESS_MENU);
-      row.removeEventListener("contextmenu", nativeMenu);
       row.removeEventListener("touchend", lift);
       row.removeEventListener("pointerenter", enter);
       row.removeEventListener("pointerleave", leave);
@@ -188,8 +232,15 @@ export function MessageActions({
       row.removeEventListener("pointermove", move);
       row.removeEventListener("pointerup", up);
       row.removeEventListener("pointercancel", cancel);
+      row.removeEventListener("contextmenu", context);
     };
   }, [pressMenu]);
+
+  useLayoutEffect(() => {
+    if (!drawn || !handOff.current) return;
+    handOff.current = false;
+    rootRef.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+  }, [drawn]);
 
   usePopoverDismiss(tapped && !menuOpen, rowRef, () => setTapped(false));
   usePopoverDismiss(menuOpen === "more", rootRef, () => {
@@ -200,6 +251,12 @@ export function MessageActions({
   useLayoutEffect(() => {
     if (menuOpen !== "more") return;
     const menuBox = menuRef.current?.getBoundingClientRect();
+    if (pointAt && menuBox) {
+      setMenuAbove(pointAt.clientY + menuBox.height > window.innerHeight - 8 && pointAt.clientY - menuBox.height > 8);
+      setMenuFlipped(pointAt.clientX + menuBox.width > window.innerWidth - 8 && pointAt.clientX - menuBox.width >= 8);
+      menuRef.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
+      return;
+    }
     const more = (moreRef.current ?? rootRef.current)?.getBoundingClientRect();
     if (menuBox && more) setMenuAbove(more.bottom + 4 + menuBox.height > window.innerHeight - 8 && more.top - 4 - menuBox.height > 8);
     const rowBox = rootRef.current?.getBoundingClientRect();
@@ -212,7 +269,7 @@ export function MessageActions({
       setMenuFlipped(mirrored ? !fitsEnd && fitsStart : !fitsStart && fitsEnd);
     }
     menuRef.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
-  }, [menuOpen]);
+  }, [menuOpen, pointAt]);
 
   return (
     <div
@@ -225,6 +282,7 @@ export function MessageActions({
         className,
       )}
       data-testid="message-actions"
+      inert={streaming || undefined}
       data-shown={shown ? "true" : undefined}
       onKeyDown={(event) => {
         if (menuOpen || forceOpen || !popoverClosesOnKey(event.nativeEvent) || !keyboardFocus) return;
@@ -232,12 +290,15 @@ export function MessageActions({
         (document.activeElement as HTMLElement | null)?.blur();
       }}
     >
-      {children}
+      {drawn ? children : Children.toArray(children).map((_, index) => <span key={index} aria-hidden="true" className="size-7 shrink-0" />)}
       {items.length > 0 && (
         <button
           ref={moreRef}
           type="button"
-          onClick={() => setMenuOpen((value) => value === "more" ? false : "more")}
+          onClick={() => {
+            setPointAt(null);
+            setMenuOpen((value) => value === "more" ? false : "more");
+          }}
           aria-label={t("chat.messageActions")}
           title={t("chat.messageActions")}
           aria-haspopup="menu"
@@ -245,20 +306,21 @@ export function MessageActions({
           aria-controls={menuOpen === "more" ? menuId : undefined}
           className={cn(messageActionClass, menuOpen === "more" && "bg-ink/10 text-ink")}
         >
-          <Ellipsis {...ACTION_ICON} aria-hidden="true" />
+          {drawn && <Ellipsis {...ACTION_ICON} aria-hidden="true" />}
         </button>
       )}
       {menuOpen === "more" && (
         <div
           ref={menuRef}
           id={menuId}
-          role="menu"
+          role="menu" data-look="menu"
           aria-label={t("chat.messageActions")}
           onKeyDown={(event) => moveMenuFocus(menuRef.current, event, () => setMenuOpen(false))}
+          style={pointAt ? { left: pointAt.x, top: pointAt.y, translate: `${menuFlipped ? "-100%" : "0"} ${menuAbove ? "-100%" : "0"}` } : undefined}
           className={cn(
             "absolute z-40 min-w-52 max-w-[calc(100vw-2rem)] overflow-hidden", MENU_SHEET,
-            menuAbove ? "bottom-full mb-1" : "top-full mt-1",
-            mirrored !== menuFlipped ? "end-0" : "start-0",
+            !pointAt && (menuAbove ? "bottom-full mb-1" : "top-full mt-1"),
+            !pointAt && (mirrored !== menuFlipped ? "end-0" : "start-0"),
           )}
         >
           {desktopMenu.map((item) => (

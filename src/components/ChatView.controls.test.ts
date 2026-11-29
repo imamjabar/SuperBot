@@ -218,7 +218,7 @@ describe("header name", () => {
       const role = identity.match(/<span data-chathead-role="true" class="([^"]*)"><span title="Research" class="([^"]*)">Research<\/span><\/span>/);
       expect(role, `advanced ${advanced}`).toBeTruthy();
       expect(role![1].split(" ")).toEqual(expect.arrayContaining(["min-w-0", "max-w-fit", "grow", "basis-0"]));
-      expect(role![2].split(" ")).toEqual(expect.arrayContaining(["truncate", "text-small", "text-ink-secondary"]));
+      expect(role![2].split(" ")).toEqual(expect.arrayContaining(["truncate", "text-[13px]", "text-ink-secondary"]));
       expect(identity.indexOf("data-chathead-role")).toBeGreaterThan(identity.indexOf("Rename Pepper"));
       expect(renderToStaticMarkup(createElement(ChatView, { bot }))).not.toContain("data-chathead-role");
     }
@@ -393,7 +393,7 @@ describe("thread control placement", () => {
     const action = renderToStaticMarkup(createElement(ErrorRow, { message: "Network timeout", action: { label: "Open", onClick: () => {} } }));
     for (const markup of [retry, action]) {
       expect(markup).toContain('class="ui-button ui-button-md ');
-      expect(markup).not.toContain("text-small");
+      expect(markup).not.toContain("text-[13px]");
     }
   });
   it("directs ChatGPT plan limits to usage settings rather than repeatedly retrying", () => {
@@ -719,9 +719,9 @@ describe("the way back to the bot's own conversation", () => {
   it("offers it while a side thread is open, and opens the main thread", () => {
     expect(header(visiting)).toContain("data-chathead-back");
     expect(header(visiting)).toContain("Back to your chat");
-    expect(awayFromMainThread(visiting)).toBe(true);
+    expect(awayFromMainThread(visiting, false)).toBe(true);
     fixture.dispatch.mockReset();
-    openBot(fixture.dispatch, visiting);
+    openBot(fixture.dispatch, visiting, false);
     expect(fixture.dispatch.mock.calls.map(([action]) => action)).toContainEqual(expect.objectContaining({ threadId: "main" }));
   });
 
