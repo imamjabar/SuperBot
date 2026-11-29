@@ -133,7 +133,7 @@ function landOn(page: HTMLElement | null, request: KeyFocusRequest, section: Key
   return true;
 }
 
-export function KeysPage() {
+export function KeysPage({ sections: allowedSections }: { sections?: readonly KeySectionId[] }) {
   const { state } = useStore();
   const [query, setQuery] = useState("");
   const [failedKeys, setFailedKeys] = useState<ReadonlySet<KeyId>>(() => new Set());
@@ -144,17 +144,24 @@ export function KeysPage() {
     else next.delete(id);
     return next;
   });
+  const visibleSections = allowedSections
+    ? KEY_SECTIONS.filter((section) => allowedSections.includes(section.id))
+    : KEY_SECTIONS;
   const [open, setOpen] = useState<ReadonlySet<KeySectionId>>(() => new Set(
-    KEY_SECTIONS.filter((section) => section.id === "ai" || KEY_CATALOG.some((entry) => entry.section === section.id && connected(entry, state.config)))
+    visibleSections.filter((section) => section.id === "ai" || KEY_CATALOG.some((entry) => entry.section === section.id && connected(entry, state.config)))
       .map((section) => section.id),
   ));
   const pageRef = useRef<HTMLDivElement>(null);
   const focus = useKeyFocus();
   const q = query.trim().toLowerCase();
 
+  const firstSection = visibleSections[0]?.id ?? "ai";
+
   useEffect(() => {
     if (!focus) return;
-    const section = KEY_CATALOG.find((entry) => entry.id === focus.row)?.section ?? "ai";
+    const entry = focus.row ? KEY_CATALOG.find((candidate) => candidate.id === focus.row) : undefined;
+    if (allowedSections && entry && !allowedSections.includes(entry.section)) return;
+    const section = entry?.section ?? firstSection;
     setQuery("");
     setOpen((current) => current.has(section) ? current : new Set([...current, section]));
     let frame = 0;
@@ -165,12 +172,16 @@ export function KeysPage() {
     };
     frame = window.requestAnimationFrame(attempt);
     return () => window.cancelAnimationFrame(frame);
-  }, [focus]);
+  }, [focus, allowedSections, firstSection]);
 
   // With Azure chosen, Live calls do not use the OpenAI key that row points at.
   const azureLive = state.config?.live?.provider === "azure";
-  const rows = KEY_CATALOG.filter((entry) => keyMatches(entry, q) && !(azureLive && entry.id === "liveCalls"));
-  const sections = KEY_SECTIONS.flatMap((section) => {
+  const rows = KEY_CATALOG.filter((entry) =>
+    (!allowedSections || allowedSections.includes(entry.section))
+    && keyMatches(entry, q)
+    && !(azureLive && entry.id === "liveCalls"),
+  );
+  const sections = visibleSections.flatMap((section) => {
     const own = rows.filter((entry) => entry.section === section.id);
     return own.length > 0 ? [{ id: section.id, rows: own }] : [];
   });

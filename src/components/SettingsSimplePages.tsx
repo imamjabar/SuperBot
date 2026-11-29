@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { AppSettingsSection } from "@/state/store";
 import { t } from "@/lib/i18n";
 import { appVersion } from "@/lib/app-links";
@@ -108,12 +108,17 @@ export function SimpleLooksPage({ onBack }: { onBack: () => void }) {
 }
 
 export function SimpleAiPage({ has, disclose, connections }: { has: Has; disclose: Disclose; connections: ReactNode }) {
+  const [inSubView, setInSubView] = useState(false);
   return (
     <>
-      {has("engines") && <div data-settings-block="engines" className="flex scroll-mt-4 flex-col gap-7"><AdminOnly><EnginesSettings simple more={disclose("ai-more")} /></AdminOnly></div>}
-      {has("connections") && (
+      {has("engines") && (
+        <div data-settings-block="engines" className="flex scroll-mt-4 flex-col gap-7">
+          <AdminOnly><EnginesSettings simple onSubViewChange={setInSubView} /></AdminOnly>
+        </div>
+      )}
+      {has("connections") && !inSubView && (
         <AdminOnly>
-          <SettingsDisclosureRow title={t("settings.section.connections")} block="connections" {...disclose("ai-keys")}>
+          <SettingsDisclosureRow title={t("settings.simple.ai.otherKeys")} block="connections" {...disclose("ai-keys")}>
             {connections}
           </SettingsDisclosureRow>
         </AdminOnly>
