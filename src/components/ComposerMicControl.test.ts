@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -116,8 +116,9 @@ describe("ComposerMicControl", () => {
 
     renderControl();
     flushSync(() => captured.onOpenChange?.(true));
-    await Promise.resolve();
-    await Promise.resolve();
+    await act(async () => {
+      await Promise.resolve();
+    });
 
     expect(enumerateDevices).toHaveBeenCalledOnce();
     expect(container.querySelector('[role="meter"]')).not.toBeNull();
