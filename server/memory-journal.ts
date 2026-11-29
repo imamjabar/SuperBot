@@ -17,6 +17,7 @@ import {
   writeMemoryDoc,
 } from "./memory-store.ts";
 import { redactSecretsInText } from "./redact.ts";
+import { invalidateMemorySnapshots } from "./memory-snapshot.ts";
 import { memoryFilesOnDisk, readMemoryText, workspaceDir } from "./workspace.ts";
 
 export type MemoryActor = "bot" | "person" | "import" | "upkeep";
@@ -282,6 +283,7 @@ export function recordMemoryChange(botId: string, change: MemoryChangeInput): Me
   advanceBaseline(botId, change.path, after);
   const kind: MemoryChangeKind = before === null ? "created" : after === null ? "deleted" : "edited";
   const diff = unifiedDiff(before ?? "", after ?? "", change.path);
+  if (change.actor === "person" || (change.path === MEMORY_INDEX && diff.removed > 0)) invalidateMemorySnapshots(botId);
   let keptBefore: string | null = null;
   let canRevert = true;
   let revertUnavailableReason: string | undefined;

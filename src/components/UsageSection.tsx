@@ -12,6 +12,7 @@ import { BotAvatar } from "./Avatar";
 import { PlanUsage } from "./PlanUsage";
 import { Select } from "./Select";
 import { UsageBudgetCards, type BudgetState } from "./UsageBudget";
+import { WeeklyAllowanceCard } from "./WeeklyAllowanceCard";
 import { TraceView } from "./usage/TraceView";
 import { LiveBadge, modelName, StatStrip, totalsStats } from "./usage/TraceWaterfall";
 
@@ -254,6 +255,7 @@ export function UsageSection() {
         </>
       )}
       <PlanUsage />
+      <WeeklyAllowanceCard />
       <UsageBudgetCards budget={budget} />
     </div>
   );

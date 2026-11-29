@@ -9,7 +9,8 @@ export const EMAIL_MCP_SERVER = "email";
 export const EMAIL_CREDENTIAL = "email";
 
 export const EMAIL_READ_TOOL_NAMES = ["EMAIL_LIST_MAILBOXES", "EMAIL_LIST_MESSAGES", "EMAIL_SEARCH_MESSAGES", "EMAIL_READ_MESSAGE"] as const;
-export const EMAIL_TOOL_NAMES = [...EMAIL_READ_TOOL_NAMES, "EMAIL_SEND_MESSAGE"] as const;
+export const EMAIL_DRAFT_TOOL_NAME = "EMAIL_SAVE_DRAFT" as const;
+export const EMAIL_TOOL_NAMES = [...EMAIL_READ_TOOL_NAMES, EMAIL_DRAFT_TOOL_NAME, "EMAIL_SEND_MESSAGE"] as const;
 export type EmailToolName = (typeof EMAIL_TOOL_NAMES)[number];
 
 /** Where a mailbox's mail server is, when the person types it. */
@@ -49,3 +50,19 @@ export interface EmailStatus {
 export type EmailConnectAnswer =
   | { ok: true; account: EmailAccountView; inbox: { messages: number; newest?: { from: string; subject: string } }; sending: { ok: boolean; problem?: string } }
   | { ok: false; error: string; needsServer?: true };
+
+export const EMAIL_CHECK_INTERVALS = [15, 30, 60, 120] as const;
+export type EmailCheckInterval = (typeof EMAIL_CHECK_INTERVALS)[number];
+export const DEFAULT_EMAIL_CHECK_MINUTES: EmailCheckInterval = 30;
+
+/** GET/PUT /api/email-check: the opt-in scheduled email check and its last 7 days of activity. */
+export interface EmailCheckStatus {
+  enabled: boolean;
+  everyMinutes: number;
+  account?: string;
+  lastWeek: {
+    checks: number;
+    aiRuns: number;
+    costUsd: number | null;
+  };
+}

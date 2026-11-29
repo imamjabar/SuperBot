@@ -6,11 +6,15 @@ import { DATA_DIR } from "./config.ts";
 import { CaptureBuffer, captureItemLimit, capturePrompt, captureSize, newCandidates, parseCandidates, statedInConversation, worthCapturing, type Candidate, type CaptureBatch, type CaptureTurn } from "./memory-capture.ts";
 import { DREAM_FIRST_LOOKBACK_MS, DREAM_MIN_CONVERSATIONS, dreamPrompt, parseDream, type DreamConversation } from "./memory-dream.ts";
 import { factIdentity, lineFactIdentity, notebookIdentities } from "./memory-entries.ts";
+import { detectMemoryInjection, evaluateMemoryTrust, LOW_TRUST_TOPIC, recordBlockedMemoryDecision } from "./memory-trust.ts";
 import { mergeTopicText } from "./memory-topics.ts";
 import { isForgotten } from "./profile-learned.ts";
 import { applyMoves, MAX_MOVES, organizeCandidates, organizePrompt, parseMoves } from "./memory-organize.ts";
 import { recordMemoryChange } from "./memory-journal.ts";
 import { applyTidy, contradictionCandidates, contradictionPrompt, parseContradictions, planChanges, planTidy, type Contradiction } from "./memory-tidy.ts";
+import { runNearDuplicatePass } from "./memory-dedupe.ts";
+import { backgroundVectorIndexer, defaultMemoryEmbedder } from "./memory-embedder.ts";
+import type { TextEmbedder } from "./memory-vectors.ts";
 import { appendMemoryArchive, ARCHIVE_TOPIC, ensureWorkspace, listMemoryTopics, memoryDate, memoryEntry, memoryTopicIndex, readMemoryText, updateMemory, workspaceDir, writeMemoryFile, writeMemoryTopic } from "./workspace.ts";
 
 export { dreamConversations } from "./memory-dream.ts";
@@ -63,6 +67,7 @@ export interface UpkeepDeps {
   quietMs: () => number;
   tidyHour: () => number;
   writing?: <T>(botId: string, write: () => T) => T;
+  embedder?: () => TextEmbedder | null;
   now?: () => Date;
   log?: (line: string) => void;
 }
@@ -74,6 +79,7 @@ export interface TidyReport {
   superseded: number;
   deferred: number;
   organized?: number;
+  nearDuplicates?: number;
   contradictionsChecked: boolean;
   topicChecks?: number;
   topicsDeferred?: number;
@@ -353,8 +359,9 @@ export function createMemoryUpkeep(deps: UpkeepDeps): MemoryUpkeep {
     let added = 0;
     const byTopic = new Map<string, Candidate[]>();
     for (const candidate of fresh) {
-      if (candidate.topic) {
-        byTopic.set(candidate.topic, [...(byTopic.get(candidate.topic) ?? []), candidate]);
+      const topic = candidate.topic ?? (candidate.lowTrustMark ? LOW_TRUST_TOPIC : undefined);
+      if (topic) {
+        byTopic.set(topic, [...(byTopic.get(topic) ?? []), candidate]);
         continue;
       }
       if (updateMemory(botId, { action: "append", text: candidate.text, ...(candidate.until ? { until: candidate.until } : {}) }, { source, now: now() }).ok) {
@@ -374,7 +381,9 @@ export function createMemoryUpkeep(deps: UpkeepDeps): MemoryUpkeep {
       if (current !== null && Buffer.byteLength(current, "utf8") > TOPIC_MAX_BYTES) continue;
       const seen = notebookIdentities(current ?? "");
       const unseen = group.filter((candidate) => !seen.has(factIdentity(candidate.text)));
-      const lines = unseen.map((candidate) => memoryEntry(candidate.text, { source, now: now(), ...(candidate.until ? { until: candidate.until } : {}) }));
+      const lines = unseen.map((candidate) => memoryEntry(candidate.text, {
+        source, now: now(), ...(candidate.until ? { until: candidate.until } : {}), ...(candidate.lowTrustMark ? { lowTrust: candidate.lowTrustMark } : {}),
+      }));
       if (!lines.length) continue;
       const title = name.replace(/\.md$/, "").replace(/-/g, " ");
       const aliases = [...new Set(group.flatMap((candidate) => candidate.topicAliases ?? []))];
@@ -459,8 +468,21 @@ export function createMemoryUpkeep(deps: UpkeepDeps): MemoryUpkeep {
     const still = conversations.map((conversation) => allowed(conversation.threadId));
     if (!still.some(Boolean)) return refused;
     const filed = attribute(parseCandidates(answer, today, captureItemLimit(conversations.length)), conversations, still).flatMap((item) => {
-      const turns = conversations[item.at]!.turns;
+      const conversation = conversations[item.at]!;
+      const turns = conversation.turns;
       if (isForgotten(item.candidate.text) || !statedInConversation(item.candidate, turns, false)) return [];
+      const taintSources = [...new Set(turns.flatMap((turn) => turn.taintSources ?? []))];
+      const personMessages = turns.flatMap((turn) =>
+        turn.personMessages ?? (turn.room ? turn.room.filter((line) => line.by === "person").map((line) => line.text) : [turn.person]),
+      );
+      const trust = evaluateMemoryTrust({ text: item.candidate.text, taintSources, personMessages });
+      if (trust.action === "block") {
+        recordBlockedMemoryDecision({ threadId: conversation.threadId, botId: id, botName: bot.name, tool: "memory_capture", text: item.candidate.text, rule: trust.match.rule });
+        return [];
+      }
+      if (trust.trust === "low") {
+        return [{ ...item, aboutMe: false, candidate: { ...item.candidate, topic: item.candidate.topic ?? LOW_TRUST_TOPIC, lowTrustMark: trust.mark } }];
+      }
       return [{ ...item, aboutMe: item.aboutMe && statedInConversation(item.candidate, turns, true) }];
     });
     const { added, topics } = writing(id, () => {
@@ -481,6 +503,7 @@ export function createMemoryUpkeep(deps: UpkeepDeps): MemoryUpkeep {
     const report: CaptureReport = { at, added, topics, aboutMe, organized };
     if (cancelled(started)) return report;
     record(id, { lastCapture: report });
+    if (added || topics) backgroundVectorIndexer.scheduleBot(id);
     if (added || topics || aboutMe) log(`memory upkeep: noticed ${added} fact(s) for MEMORY.md, ${topics} for topic files and ${aboutMe} for About me — ${bot.name} (${id}) from ${conversations.map((conversation) => conversation.threadId).join(", ")}`);
     return report;
   }
@@ -702,6 +725,7 @@ export function createMemoryUpkeep(deps: UpkeepDeps): MemoryUpkeep {
       topicDuplicates += topicPlan.duplicates.length;
     }
     if (topicsDeferred) note = [note, `${topicsDeferred} topic checks deferred because of the budget, a timeout or concurrent edits.`].filter(Boolean).join(" ");
+    const dedupe = await runNearDuplicatePass({ botId, botName: bot?.name, today, embedder: deps.embedder ? deps.embedder() : defaultMemoryEmbedder(), writing });
     const report: TidyReport = {
       at,
       expired: plan.expired.length + topicExpired,
@@ -709,13 +733,14 @@ export function createMemoryUpkeep(deps: UpkeepDeps): MemoryUpkeep {
       superseded: plan.superseded.length + topicSuperseded,
       deferred: plan.deferred + topicDeferred,
       ...(organized ? { organized } : {}),
+      ...(dedupe.merges ? { nearDuplicates: dedupe.merges } : {}),
       contradictionsChecked,
       topicChecks,
       topicsDeferred,
       ...(note ? { note } : {}),
     };
     record(botId, { lastTidy: report, topicCursor });
-    if (report.expired || report.duplicates || report.superseded || organized) log(`memory upkeep: tidied ${bot?.name ?? botId} — ${report.expired} expired, ${report.duplicates} duplicate(s), ${report.superseded} contradicted`);
+    if (report.expired || report.duplicates || report.superseded || organized || dedupe.merges) log(`memory upkeep: tidied ${bot?.name ?? botId} — ${report.expired} expired, ${report.duplicates} duplicate(s), ${report.superseded} contradicted${dedupe.merges ? `, ${dedupe.merges} near-duplicate(s) merged` : ""}`);
     return report;
   }
 
@@ -762,7 +787,22 @@ export function createMemoryUpkeep(deps: UpkeepDeps): MemoryUpkeep {
       record(botId, { lastDream: late });
       return late;
     }
-    const dreamt = parseDream(answer, conversations.length, notebook.length);
+    const rawDreamt = parseDream(answer, conversations.length, notebook.length);
+    const dreamt = {
+      ...rawDreamt,
+      learned: rawDreamt.learned.filter((item) => {
+        const blocked = detectMemoryInjection(item.text);
+        if (!blocked) return true;
+        recordBlockedMemoryDecision({ botId, botName: bot.name, tool: "memory_dream", text: item.text, rule: blocked.rule });
+        return false;
+      }),
+      outdated: rawDreamt.outdated.filter((item) => {
+        const blocked = detectMemoryInjection(item.now);
+        if (!blocked) return true;
+        recordBlockedMemoryDecision({ botId, botName: bot.name, tool: "memory_dream", text: item.now, rule: blocked.rule });
+        return false;
+      }),
+    };
     const source = `dream across ${conversations.length} chats`;
     // Re-read inside the write: if the notes changed after the prompt, its line numbers are stale.
     const written = writing(botId, () => {

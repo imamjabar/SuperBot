@@ -3,7 +3,7 @@
 import { z } from "zod";
 
 import type { RoutineRequestOperation } from "../shared/routine-request.ts";
-import { ROUTINE_CHECKS, type RoutineCheck } from "../shared/routines.ts";
+import { ROUTINE_CHECKS, type RoutineCheck, type RoutineProbeConfig } from "../shared/routines.ts";
 import { ROUTINE_PARTS, type PartPair, type RoutinePart } from "./package-parts.ts";
 import { loadAttachments, loadTimeoutMinutes } from "./routine-attachments.ts";
 import { isRoutineHoldCause } from "./routine-holds.ts";
@@ -68,14 +68,30 @@ function loadGithub(value: unknown): { repo: string; branch?: string } | undefin
 }
 
 
+function loadProbe(value: unknown): RoutineProbeConfig | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const rawUrl = "url" in value && typeof value.url === "string" ? value.url.trim() : "";
+  if (!rawUrl || rawUrl.length > 2048) return undefined;
+  try {
+    const parsed = new URL(rawUrl);
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password) return undefined;
+  } catch {
+    return undefined;
+  }
+  const rawSelector = "selector" in value && typeof value.selector === "string" ? value.selector.trim() : undefined;
+  const selector = rawSelector && rawSelector.length <= 256 && !/[\r\n\0]/.test(rawSelector) ? rawSelector : undefined;
+  return { url: rawUrl, ...(selector ? { selector } : {}) };
+}
+
 /** A routine's checks, access and delivery as it may hold them; a field out of range is left out. */
-export function withCheckFields<T extends Pick<Routine, "target" | "checks" | "access" | "deliver"> & { github?: Routine["github"] }>(routine: T): T {
+export function withCheckFields<T extends Pick<Routine, "target" | "checks" | "access" | "deliver"> & { github?: Routine["github"]; probe?: Routine["probe"] }>(routine: T): T {
   const clean = { ...routine,
     checks: routine.target === "bot" ? loadChecks(routine.checks) : undefined,
     github: routine.target === "bot" ? loadGithub(routine.github) : undefined,
+    probe: routine.target === "bot" ? loadProbe(routine.probe) : undefined,
     access: routine.access === "read-and-draft" ? "read-and-draft" as const : undefined,
     deliver: routine.target === "bot" && routine.deliver === "brief" ? "brief" as const : undefined };
-  return withoutUndefined(clean, ["checks", "github", "access", "deliver"]);
+  return withoutUndefined(clean, ["checks", "github", "probe", "access", "deliver"]);
 }
 
 const instant = (value: unknown): number | undefined =>
@@ -110,9 +126,10 @@ export function loadRoutine(routine: Routine, now: number): Routine | null {
     checkTrouble: typeof routine.checkTrouble === "string" && routine.checkTrouble ? routine.checkTrouble.slice(0, 300) : undefined,
     wakeAt: instant(routine.wakeAt),
     heldFor: isRoutineHoldCause(routine.heldFor) ? routine.heldFor : undefined,
+    guardResetAt: instant(routine.guardResetAt),
   };
   delete loaded.failureStreak;
-  return withCheckFields(withoutUndefined(loaded, ["timeoutMinutes", "runOnStartup", "installedPackage", "checkedAt", "checkTrouble", "wakeAt", "heldFor"]));
+  return withCheckFields(withoutUndefined(loaded, ["timeoutMinutes", "runOnStartup", "installedPackage", "checkedAt", "checkTrouble", "wakeAt", "heldFor", "guardResetAt"]));
 }
 
 export function loadRun(run: RoutineRun): RoutineRun {
@@ -130,8 +147,11 @@ export function loadRun(run: RoutineRun): RoutineRun {
     access: run.access === "read-and-draft" ? "read-and-draft" : undefined,
     deliver: run.deliver === "brief" ? "brief" : undefined,
     checkKey: typeof run.checkKey === "string" && /^[\w-]{1,128}$/.test(run.checkKey) ? run.checkKey : undefined,
+    stopReason: run.stopReason === "cost_cap" ? "cost_cap" : undefined,
+    notYetAttempt: Number.isSafeInteger(run.notYetAttempt) && run.notYetAttempt! > 0 && run.notYetAttempt! <= 10 ? run.notYetAttempt : undefined,
+    testRun: run.testRun === true ? true : undefined,
   };
-  return withoutUndefined(loaded, ["timeoutMinutes", "access", "deliver", "checkKey"]);
+  return withoutUndefined(loaded, ["timeoutMinutes", "access", "deliver", "checkKey", "stopReason", "notYetAttempt", "testRun"]);
 }
 
 const REQUEST_ACTIONS = new Set<RoutineRequestOperation["action"]>(["create", "update", "pause", "resume", "run_now", "delete"]);

@@ -65,11 +65,18 @@ export interface OutboundSummary {
 }
 
 const OPAQUE_TOOL = "COMPOSIO_PROXY_EXECUTE";
+const PURCHASE_TOOL = "browser_purchase";
 
 export function outboundSummary(card: Pick<OptionCardData, "outboundRequest" | "subtitle">): OutboundSummary | undefined {
   if (!card.outboundRequest) return undefined;
   const calls = outboundCalls(card);
   const app = outboundApp(calls);
+  if (card.outboundRequest.tool === PURCHASE_TOOL) {
+    return {
+      headline: "Confirm purchase?",
+      summary: card.subtitle,
+    };
+  }
   if (card.outboundRequest.tool === OPAQUE_TOOL) {
     return {
       headline: t("approval.outbound.runCode", { app: app ?? card.outboundRequest.app ?? "Composio" }),

@@ -72,11 +72,14 @@ import { openLiveEvents, publishLiveFrame, publishMissedFrames, withoutScreenPix
 import { unlessRefused } from "@/lib/admin-scope";
 import { olderRunsSince, ROUTINE_RUNS_WINDOW_MS, trimRoutineRuns, withOlderRoutineRuns } from "./routine-runs";
 import { reconcileSnapshotQueues, rememberConsumedQueueId, replaceBotQueues } from "./queue-receipts";
+import { acknowledgeOutboxMessages, outbox } from "@/lib/outbox";
+import { useOutboxBridge } from "./outbox-bridge";
+import { applyCachedTranscript, mergeOwnerMessages, useTranscriptCacheBridge } from "./transcript-cache-bridge";
 
 export type { MausColor } from "@/lib/mascot";
 export type { RoutineRunCardData } from "../../shared/routine-run";
 
-export interface OptionCardData extends Pick<WireOptionCard, "fixedOptions" | "lendingLift" | "webhookRequest" | "appTriggerRequest" | "yourComputer" | "computerAsk" | "waitRequest" | "stopped" | "accessRequest" | "mcpRequest"> {
+export interface OptionCardData extends Pick<WireOptionCard, "fixedOptions" | "lendingLift" | "webhookRequest" | "appTriggerRequest" | "yourComputer" | "computerAsk" | "waitRequest" | "stopped" | "accessRequest" | "mcpRequest" | "mcpToolHint"> {
   title: string;
   subtitle: string;
   options: string[];
@@ -591,6 +594,8 @@ export type Action =
       taskIdsAtStart?: ReadonlySet<string>;
       resumeId?: string;
     }
+  | { type: "hydrateCached"; bots: Bot[]; groups: Group[]; sections?: string[]; resumeId?: string }
+  | { type: "cachedTranscriptLoaded"; threadId: string; messages: Message[]; hasMore?: boolean; activeLeafId?: string | null }
   | { type: "botQueues"; queues: AppState["pendingQueued"] }
   | { type: "sections"; sections: string[] }
   | { type: "botsOrdered"; botIds: string[] }
@@ -634,7 +639,7 @@ export type Action =
       replyToId?: string;
       threadId?: string;
       mode?: "chat" | "goal"; mentions?: string[];
-      onError?: () => void;
+      onError?: (error?: unknown) => void;
     }
   | {
       type: "patchGroup";
@@ -666,7 +671,7 @@ export type Action =
       replyToId?: string;
       threadId?: string;
       dataContext?: import("../../shared/data-context").DataContext; pointed?: import("../../shared/app-frame/point").PointedElement[]; mode?: "chat" | "goal";
-      followUp?: import("../../shared/follow-up").FollowUp; mentions?: string[]; onError?: () => void;
+      followUp?: import("../../shared/follow-up").FollowUp; mentions?: string[]; onError?: (error?: unknown) => void;
     }
   | { type: "pendingQueued"; threadId: string; queueId: string; text: string; reason?: SteerQueueReason }
   | { type: "consumePendingQueued"; threadId: string; queueId: string }
@@ -845,6 +850,15 @@ export function reducer(state: AppState, action: Action): AppState {
   }
   if (isNotificationFeedAction(action)) return { ...state, notifications: reduceNotificationFeed(state.notifications, action) };
   switch (action.type) {
+    case "hydrateCached": {
+      if (state.hydrated) return state;
+      const known = (id: string) => action.bots.some((b) => b.id === id) || action.groups.some((g) => g.id === id);
+      const resumed = action.resumeId && (action.bots.some((b) => b.id === action.resumeId && !b.hidden) || action.groups.some((g) => g.id === action.resumeId)) ? action.resumeId : "";
+      const selectedId = state.selectedId && known(state.selectedId) ? state.selectedId : resumed || (action.bots[0]?.id ?? "");
+      return { ...state, bots: action.bots, groups: action.groups, sections: action.sections ?? [], selectedId };
+    }
+    case "cachedTranscriptLoaded":
+      return applyCachedTranscript(state, action);
     case "hydrate": {
       const known = (id: string) => action.bots.some((b) => b.id === id) || action.groups.some((g) => g.id === id);
       const resume = action.resumeId;
@@ -856,15 +870,16 @@ export function reducer(state: AppState, action: Action): AppState {
         bots: action.bots.map((sent) => {
           const bot = sent.messages ? sent : { ...sent, messages: [] };
           const previous = state.bots.find((candidate) => candidate.id === bot.id);
-          return keepBotNavigation(previous, previous ? { ...bot, tasks: mergeTaskStamps(previous.tasks, bot.tasks) } : bot,
-            action.preserveNavigation === true && navigatedSince(previous, action.navigationSince, state.transcriptGeneration), action.taskIdsAtStart);
+          const merged = previous ? { ...bot, tasks: mergeTaskStamps(previous.tasks, bot.tasks) } : bot;
+          return mergeOwnerMessages(previous, keepBotNavigation(previous, merged,
+            action.preserveNavigation === true && navigatedSince(previous, action.navigationSince, state.transcriptGeneration), action.taskIdsAtStart));
         }),
         groups: action.groups.map((group) => {
           const previous = state.groups.find((candidate) => candidate.id === group.id);
           const merged = previous ? { ...group, tasks: mergeTaskStamps(previous.tasks, group.tasks) } : group;
           // The wire carries an explicitly-cleared description as null; client state keeps it absent.
           if (merged.description === null) merged.description = undefined;
-          return keepGroupNavigation(previous, merged, action.preserveNavigation === true && navigatedSince(previous, action.navigationSince, state.transcriptGeneration), action.taskIdsAtStart);
+          return mergeOwnerMessages(previous, keepGroupNavigation(previous, merged, action.preserveNavigation === true && navigatedSince(previous, action.navigationSince, state.transcriptGeneration), action.taskIdsAtStart));
         }),
         sections: action.sections ?? [],
         computerControl: action.computerControl,
@@ -1694,7 +1709,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (!action.dm) return patchGroupTask(state, action.groupId, action.threadId, { turnTimeoutMinutes: action.minutes ?? undefined });
       return { ...state, groups: state.groups.map((group) => group.id === action.groupId ? { ...group, turnTimeoutMinutes: action.minutes ?? undefined } : group) };
     case "taskSwitched": {
-      let switched = updateBot(bumpTranscriptGeneration(state, action.bot.threadId), action.bot.id, (bot) => ({
+      let switched = updateBot(bumpTranscriptGeneration(state, action.bot.threadId), action.bot.id, (bot) => mergeOwnerMessages(bot, {
         ...bot,
         ...action.bot,
         computer: action.bot.computer,
@@ -2030,6 +2045,7 @@ export const StoreContext = createContext<{
   flushBotPatches: (botId: string) => Promise<BotAnnouncement | null>;
   refreshInstances: (options?: { reportErrors?: boolean; cached?: boolean }) => Promise<void>;
   refreshModels: (instanceId: string) => Promise<void>;
+  refreshSnapshot?: () => Promise<void>;
 } | null>(null);
 
 function restoreBotSettingsSection(state: AppState): AppState {
@@ -2038,6 +2054,7 @@ function restoreBotSettingsSection(state: AppState): AppState {
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const hydrateRef = useRef<(() => Promise<boolean>) | null>(null);
   const taskWrites = useRef(new Map<string, { botId: string; updatesDefault: boolean; promise: Promise<BotAnnouncement>; execution: Promise<unknown>; patch: TaskUpdatePatch }>()).current;
   const withTaskWrites = (bot: BotAnnouncement): BotAnnouncement => ({
     ...bot,
@@ -2050,6 +2067,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     rawDispatch({ type: "error", message: null });
   }, []);
   useChatErrorClear(state.error, clearChatError);
+  useOutboxBridge(rawDispatch, stateRef);
+  useTranscriptCacheBridge(state, rawDispatch, stateRef);
   useEffect(() => setOneMainChat(oneMainChatEnabled(state.config)), [state.config]);
   useEffect(() => {
     if (state.selectedId) rememberConversation(state.selectedId);
@@ -2390,6 +2409,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 body: JSON.stringify({ text: action.text, replyToId: action.replyToId, threadId, sendId, ...(action.dataContext ? { dataContext: action.dataContext } : {}), ...(action.pointed?.length ? { pointed: action.pointed } : {}), ...(action.mode === "goal" ? { mode: "goal" } : {}), ...(action.followUp ? { followUp: action.followUp } : {}), ...(action.mentions?.length ? { mentions: action.mentions } : {}) }),
               }), arrived))
             .then((sent) => {
+              outbox.acknowledge(sendId);
               if (!("body" in sent)) return;
               const body = sent.body;
               if (body?.message && typeof body.threadId === "string") {
@@ -2419,7 +2439,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId });
               }
               showError(error);
-              action.onError?.();
+              action.onError?.(error);
             });
           break;
         }
@@ -2641,6 +2661,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               }),
             }))
             .then((body) => {
+              outbox.acknowledge(sendId);
               if (body?.message && typeof body.threadId === "string") {
                 rawDispatch({ type: "messageAdded", threadId: body.threadId, message: body.message });
               }
@@ -2667,7 +2688,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId });
               }
               showError(error);
-              action.onError?.();
+              action.onError?.(error);
             });
           break;
         }
@@ -2988,6 +3009,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const chat = () =>
         api(`/api/bots?messages=${MESSAGE_PAGE_SIZE}`).then((answer) => snapshotArrays(answer, "bots")).then(({ bots, groups, sections, computerControl, botQueuedMessages }) => {
           if (!alive) return;
+          for (const owner of [...bots, ...(groups ?? [])]) acknowledgeOutboxMessages(owner.messages);
           rawDispatch({
             type: "hydrate",
             bots,
@@ -3040,6 +3062,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return hydrationPromise;
     };
     const hydrationFallback = setTimeout(hydrate, 1_000);
+    hydrateRef.current = hydrate;
 
     handleFrame = (frame) => {
       if (frame.kind === "config") bumpPeripheralVersion("config", "instances");
@@ -3063,6 +3086,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           rawDispatch({ type: "botQueues", queues: frame.queues });
           break;
         case "message": {
+          if (frame.message?.sendId) outbox.acknowledge(frame.message.sendId);
           rawDispatch({ type: "messageAdded", threadId: frame.threadId, message: frame.message as Message });
           if (frame.message?.role === "user" && typeof frame.message.queueId === "string") {
             rawDispatch({
@@ -3201,7 +3225,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     };
     const stopLive = openLiveEvents({
-      onOpen: () => rawDispatch({ type: "connected", value: true }),
+      onOpen: () => { rawDispatch({ type: "connected", value: true }); outbox.onReconnect(); },
       onError: () => rawDispatch({ type: "connected", value: false }),
       onSnapshotRequired: () => {
         clearTimeout(hydrationFallback);
@@ -3219,6 +3243,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       alive = false;
+      hydrateRef.current = null;
       clearTimeout(hydrationFallback);
       for (const refresh of peripheralRefresh.values()) {
         if (refresh.timer) clearTimeout(refresh.timer);
@@ -3263,13 +3288,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshInstances]);
 
+  const refreshSnapshot = useCallback(async () => {
+    await hydrateRef.current?.();
+  }, []);
   const flushBotPatches = useCallback(
     (botId: string) => botPatchQueue.flush(botId),
     [botPatchQueue],
   );
   const value = useMemo(
-    () => ({ state, dispatch, flushBotPatches, refreshInstances, refreshModels }),
-    [state, dispatch, flushBotPatches, refreshInstances, refreshModels],
+    () => ({ state, dispatch, flushBotPatches, refreshInstances, refreshModels, refreshSnapshot }),
+    [state, dispatch, flushBotPatches, refreshInstances, refreshModels, refreshSnapshot],
   );
   const ref = useMemo(() => ({ dispatch, state: () => stateRef.current }), [dispatch]);
   return <StoreRefContext value={ref}><StoreContext.Provider value={value}>{children}</StoreContext.Provider></StoreRefContext>;

@@ -59,7 +59,7 @@ export function lastLine(bot: Bot, visible: Message[], instances: InstanceInfo[]
 }
 
 const RUN_PREVIEW = {
-  completed: "automations.preview.finished", failed: "automations.preview.failed", waiting: "automations.preview.needsYou",
+  completed: "automations.preview.finished", skipped: "automations.preview.finished", failed: "automations.preview.failed", waiting: "automations.preview.needsYou",
   cancelled: "automations.preview.stopped", missed: "automations.preview.missed", running: "automations.preview.running", queued: "automations.preview.running",
 } as const satisfies Record<RoutineRunCardData["status"], string>;
 

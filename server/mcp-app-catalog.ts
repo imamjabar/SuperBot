@@ -5,6 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
+import { extractMcpAnnotations, type McpToolAnnotations, type McpToolHintInput } from "../shared/mcp-tool-hints.ts";
 import type { McpServerSpec } from "./contracts.ts";
 import { toolUiResource, toolVisibility, uiMeta, type AppVisibility } from "./mcp-app-observer.ts";
 
@@ -25,6 +26,7 @@ export interface McpAppCatalogEntry {
   apps: boolean;
   uiExtension: UiExtensionState;
   tools: Record<string, McpAppCatalogTool>;
+  toolHints?: Record<string, { title?: string; annotations?: McpToolAnnotations }>;
   at: number;
 }
 
@@ -134,7 +136,13 @@ export class McpAppCatalog {
   /** `uiExtension` undefined keeps what was known. */
   recordList(name: string, server: McpServerSpec | Json, tools: unknown[], uiExtension?: UiExtensionState): McpAppCatalogEntry {
     const known: Record<string, McpAppCatalogTool> = {};
+    const hints: Record<string, { title?: string; annotations?: McpToolAnnotations }> = {};
     for (const tool of tools) {
+      if (isRecord(tool) && typeof tool.name === "string" && Object.keys(hints).length < MAX_TOOLS) {
+        const annotations = extractMcpAnnotations(tool.annotations);
+        const title = typeof tool.title === "string" && tool.title.trim() ? tool.title.trim().slice(0, 200) : undefined;
+        if (title || annotations) hints[tool.name] = { ...(title ? { title } : {}), ...(annotations ? { annotations } : {}) };
+      }
       const entry = catalogTool(tool);
       if (entry && Object.keys(known).length < MAX_TOOLS) known[(tool as { name: string }).name] = entry;
     }
@@ -142,8 +150,24 @@ export class McpAppCatalog {
       apps: Object.values(known).some((tool) => tool.resourceUri !== undefined),
       uiExtension: uiExtension ?? previous?.uiExtension ?? "unknown",
       tools: known,
+      ...(Object.keys(hints).length ? { toolHints: hints } : {}),
       at: this.now(),
     }));
+  }
+
+  /** Returns stored title/annotations for an MCP tool on a configured server, if known. */
+  toolHint(serverName: string, server: McpServerSpec | Json, toolName: string): McpToolHintInput | undefined {
+    const entry = this.get(serverName, server);
+    if (!entry) return undefined;
+    const hint = entry.toolHints?.[toolName];
+    if (hint) return { name: toolName, ...hint };
+    const appTool = entry.tools[toolName];
+    if (!appTool) return undefined;
+    return {
+      name: toolName,
+      ...(appTool.title ? { title: appTool.title } : {}),
+      annotations: { readOnlyHint: appTool.readOnly, destructiveHint: appTool.destructive },
+    };
   }
 
   recordTool(name: string, server: McpServerSpec | Json, definition: unknown): McpAppCatalogEntry | undefined {

@@ -131,7 +131,7 @@ describe("a turn's Email tools", () => {
     const { host } = await fixture();
     const { tools } = await host.handle({ method: "tools/list" }, { botId: "b1", threadId: "t1" }, () => {}) as unknown as { tools: Array<{ name: string; annotations: { readOnlyHint: boolean } }> };
     expect(tools.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name)).toEqual(EMAIL_READ_TOOL_NAMES);
-    expect(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name)).toEqual(["EMAIL_SEND_MESSAGE"]);
+    expect(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name)).toEqual(["EMAIL_SAVE_DRAFT", "EMAIL_SEND_MESSAGE"]);
   });
 
   it("a turn no longer active is refused before anything runs", async () => {
@@ -152,5 +152,56 @@ describe("a turn's Email tools", () => {
     expect(host.prompt({ id: "b", name: "A" })).toContain("me@shop.example");
     expect(host.prompt({ id: "b", name: "A" })).not.toContain(PASSWORD);
     expect(host.prompt({ id: "b", name: "A", composio: false })).toBe("");
+  });
+
+  it("saves drafts via EMAIL_SAVE_DRAFT and enforces the read-and-draft fence on confined threads", async () => {
+    const drafts: Array<Record<string, unknown>> = [];
+    const dataDir = mkdtempSync(join(tmpdir(), "omb-mail-host-fence-")); dirs.push(dataDir);
+    const service = createEmailService({ dataDir, publicOnly: false, guard: openGuard, discover: { fetchText: async () => null, mx: async () => [], srv: async () => [] }, test: { mailbox: (async () => ({ messages: 1 })) as never, sending: (async () => {}) as never } });
+    await service.connect({ address: "me@shop.example", password: PASSWORD });
+    const bot: EmailBot = { id: "b1", name: "Ada", color: "blue" };
+    const { createReadAndDraft, READ_AND_DRAFT_REFUSAL } = await import("../read-and-draft.ts");
+    const drafted: string[] = [];
+    const fence = createReadAndDraft({
+      runFor: (threadId) => (threadId === "t-fenced" ? {
+        id: "r1", routineId: "watch", routineName: "Watch", target: "bot", botId: "b1", runOn: "maus",
+        scheduledFor: 0, status: "running", manual: false, createdAt: 0, threadId: "t-fenced", checkKey: "chk-1", access: "read-and-draft",
+      } : null),
+      adapter: () => undefined,
+      stale: () => false, decide: () => {}, release: () => {},
+      mayDraft: (_key, threadId, to) => threadId === "<t1@x.test>" && to === "ada@x.test" && !drafted.includes(threadId),
+      drafted: (_key, threadId) => drafted.push(threadId),
+    });
+    const host = createEmailHost({
+      service, dataDir, bot: () => bot, inRoom: () => false, appendMessage: () => {}, markOutside: () => {},
+      fence: () => fence,
+      run: {
+        ...ALL_READS,
+        saveDraft: (async (_a: unknown, _g: unknown, input: Record<string, unknown>) => {
+          drafts.push(input);
+          return { messageId: "<d1@shop.example>", mailbox: "Drafts" };
+        }) as never,
+      },
+    });
+
+    const listed = await host.handle({ method: "tools/list" }, { botId: "b1", threadId: "t-fenced" }, () => {}) as { tools: Array<{ name: string }> };
+    expect(listed.tools.map((tool) => tool.name)).not.toContain("EMAIL_SEND_MESSAGE");
+    expect(listed.tools.map((tool) => tool.name)).toContain("EMAIL_SAVE_DRAFT");
+
+    const readRes = await host.handle({ method: "tools/call", params: { name: "EMAIL_LIST_MESSAGES", arguments: {} } }, { botId: "b1", threadId: "t-fenced" }, () => {}) as EmailToolResult;
+    expect(readRes.isError).toBeUndefined();
+    expect(readRes.content[0]!.text).toMatch(/^\[Records from Email/);
+
+    const sendRes = await host.handle({ method: "tools/call", params: { name: "EMAIL_SEND_MESSAGE", arguments: { to: ["ada@x.test"], subject: "Hi", text: "Body" } } }, { botId: "b1", threadId: "t-fenced" }, () => {}) as EmailToolResult;
+    expect(sendRes.isError).toBe(true);
+    expect(sendRes.content[0]!.text).toBe(READ_AND_DRAFT_REFUSAL);
+
+    const draftOk = await host.handle({ method: "tools/call", params: { name: "EMAIL_SAVE_DRAFT", arguments: { thread_id: "<t1@x.test>", to: ["ada@x.test"], subject: "Re: Hi", text: "Thanks" } } }, { botId: "b1", threadId: "t-fenced" }, () => {}) as EmailToolResult;
+    expect(draftOk.isError).toBeUndefined();
+    expect(drafts).toEqual([{ to: ["ada@x.test"], subject: "Re: Hi", text: "Thanks", inReplyTo: "<t1@x.test>" }]);
+
+    const draftTwice = await host.handle({ method: "tools/call", params: { name: "EMAIL_SAVE_DRAFT", arguments: { thread_id: "<t1@x.test>", to: ["ada@x.test"], subject: "Re: Hi", text: "Again" } } }, { botId: "b1", threadId: "t-fenced" }, () => {}) as EmailToolResult;
+    expect(draftTwice.isError).toBe(true);
+    expect(draftTwice.content[0]!.text).toBe(READ_AND_DRAFT_REFUSAL);
   });
 });

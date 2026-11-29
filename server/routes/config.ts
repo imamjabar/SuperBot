@@ -97,6 +97,8 @@ export interface ConfigRouteDeps {
   reloadProviders(before: Record<string, unknown>): Promise<void>;
   broadcast(payload: Record<string, unknown>): void;
   drainQueuedSends(): void;
+  /** Called after budgets change so routines held for weekly allowance can resume. */
+  onBudgetsChanged?(): void;
   /** Postiz: a key is checked at its address before it is saved, and the `postiz` server follows the saved key. */
   postiz?: Pick<Postiz, "configCheck" | "configSaved">;
 }
@@ -622,6 +624,9 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
           broadcast({ kind: "config", ...status });
           if (patch.threads !== undefined) {
             drainQueuedSends();
+          }
+          if (patch.budgets !== undefined) {
+            deps.onBudgetsChanged?.();
           }
           if (mandatoryError) throw mandatoryError;
           return status;

@@ -28,9 +28,9 @@ export function AppEventsSection({ trigger }: { trigger: AppTrigger }) {
             </li>
           );
         })}</ul>}
-      {service?.eventsPerDay && (
+      {(service?.eventsPerDay ?? 0) > 0 && (
         <p className="mt-2 text-micro text-ink-tertiary">
-          {t("automations.app.limit", { count: service.eventsPerDay.toLocaleString(), place: t(service.plan === "cloud" ? "automations.app.placeCloud" : "automations.app.placeDesktop") })}
+          {t("automations.app.limit", { count: service!.eventsPerDay!.toLocaleString(), place: t(service!.plan === "cloud" ? "automations.app.placeCloud" : "automations.app.placeDesktop") })}
         </p>
       )}
     </section>

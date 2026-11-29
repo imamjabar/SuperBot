@@ -1,6 +1,7 @@
 /** Canonical runtime-event shapes, as they ride the live wire and the
  * inspector log. */
 import type { AskQuestion } from "./ask-question.ts";
+import type { McpApprovalToolHint } from "./mcp-tool-hints.ts";
 import type { LiveStep, TurnProgressFields } from "./turn-progress.ts";
 
 export type DriverKind = string;
@@ -163,6 +164,8 @@ export type RuntimeEvent = RuntimeEventBase &
          * permission rules, ACP agents through `allow_always` or the
          * driver's per-session memory. Unset when answers are one-shot. */
         allowSession?: boolean;
+        /** MCP tool annotation title and plain read/write classification for approval cards. */
+        mcpToolHint?: McpApprovalToolHint;
       }
     | {
         type: "request.resolved";

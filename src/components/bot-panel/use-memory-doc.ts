@@ -20,7 +20,9 @@ export function useMemoryDoc(bot: Pick<Bot, "id" | "memoryEnabled" | "busy">): M
 
   const read = async (botId: string, cancelled?: () => boolean) => {
     try {
-      const docs = [await fetchMemoryDoc(botId, MEMORY_INDEX)];
+      const index = await fetchMemoryDoc(botId, MEMORY_INDEX);
+      const unverified = await fetchMemoryDoc(botId, "memory/unverified.md").catch(() => null);
+      const docs = unverified?.exists ? [index, unverified] : [index];
       if (!cancelled?.()) setState({ botId, docs, error: false });
     } catch {
       if (!cancelled?.()) setState({ botId, docs: null, error: true });

@@ -3,11 +3,16 @@
 import type { ServerResponse } from "node:http";
 
 import { botMayWatchApp, type AppEventCatalog } from "../shared/app-triggers.ts";
+import { EMAIL_SLUG } from "../shared/email.ts";
 import type { ConnectorToolGrant } from "../shared/wire.ts";
 import { appEventCatalog, appLabel } from "./app-event-catalog.ts";
-import { brokerClient, type AppTriggerBroker } from "./app-trigger-broker.ts";
+import { BrokerError, type AppTriggerBroker } from "./app-trigger-broker.ts";
 import { AppTriggerRequestService, type AppTriggerRequestStore } from "./app-trigger-requests.ts";
 import { AppTriggerError, AppTriggerManager, type AppTriggerPatch } from "./app-triggers.ts";
+import { DATA_DIR } from "./config.ts";
+import type { EmailGuard } from "./email/client.ts";
+import { createEmailEventBroker } from "./email/event-broker.ts";
+import type { EmailAccount } from "./email/store.ts";
 import type { RosterMember } from "./peer-roster.ts";
 import type { RequestAuth } from "./request-auth.ts";
 import type { RoutineManager } from "./routines.ts";
@@ -24,10 +29,15 @@ type Connected = Record<string, { connected: boolean; accounts: Array<{ id: stri
 
 export interface AppTriggerHostDeps {
   file?: string;
+  dataDir?: string;
   store: AppTriggerRequestStore & { bot(id: string): Bot | null | undefined };
   /** "self-hosted" when the owner saved their own Composio key, which app events do not support. */
   connectionMode: () => "managed" | "self-hosted" | "unavailable";
   connectedApps: () => Promise<Connected>;
+  email?: {
+    store: { list(): readonly EmailAccount[]; get(address: string): EmailAccount | null };
+    guard: EmailGuard;
+  };
   routines: () => RoutineManager;
   webhooks: WebhookManager;
   /** Where webhook addresses start: this computer's receiver, or the workspace's public address. */
@@ -53,18 +63,46 @@ function status(error: unknown): number {
   return error instanceof AppTriggerError ? error.status : typeof (error as { status?: unknown }).status === "number" ? (error as { status: number }).status : 400;
 }
 
+const unavailableBroker: AppTriggerBroker = {
+  triggerTypes: async () => ({}),
+  triggerType: async () => null,
+  create: async () => { throw new BrokerError("App events are unavailable here.", 0); },
+  setEnabled: async () => {},
+  remove: async () => {},
+  inventory: async () => ({ triggers: [], unbound: [], limits: { plan: "desktop", eventsPerDay: 0 }, usage: { eventsToday: 0 } }),
+  poll: async ({ after }) => ({ events: [], cursor: after }),
+  testEvent: async () => { throw new BrokerError("App events are unavailable here.", 0); },
+};
+
 export function createAppTriggerHost(deps: AppTriggerHostDeps) {
-  const broker = deps.broker ?? brokerClient(() => null);
+  const localBroker = !deps.broker && deps.email
+    ? createEmailEventBroker({ dataDir: deps.dataDir ?? DATA_DIR, store: deps.email.store, guard: deps.email.guard })
+    : null;
+  const broker = deps.broker ?? localBroker ?? unavailableBroker;
+  const hasEmail = () => (deps.email?.store.list().length ?? 0) > 0;
   const service = () => {
+    if (hasEmail()) return { available: true as const };
     const mode = deps.connectionMode();
     if (mode === "self-hosted") return { available: false as const, reason: "self-hosted" as const };
     return { available: false as const, reason: "unavailable" as const };
+  };
+  const connectedApps = async (): Promise<Connected> => {
+    const base = await deps.connectedApps().catch(() => ({} as Connected));
+    const accounts = deps.email?.store.list() ?? [];
+    if (!accounts.length) return base;
+    return {
+      ...base,
+      [EMAIL_SLUG]: {
+        connected: true,
+        accounts: accounts.map((account) => ({ id: account.address, alias: account.address, status: "ACTIVE" })),
+      },
+    };
   };
   const manager = new AppTriggerManager({
     file: deps.file,
     broker,
     service,
-    connectedApps: deps.connectedApps,
+    connectedApps,
     botState: deps.botState,
     runs: {
       enqueue: (input) => deps.routines().enqueueWebhook(input),
@@ -78,13 +116,13 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
   const requests = new AppTriggerRequestService({ store: deps.store, triggers: manager, botName: (botId) => deps.store.bot(botId)?.name ?? "the bot" });
 
   const unavailableText = (reason: "self-hosted" | "unavailable") => reason === "self-hosted"
-    ? "App events need SuperBot's connected apps. This server uses its own Composio key, so a bot cannot watch apps here yet: use a schedule that checks the app, or a webhook."
-    : "Connected apps are not set up here, so a bot cannot watch apps yet.";
+    ? "Connect a mailbox under Connected apps (Email) to watch for new mail here. For other Composio apps with your own key, use a schedule or a webhook."
+    : "Connect a mailbox under Connected apps (Email) to watch for new mail here.";
 
   async function catalog(bot: Bot, app?: string, search?: string): Promise<AppEventCatalog> {
     const current = service();
     if (!current.available) return { apps: [], notConnected: [], unavailable: unavailableText(current.reason) };
-    const connected = await deps.connectedApps();
+    const connected = await connectedApps();
     const result = await appEventCatalog({ broker, connected, bot, app, search });
     const wanted = app?.trim().toLowerCase();
     if (wanted && !result.apps.length && connected[wanted]?.connected && !botMayWatchApp(bot, wanted)) {
@@ -211,9 +249,9 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     submit,
     undo: (args: { botId: string; threadId: string; requestId: string }) => requests.undo(args),
     isApp: (id: string) => manager.get(id) !== null,
-    start: () => manager.start(),
-    stop: () => manager.stop(),
-    /** Access to the service changed (the desktop handed its token over, or a Cloud registered). */
-    wake: () => manager.wake(),
+    start: () => { localBroker?.start(); manager.start(); },
+    stop: async () => { await localBroker?.stop(); await manager.stop(); },
+    /** Access to the service changed (a mailbox connected/disconnected, or a Cloud registered). */
+    wake: () => { localBroker?.sync(); manager.wake(); },
   };
 }

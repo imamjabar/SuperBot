@@ -74,7 +74,7 @@ function railKeepsItsSize() {
 if (typeof window !== "undefined") {
   for (const type of ["resize", "DOMContentLoaded"]) window.addEventListener(type, () => { leaveRailRoom(); railKeepsItsSize(); });
 }
-const REMOTE_SAFE = new Set(["platform", "app", "getCapabilities", "onCapabilitiesChanged", "applySkin", "setUnreadCount", "permStatus", "workspaces", "rail", "desktopNotices", "desktopNotifications", "desktopAnalytics", "desktopLanguage", "windowControls", "onOpenAppSettings", "windowFrame"]);
+const REMOTE_SAFE = new Set(["platform", "app", "getCapabilities", "onCapabilitiesChanged", "applySkin", "setUnreadCount", "setBotsWorking", "onQuitGuardHint", "permStatus", "workspaces", "rail", "desktopNotices", "desktopNotifications", "desktopAnalytics", "desktopLanguage", "windowControls", "onOpenAppSettings", "windowFrame"]);
 function updaterOffered() {
   try { return ipcRenderer.sendSync("update:offered") === true; } catch { return false; }
 }
@@ -331,6 +331,12 @@ const bridge = {
     return () => chatLinkListeners.delete(cb);
   },
   setUnreadCount: (count) => ipcRenderer.send("desktop:unread-count", count),
+  setBotsWorking: (working) => ipcRenderer.send("desktop:bots-working", working === true),
+  onQuitGuardHint: (cb) => {
+    const handler = (_event, state) => cb(state);
+    ipcRenderer.on("desktop:quit-guard-hint", handler);
+    return () => ipcRenderer.removeListener("desktop:quit-guard-hint", handler);
+  },
   desktopViewer: {
     open: (url, title, contextId) => ipcRenderer.invoke("desktop-viewer:open", url, title, contextId),
     close: (contextId) => ipcRenderer.invoke("desktop-viewer:close", contextId),

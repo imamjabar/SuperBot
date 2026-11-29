@@ -6,8 +6,11 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { allowsTool, canUseMcpServer, parseToolScope, type ToolIdentity } from "../../shared/tool-scope.ts";
 import { ASK_USER_TOOL, formatQuestionAnswers, MAX_OPTIONS, MAX_QUESTIONS, parseAskQuestions } from "../../shared/ask-question.ts";
+import { extractMcpAnnotations, mcpApprovalHint, shouldSkipMcpApproval, type McpToolAnnotations } from "../../shared/mcp-tool-hints.ts";
+import { compileMcpValidator, repairMcpArguments } from "../mcp-arguments.ts";
 import { CALL_TOOL, directoryCallTarget, isDirectoryTool } from "../mcp-directory.ts";
 import { REMOTE_MCP_STARTUP_MS } from "../mcp-http.ts";
+import { isReadOnlyInTestRun, testRunStubMcpResult } from "../test-run-stub.ts";
 import { AGENTS_TOOL_TIMEOUT_SECONDS } from "./agents-tool-limit.ts";
 
 interface McpServerDef {
@@ -26,12 +29,16 @@ interface McpConfig {
   approvalMode?: string;
   /** Register the ask_user tool: the driver sets it when the turn may ask. */
   askUser?: boolean;
+  /** Routine test run: stub non-read-only MCP/connector tools locally. */
+  testRun?: boolean;
 }
 
 interface McpTool {
   name: string;
+  title?: string;
   description?: string;
   inputSchema?: unknown;
+  annotations?: unknown;
 }
 
 interface McpTextContent {
@@ -686,6 +693,9 @@ export default async function (pi: PiExtensionApi): Promise<void> {
       const directoryTool = def.directory === true && isDirectoryTool(toolName);
       if (scope !== undefined && !directoryTool && !allowsTool(scope, identity)) continue;
       const name = allocateToolName(serverName, toolName, used);
+      const annotations: McpToolAnnotations | undefined = extractMcpAnnotations(tool.annotations);
+      const toolTitle = typeof tool.title === "string" && tool.title.trim() ? tool.title.trim() : undefined;
+      const validator = tool.inputSchema !== undefined ? compileMcpValidator(tool.inputSchema) : null;
       try {
         const parameters = toTypebox(tool.inputSchema);
         pi.registerTool({
@@ -700,19 +710,28 @@ export default async function (pi: PiExtensionApi): Promise<void> {
                 (directoryTool && toolName === CALL_TOOL ? (params as { arguments?: unknown } | undefined)?.arguments : params) ?? {})))) {
               throw new Error("Tool selection excludes this tool");
             }
+            const callArgs = directoryTool && toolName === CALL_TOOL ? (params as { arguments?: unknown } | undefined)?.arguments : params;
+            if (config.testRun === true && target !== undefined && def.scope !== "local-computer" && serverName !== "agents" && serverName !== "browser") {
+              if (!isReadOnlyInTestRun({ name: target, annotations, connector: serverName === "composio" || serverName === "email" || serverName === "highlevel" })) {
+                return { content: testRunStubMcpResult(target, callArgs).content, details: {} };
+              }
+            }
+            const skipCustomAsk = def.scope === "custom" && target !== undefined && shouldSkipMcpApproval({ name: target, annotations });
             // Host tools ask first through pi's native card (ctx.ui.confirm → extension_ui_request).
-            if (gated && target !== undefined) {
-              const shown = target;
-              const detail = summarizeParams(directoryTool && toolName === CALL_TOOL ? (params as { arguments?: unknown } | undefined)?.arguments : params);
+            if (gated && !skipCustomAsk && target !== undefined) {
+              const hint = def.scope === "custom" ? mcpApprovalHint({ name: target, title: toolTitle, annotations }) : undefined;
+              const shown = hint ? `${hint.title} (${hint.label})` : target;
+              const detail = summarizeParams(callArgs);
               const allowed = await ctx.ui.confirm(
-                def.scope === "local-computer" ? `Allow ${shown} on your computer?` : `Allow ${serverName}:${shown}?`,
-                detail || `Run ${serverName}:${shown}`,
+                def.scope === "local-computer" ? `Allow ${shown} on your computer?` : `Allow ${serverName}: ${shown}?`,
+                detail || `Run ${serverName}:${target}`,
               );
               if (!allowed) {
                 return { content: [{ type: "text", text: "Blocked by the user." }], details: {} };
               }
             }
-            const res = await client.callTool(toolName, params, signal);
+            const repaired = !directoryTool && tool.inputSchema !== undefined ? repairMcpArguments(params, tool.inputSchema, validator).args : params;
+            const res = await client.callTool(toolName, repaired, signal);
             if (res.isError) {
               const message = res.content
                 .filter((item): item is { type: "text"; text: string } => item.type === "text")

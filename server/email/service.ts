@@ -6,7 +6,7 @@ import { boxRefusal } from "../bot-box/egress-gate.ts";
 import { resolveTarget } from "../browser/egress/gate.ts";
 import { secretForms } from "../login-store.ts";
 import { HELD_SECRET_MASK } from "../redact.ts";
-import { EmailError, openGuard, pinned, testMailbox, testSending, type EmailGuard } from "./client.ts";
+import { EmailError, openGuard, pinned, saveDraft as saveImapDraft, testMailbox, testSending, type DraftInput, type EmailGuard } from "./client.ts";
 import { discoverMailServers, liveDiscoverDeps, type DiscoverDeps, type MailCandidates } from "./discover.ts";
 import { EmailStore, MAX_EMAIL_ACCOUNTS, parseEmailAccount, type EmailAccount, type EmailServer } from "./store.ts";
 
@@ -147,6 +147,10 @@ export function createEmailService(deps: EmailServiceDeps) {
     disconnect(address: string): EmailStatus {
       store.remove(address);
       return status();
+    },
+
+    saveDraft(account: EmailAccount, input: DraftInput): Promise<{ messageId: string; mailbox: string }> {
+      return saveImapDraft(account, guard, input);
     },
 
     /** A mailbox that moved from the person's computer, with its password; My Cloud keeps one of its own at that address. */

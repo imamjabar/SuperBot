@@ -1,10 +1,12 @@
 // A turn's memory writes wait here until the turn succeeds; held in this process only, so a restart drops them.
 import { join } from "node:path";
 
-import { lineFactIdentity, notebookIdentities, passageMatcher } from "./memory-entries.ts";
-import { botMemoryUpdate, memoryUpdateOf, preferenceToSave, withoutMentions, type BotMemoryResult, type MemoryUpdateBody, type PreferenceTarget } from "./memory-forget.ts";
 import type { AboutMe } from "./about-me.ts";
-import { appendMemoryLog, currentMemoryNotes, planMemoryLog, planMemoryUpdate, readMemoryText, workspaceDir, type MemoryLogResult } from "./workspace.ts";
+import { isMemoryDate, lineFactIdentity, notebookIdentities, passageMatcher } from "./memory-entries.ts";
+import { botMemoryUpdate, memoryUpdateOf, preferenceToSave, withoutMentions, type BotMemoryResult, type MemoryUpdateBody, type PreferenceTarget } from "./memory-forget.ts";
+import { mergeTopicText } from "./memory-topics.ts";
+import { evaluateMemoryTrust, LOW_TRUST_TOPIC, MEMORY_INJECTION_ERROR, recordBlockedMemoryDecision, type TaintKind } from "./memory-trust.ts";
+import { appendMemoryLog, currentMemoryNotes, memoryEntry, planMemoryLog, planMemoryUpdate, readMemoryText, workspaceDir, writeMemoryTopic, type MemoryLogResult } from "./workspace.ts";
 
 /** Runs a write the way the caller's route does, for example as the owner's trusted write. */
 export type MemoryWriter = <T>(write: () => T) => T;
@@ -19,6 +21,15 @@ interface StagedWrite {
 class MemoryStage {
   private readonly writes: StagedWrite[] = [];
   private readonly notesByLayer = new Map<string, string>();
+  private readonly taints = new Set<TaintKind>();
+
+  taint(kind: TaintKind): void {
+    this.taints.add(kind);
+  }
+
+  taintSources(): TaintKind[] {
+    return [...this.taints];
+  }
 
   /** The layer's MEMORY.md as this turn sees it: what is on disk with this turn's staged changes. */
   notes(layer: string): string {
@@ -68,12 +79,19 @@ export type { MemoryStage };
 const stages = new Map<string, MemoryStage>();
 
 /** A thread runs one turn at a time: what an earlier turn left unsettled is dropped, never saved by this one. */
-export function openMemoryStage(threadId: string): void {
-  stages.set(threadId, new MemoryStage());
+export function openMemoryStage(threadId: string, initialTaint?: readonly TaintKind[]): void {
+  const stage = new MemoryStage();
+  for (const kind of initialTaint ?? []) stage.taint(kind);
+  stages.set(threadId, stage);
 }
 
 export function memoryStage(threadId: string): MemoryStage | undefined {
   return stages.get(threadId);
+}
+
+export function markMemoryStageTainted(threadId: string, kind: TaintKind | null | undefined): void {
+  if (!kind) return;
+  stages.get(threadId)?.taint(kind);
 }
 
 /** Saves the thread's staged writes when its turn succeeded and drops them otherwise; each stage settles once. */
@@ -84,13 +102,29 @@ export function settleMemoryStage(threadId: string, succeeded: boolean): number 
   return succeeded ? stage.commit() : 0;
 }
 
+export interface StageMemoryTrustContext {
+  threadId?: string;
+  botId?: string;
+  botName?: string;
+  personMessages?: readonly string[];
+  dataDir?: string;
+}
+
+function readTopicSafe(layer: string, name: string): string | null {
+  try {
+    return readMemoryText(join(workspaceDir(layer), "memory", name));
+  } catch {
+    return null;
+  }
+}
+
 /** memory_update in a live turn: answered now from the staged view, written when the turn succeeds. forget is not
  * staged: it removes at once and drops the staged notes it names. */
 export function stageBotMemoryUpdate(
   stage: MemoryStage,
   layer: string,
   body: MemoryUpdateBody,
-  opts: { source: string; aboutMe: Pick<AboutMe, "forget"> | null; prefer?: PreferenceTarget | null },
+  opts: { source: string; aboutMe: Pick<AboutMe, "forget"> | null; prefer?: PreferenceTarget | null } & StageMemoryTrustContext,
   write: MemoryWriter = (change) => change(),
 ): BotMemoryResult {
   if (body.action === "forget") {
@@ -98,6 +132,45 @@ export function stageBotMemoryUpdate(
     const mentions = passageMatcher(typeof body.oldText === "string" ? body.oldText : "");
     if (!result.ok || !("forgotten" in result) || !mentions) return result;
     return { ...result, forgotten: [...result.forgotten, ...stage.forget(layer, mentions)] };
+  }
+  const text = typeof body.text === "string" ? body.text : "";
+  if (body.action !== "remove" && text.trim()) {
+    const trust = evaluateMemoryTrust({ text, taintSources: stage.taintSources(), personMessages: opts.personMessages ?? [] });
+    if (trust.action === "block") {
+      recordBlockedMemoryDecision({ dataDir: opts.dataDir, threadId: opts.threadId, botId: opts.botId ?? layer, botName: opts.botName, tool: "memory_update", text, rule: trust.match.rule });
+      return { ok: false, code: "invalid", error: MEMORY_INJECTION_ERROR };
+    }
+    if (trust.trust === "low") {
+      if (body.action === "replace" || body.action === "supersede") {
+        return { ok: false, code: "invalid", error: "This turn read untrusted external content; unconfirmed facts cannot overwrite always-loaded memory." };
+      }
+      if (body.until !== undefined && !isMemoryDate(body.until)) {
+        return { ok: false, code: "invalid", error: "until is a YYYY-MM-DD date, the last day the fact holds, and goes with append or supersede." };
+      }
+      const now = new Date();
+      const entry = memoryEntry(text, {
+        source: opts.source,
+        now,
+        ...(typeof body.until === "string" ? { until: body.until } : {}),
+        lowTrust: trust.mark,
+      });
+      stage.add({
+        layer,
+        text,
+        commit: () => {
+          write(() => {
+            const current = readTopicSafe(layer, LOW_TRUST_TOPIC);
+            if (notebookIdentities(current ?? "").has(lineFactIdentity(entry))) return;
+            writeMemoryTopic(layer, LOW_TRUST_TOPIC, mergeTopicText(current, {
+              title: "Unverified external notes",
+              aliases: ["external", "web", "email"],
+              lines: [entry],
+            }));
+          });
+        },
+      });
+      return { ok: true, truncated: false, entry, moved: [] };
+    }
   }
   const staged = { ...opts, now: new Date() };
   const commit = () => {
@@ -140,8 +213,24 @@ function loggedToday(layer: string, file: string, line: string): boolean {
 }
 
 /** memory_log in a live turn: the line it will add, written when the turn succeeds. */
-export function stageMemoryLog(stage: MemoryStage, layer: string, text: string, opts: { source: string }, write: MemoryWriter = (change) => change()): MemoryLogResult {
-  const staged = { ...opts, now: new Date() };
+export function stageMemoryLog(
+  stage: MemoryStage,
+  layer: string,
+  text: string,
+  opts: { source: string } & StageMemoryTrustContext,
+  write: MemoryWriter = (change) => change(),
+): MemoryLogResult {
+  if (typeof text === "string" && text.trim()) {
+    const trust = evaluateMemoryTrust({ text, taintSources: stage.taintSources(), personMessages: opts.personMessages ?? [] });
+    if (trust.action === "block") {
+      recordBlockedMemoryDecision({ dataDir: opts.dataDir, threadId: opts.threadId, botId: opts.botId ?? layer, botName: opts.botName, tool: "memory_log", text, rule: trust.match.rule });
+      return { ok: false, code: "invalid", error: MEMORY_INJECTION_ERROR };
+    }
+    if (trust.trust === "low" && trust.mark) {
+      text = `${text.trim()}${trust.mark}`;
+    }
+  }
+  const staged = { source: opts.source, now: new Date() };
   const plan = planMemoryLog(text, staged);
   if (!plan.ok) return plan;
   stage.add({

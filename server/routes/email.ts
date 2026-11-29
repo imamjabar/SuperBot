@@ -17,7 +17,7 @@ const body = z.object({
 
 const ACCOUNT = /^\/api\/email\/accounts\/([^/]{3,960})$/u;
 
-export function createEmailRoutes(deps: { service: EmailService }): RouteHandler {
+export function createEmailRoutes(deps: { service: EmailService; onChange?: () => void }): RouteHandler {
   const { service } = deps;
   return async ({ req, res, path, method, auth, json, readBody }) => {
     if (path !== "/api/email" && !path.startsWith("/api/email/")) return PASS;
@@ -30,10 +30,15 @@ export function createEmailRoutes(deps: { service: EmailService }): RouteHandler
       const parsed = body.safeParse(await readBody(req, 20_480));
       if (!parsed.success) return json(res, 400, { error: "Enter your email address and password." });
       const answer = await service.connect(parsed.data);
+      if (answer.ok) deps.onChange?.();
       return json(res, 200, answer);
     }
     const one = ACCOUNT.exec(path);
-    if (one && method === "DELETE") return json(res, 200, service.disconnect(decodeURIComponent(one[1]!)));
+    if (one && method === "DELETE") {
+      const next = service.disconnect(decodeURIComponent(one[1]!));
+      deps.onChange?.();
+      return json(res, 200, next);
+    }
     return json(res, 404, { error: "not found" });
   };
 }

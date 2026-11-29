@@ -74,6 +74,9 @@ import { useLiveToolIds } from "@/hooks/use-live-tool-ids";
 import { roomNeedsSetup } from "@/lib/room-setup";
 import { useComposerDockPad } from "@/lib/composer-dock";
 import { GlassBar, GlassScrollFrame } from "./GlassScrollFrame";
+import { PullToRefreshIndicator, usePullToRefresh } from "./PullToRefresh";
+import { TouchReplyIndicator, TouchTimeGutter } from "./TouchMessageChrome";
+import { useTranscriptGestures } from "@/hooks/use-transcript-gestures";
 import { awaitedMemberId, showWorkingDots } from "@/lib/turn-tail";
 import { turnNowPhrases } from "@/lib/live-activity"; import { useTurnLive } from "@/state/turn-status";
 import { splitTranscriptAttachments } from "@/lib/composer-attachments";
@@ -81,7 +84,7 @@ import { useTranscriptViewport } from "@/hooks/use-transcript-viewport";
 import { useUnreadDivider } from "@/hooks/use-unread-divider";
 import { unreadMessageIds } from "@/lib/unread-divider";
 import { NewMessagesDivider } from "./NewMessagesDivider";
-import { appendDraftAttachments, useReplyDraft } from "@/lib/drafts";
+import { appendDraftAttachments, useReplyDraft } from "@/lib/drafts"; import { AskSelectionPill } from "./AskSelectionPill"; import { OutboxChatRows } from "./OutboxUI";
 import { citationPreviewText, splitTranscriptCitations, type CitationAttachment } from "@/lib/citations";
 import { highlightCitationSource } from "@/lib/citations-dom";
 import { latestFailure, latestReply, type TranscriptSnapshot } from "@/lib/transcript-announcer";
@@ -191,9 +194,10 @@ function RoomTextMessage({
     </MessageActions>
   );
   return (
-    <div {...{ [MESSAGE_ROW]: "" }} className={cn("group flex w-full flex-col", user ? "items-end" : "items-start")}>
+    <div {...{ [MESSAGE_ROW]: "" }} data-swipe-reply-id={m.id} data-swipe-reply-side={user ? "outgoing" : "incoming"} className={cn("group relative flex w-full flex-col", user ? "items-end" : "items-start")}>
       {speaker && <div className="mb-0.5 px-1 text-caption font-medium text-ink-secondary">{speaker}</div>}
-      <div className={cn("relative flex w-full items-end gap-1.5", user ? "justify-end" : "justify-start")}>
+      <TouchReplyIndicator /><TouchTimeGutter at={m.at} />
+      <div data-message-slide="" className={cn("relative flex w-full items-end gap-1.5", user ? "justify-end" : "justify-start")}>
         {user && (
           <MessageActions side="user" menu={userMessageMenu({ messageId: m.id, pin })} press={{ onReply: () => onReply(m), copy: display }}>
             <ReplyAction onReply={() => onReply(m)} />
@@ -869,14 +873,14 @@ function RoomSetup({ group, members }: { group: Group; members: Bot[] }) {
   );
 }
 export function GroupView({ group }: { group: Group }) {
-  const { state, dispatch } = useStore();
+  const { state, dispatch, refreshSnapshot } = useStore();
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const composerDockRef = useRef<HTMLDivElement>(null);
   const composerDock = useComposerDockPad(composerDockRef);
   const [folderOpen, setFolderOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
-  const { replyTo, selectReply, clearReply, consumeReply, restoreReply } = useReplyDraft(
+  const { replyTo, replyQuote, selectReply, clearReply, consumeReply, restoreReply } = useReplyDraft(
     group.threadId,
     `group:${group.id}:${group.threadId}`,
     group.messages,
@@ -986,6 +990,9 @@ export function GroupView({ group }: { group: Group }) {
     hasMore: group.hasMore,
   });
   const unreadDivider = useUnreadDivider({ threadId: group.threadId, messages: group.messages, following });
+  const groupMessagesRef = useRef(group.messages); groupMessagesRef.current = group.messages;
+  useTranscriptGestures({ scrollRef, transcriptRef, onReplyById: useCallback((id: string) => { const target = groupMessagesRef.current.find((m) => m.id === id); if (target) selectReply(target); }, [selectReply]) });
+  const pullRefresh = usePullToRefresh({ scrollRef, onRefresh: refreshSnapshot });
 
   useEffect(() => setFolderOpen(false), [group.id]);
   useEffect(() => setMembersOpen(false), [group.id]);
@@ -1074,7 +1081,7 @@ export function GroupView({ group }: { group: Group }) {
         );
       })()}
       </GlassBar>
-
+      <PullToRefreshIndicator state={pullRefresh} underGlassTop />
       <div
         ref={scrollRef}
         className="glass-scroller h-full overflow-x-hidden overflow-y-auto px-5 [overflow-anchor:none]"
@@ -1164,7 +1171,7 @@ export function GroupView({ group }: { group: Group }) {
               since={speaker ? group.turnStartedAt ?? null : null}
             />
           )}
-          <RoomQueueList group={group} members={members} />
+          <OutboxChatRows threadId={group.threadId} simple={!advancedMode} /><RoomQueueList group={group} members={members} />
           {threadSpeaker && !group.dm && members.length > 1 && !group.holds?.[threadSpeaker.id] && (
             <div className="flex justify-start pl-12">
               <button
@@ -1195,11 +1202,12 @@ export function GroupView({ group }: { group: Group }) {
         group={group}
         members={members}
         locked={setupPending}
-        replyTo={replyTo}
+        replyTo={replyTo} replyQuote={replyQuote}
         onClearReply={clearReply}
         onConsumeReply={consumeReply}
         onRestoreReply={restoreReply}
       />
+      <AskSelectionPill viewportRef={scrollRef} onAsk={(id, text) => { const target = groupMessagesRef.current.find((m) => m.id === id); if (target) selectReply(target, text); }} />
       <CitationSelectionToolbar
         key={`${group.id}:${group.threadId}`}
         viewportRef={scrollRef}

@@ -1,11 +1,30 @@
 // A routine as a person, a bot or an import asked for it, checked and cleaned before RoutineManager keeps it.
 import { runsOnce } from "../shared/limit-reset.ts";
+import type { RoutineProbeConfig } from "../shared/routines.ts";
 import { cleanAttachments, cleanTimeoutMinutes } from "./routine-attachments.ts";
 import { loadChecks } from "./routine-load.ts";
+import { PROBE_KINDS } from "./routine-probes.ts";
 import { cleanSchedule } from "./routine-schedules.ts";
 import type { Routine, RoutineInput } from "./routines.ts";
 const GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/;
 const GITHUB_BRANCH = /^[\w./-]{1,100}$/;
+
+export function cleanProbe(value: RoutineInput["probe"]): RoutineProbeConfig | undefined {
+  if (value == null) return undefined;
+  if (typeof value !== "object") throw new Error("Enter an http or https URL to watch");
+  const rawUrl = typeof value.url === "string" ? value.url.trim() : "";
+  if (!rawUrl || rawUrl.length > 2048) throw new Error("Enter an http or https URL to watch");
+  let parsed: URL;
+  try { parsed = new URL(rawUrl); } catch { throw new Error("Enter an http or https URL to watch"); }
+  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password) {
+    throw new Error("Enter an http or https URL without credentials");
+  }
+  const selector = typeof value.selector === "string" ? value.selector.trim() : undefined;
+  if (selector !== undefined && (selector.length > 256 || /[\r\n\0]/.test(selector))) {
+    throw new Error("Choose a valid CSS selector");
+  }
+  return { url: rawUrl, ...(selector ? { selector } : {}) };
+}
 
 export function cleanGithub(value: RoutineInput["github"]): { repo: string; branch?: string } | undefined {
   if (value == null) return undefined;
@@ -50,9 +69,13 @@ export function sanitizeInput(input: RoutineInput, after: number): Omit<Routine,
   const schedule = cleanSchedule(input.schedule, after);
   const asked = Array.isArray(input.checks) && input.checks.length === 0 ? null : input.checks;
   const checks = asked == null ? undefined : loadChecks(asked);
-  if (asked != null && (!checks || checks.length !== new Set(asked).size)) throw new Error("Choose checks from calendar, mail, runs and github");
+  if (asked != null && (!checks || checks.length !== new Set(asked).size)) throw new Error("Choose checks from calendar, mail, runs, github, page, feed and price");
   const github = cleanGithub(input.github);
   if (checks?.includes("github") && !github?.repo) throw new Error("Choose a GitHub repository like owner/repo");
+  const probe = cleanProbe(input.probe);
+  if (checks?.some((check) => (PROBE_KINDS as readonly string[]).includes(check)) && !probe?.url) {
+    throw new Error("Enter an http or https URL to watch");
+  }
   if (checks && (target !== "bot" || runsOnce(schedule))) throw new Error("Checks need a bot routine that repeats");
   if (input.access != null && input.access !== "read-and-draft") throw new Error("Choose read-and-draft access or none");
   if (input.deliver != null && (input.deliver !== "brief" || target !== "bot")) throw new Error("Only a bot routine can deliver to the brief");
@@ -73,6 +96,7 @@ export function sanitizeInput(input: RoutineInput, after: number): Omit<Routine,
     ...(input.runOnStartup === true && !runsOnce(schedule) ? { runOnStartup: true } : {}),
     ...(checks ? { checks } : {}),
     ...(github ? { github } : {}),
+    ...(probe ? { probe } : {}),
     ...(input.access === "read-and-draft" ? { access: "read-and-draft" as const } : {}),
     ...(input.deliver === "brief" ? { deliver: "brief" as const } : {}),
   };

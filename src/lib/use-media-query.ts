@@ -25,3 +25,6 @@ export const PHONE_LAYOUT = "(max-width: 767.98px)";
 
 /** Below Tailwind's sm breakpoint. */
 export const BELOW_SM = "(max-width: 639.98px)";
+
+/** Touch-primary devices without hover (phones and tablets). */
+export const TOUCH_DEVICE = "(hover: none) and (pointer: coarse)";

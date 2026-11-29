@@ -127,6 +127,8 @@ export interface BriefFacts {
   routines: BriefRow[];
   /** From the nightly dream: suggestions, never news, so they are left out of what notifies. */
   ideas?: BriefRow[];
+  /** Open, due-today and overdue commitments from bots' memory/commitments.md. */
+  commitments?: BriefRow[];
   /** The morning brief's first line: what was done while the person was away, already in their words. */
   overnight?: string;
 }
@@ -179,12 +181,14 @@ export function briefCard(facts: BriefFacts): BuiltCard {
   const importantRows = important.map((email) => emailRow(email, w));
   const waitingNotice = waiting ? [caption(waiting)] : [];
   const routineRows = facts.routines.map((row) => rowBeside(row.text, row.note, [...pageButton(row.page, w), ...openButton(row.open, w)]));
+  const commitmentRows = (facts.commitments ?? []).map((row) => rowBeside(row.text, row.note, openButton(row.open, w)));
   const ideaRows = (facts.ideas ?? []).map((row) => rowBeside(row.text, row.note, []));
   const children: Node[] = [
     ...(facts.overnight ? [{ type: "Text", value: clip(facts.overnight, BRIEF_TEXT.note * 2), weight: "medium" }] : []),
     ...(facts.intro ? [caption(w.intro)] : []),
     ...section(w.needsYou, needRows, w, w.nothingNeedsYou),
     ...(facts.meetings === null ? [] : section(w.yourDay, meetingRows, w, w.noMoreMeetings)),
+    ...(commitmentRows.length ? section(w.commitments, commitmentRows, w) : []),
     ...(importantRows.length || waitingNotice.length ? section(w.importantEmails, importantRows, w, undefined, waitingNotice) : []),
     ...(routineRows.length ? section(w.routines, routineRows, w) : []),
     ...(ideaRows.length ? section(w.ideas, ideaRows, w) : []),
@@ -192,6 +196,7 @@ export function briefCard(facts: BriefFacts): BuiltCard {
   const parts = [
     needRows.length && w.summary.needs(needRows.length),
     facts.meetings && facts.meetings.length && w.summary.meetings(facts.meetings.length),
+    commitmentRows.length && w.summary.commitments(commitmentRows.length),
     important.length && w.summary.emails(important.length),
     facts.routines.length && w.summary.routines(facts.routines.length),
     ideaRows.length && w.summary.ideas(ideaRows.length),

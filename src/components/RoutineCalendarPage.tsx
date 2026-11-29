@@ -35,7 +35,7 @@ import {
 import { BotAvatar } from "@/components/Avatar";
 import { useBotEditor } from "./bot-settings/BotEditorContext";
 import { pathForFile } from "@/components/ComposerAttachments";
-import { ResultsDestination } from "@/components/routines/ResultsDestination";
+import { ResultsDestination } from "@/components/routines/ResultsDestination"; import { initialProbeSelection, isProbeDraftInvalid, ProbeCheckFields, probePatchForSave, type ProbeSelection } from "@/components/routines/ProbeCheckFields";
 import { CronScheduleFields, CronSchedulePreview } from "@/components/routines/CronScheduleFields";
 import { cronChoiceFor, cronDraftFor, cronEditorValue, isCronChoice, type CronChoice } from "@/components/routines/cron-editor";
 import { partlyDone, routineRunLabel, routineRunsOn, routineRunTime, routineScheduleState } from "@/lib/routine-display";
@@ -330,6 +330,7 @@ export function EventEditor({
   const [overlap, setOverlap] = useState<"skip" | "queue">(existingRoutine?.overlap ?? "skip");
   const [continuity, setContinuity] = useState(Boolean(existingRoutine?.continuity));
   const [runOnStartup, setRunOnStartup] = useState(Boolean(existingRoutine?.runOnStartup));
+  const [probeKind, setProbeKind] = useState<ProbeSelection>(() => initialProbeSelection(existingRoutine?.checks)); const [probeUrl, setProbeUrl] = useState(existingRoutine?.probe?.url ?? ""); const [probeSelector, setProbeSelector] = useState(existingRoutine?.probe?.selector ?? "");
   const [recurrence, setRecurrence] = useState<RecurrenceChoice>(seed.limitReset ? "limit_reset" : recurrenceFor(schedule, initialAt));
   const [limitReset, setLimitReset] = useState<LimitResetChoice>(schedule.type === "limit_reset" ? schedule : { engine: seed.limitReset?.engine ?? "", repeat: "once" });
   const [cronDraft, setCronDraft] = useState(() => cronDraftFor(schedule.type === "cron" ? schedule : undefined, initialAt));
@@ -504,6 +505,7 @@ export function EventEditor({
           continuity: routineTarget === "bot" && recurrence !== "none" && continuity,
           runOnStartup: recurrence !== "none" && runOnStartup,
           attachments: routineTarget === "room-goal" ? [] : attachments as RoutineContextAttachment[],
+          ...probePatchForSave(existingRoutine?.checks, probeKind, probeUrl, probeSelector, routineTarget === "bot" && recurrence !== "none"),
           ...(routineTarget === "bot" ? { resultsThreadId } : {}),
         };
         const response = await editorRequest(existingRoutine ? `/api/routines/${existingRoutine.id}` : "/api/routines", { method: existingRoutine ? "PATCH" : "POST", body: JSON.stringify(input) });
@@ -546,7 +548,7 @@ export function EventEditor({
     && !intervalDaysInvalid
     && !intervalWindowInvalid
     && !intervalEndInvalid
-    && !cron?.error,
+    && !cron?.error && !isProbeDraftInvalid(probeKind, probeUrl, kind === "routine" && routineTarget === "bot" && recurrence !== "none"),
   );
   const canSwitchKind = !routinesOnly && !existingRoutine && !existingCall && !lockedBotId;
   const advanced = useAdvancedMode() && !plain;
@@ -556,7 +558,7 @@ export function EventEditor({
     || runOn === "cloud"
     || timeoutMinutes != null
     || runOnStartup
-    || overlap === "queue");
+    || overlap === "queue" || Boolean(probeKind));
 
   useModalDialog(dialogRef, onClose);
 
@@ -961,7 +963,7 @@ export function EventEditor({
             <FileText size={18} className="mt-2.5 shrink-0 text-ink-secondary" />
             <textarea value={description} onChange={(event) => setDescription(event.target.value)} rows={5} aria-label={t("routines.editor.descriptionLabel")} placeholder={isRoomGoal ? "What should the team accomplish?" : kind === "routine" ? (advanced ? "Add instructions for the bot" : t("routines.editor.instructionsPlaceholder")) : "Add description or agenda"} className="min-w-0 flex-1 resize-y rounded-xl border border-hairline/50 bg-inset px-3.5 py-3 text-small leading-relaxed text-ink outline-none placeholder:text-ink-tertiary focus:border-accent" />
           </div>
-          {continuityControl}
+          {continuityControl}{kind === "routine" && !isRoomGoal && recurrence !== "none" && <ProbeCheckFields kind={probeKind} url={probeUrl} selector={probeSelector} onKindChange={setProbeKind} onUrlChange={setProbeUrl} onSelectorChange={setProbeSelector} indented={advanced} />}
 
           {advanced && attachmentsRow}
 

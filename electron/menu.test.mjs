@@ -66,6 +66,16 @@ describe("buildApplicationMenu", () => {
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
 
+  it("macOS app menu wires Quit with Command+Q to onQuit and preserves triggeredByAccelerator", () => {
+    const onQuit = vi.fn();
+    const template = build("darwin", { onQuit });
+    const item = template[0].submenu.find((entry) => entry.id === "quit");
+    expect(item).toMatchObject({ label: "Quit SuperBot", accelerator: "Command+Q" });
+    item.click({}, undefined, { triggeredByAccelerator: true });
+    item.click({}, undefined, { triggeredByAccelerator: false });
+    expect(onQuit.mock.calls).toEqual([[{ triggeredByAccelerator: true }], [{ triggeredByAccelerator: false }]]);
+  });
+
   it.each(["linux", "win32"])("does not add an app menu on %s", (platform) => {
     const template = build(platform);
     expect(template[0].role).toBe("fileMenu");

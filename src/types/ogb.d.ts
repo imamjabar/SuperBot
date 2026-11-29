@@ -335,6 +335,10 @@ const __APP_VERSION__: string;
       onOpenAppSettings?(cb: (section?: "organization") => void): () => void;
       /** Updates the native Dock/taskbar unread indicator. */
       setUnreadCount?(count: number): void;
+      /** Tells the desktop shell whether any bot turn is actively running, for the macOS ⌘Q guard. */
+      setBotsWorking?(working: boolean): void;
+      /** Receives show/hide updates for the in-window ⌘Q confirmation pill. */
+      onQuitGuardHint?(cb: (state: { visible: boolean; message?: string; durationMs?: number }) => void): () => void;
       /** Opens a live desktop as a sandboxed window owned by SuperBot. */
       desktopViewer?: {
         open(url: string, title: string, contextId: string): Promise<boolean>;

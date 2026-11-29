@@ -33,6 +33,7 @@ afterEach(() => {
   root?.unmount();
   root = null;
   document.body.innerHTML = "";
+  sessionStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -81,14 +82,22 @@ describe("lazyScreen", () => {
   });
 
   // What Chromium does: the first import() fails, and every later one rejects from the module map without fetching
-  // again.
-  it("a chunk that keeps failing shows a reload notice for that screen only, and logs it", async () => {
+  // again. The first stale-chunk open reloads once; a second failure within 60 s shows the manual reload notice.
+  it("reloads once on a stale chunk, then shows a reload notice if it keeps failing", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
     const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
     const load = vi.fn((): Loaded => Promise.reject(new TypeError("Failed to fetch dynamically imported module")));
     const Screen = lazyScreen("TeamMapPage", load);
     await expect(Screen.preload()).rejects.toThrow(TypeError);
+    expect(reload).not.toHaveBeenCalled();
+
+    render(createElement("main", null, "chat", createElement(Screen, { text: "Team map" })));
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    // Unmount and mount again within the 60 s guard: no second auto-reload, manual notice appears.
+    render(createElement("main", null, "chat"));
     render(createElement("main", null, "chat", createElement(Screen, { text: "Team map" })));
     await settle();
     expect(document.querySelector("main")!.outerHTML).toBe("<main>chat</main>");
@@ -96,11 +105,11 @@ describe("lazyScreen", () => {
     expect(notice?.textContent).toContain("couldn’t load");
     expect(document.body.textContent).not.toContain("Team map");
     expect(errors).not.toHaveBeenCalled();
-    expect(warnings).toHaveBeenCalledTimes(2);
+    expect(warnings).toHaveBeenCalledTimes(3);
     expect(String(warnings.mock.calls[0]![0])).toContain("TeamMapPage");
-    expect(reload).not.toHaveBeenCalled();
-    notice!.querySelector("button")!.click();
     expect(reload).toHaveBeenCalledTimes(1);
+    notice!.querySelector("button")!.click();
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 
   it("logs a failed prefetch rather than dropping it silently", async () => {
@@ -114,7 +123,7 @@ describe("lazyScreen", () => {
   it("the next open asks once more, so a browser that fetches it again recovers", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const load = vi.fn<() => Loaded>()
-      .mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"))
+      .mockRejectedValueOnce(new Error("Temporary screen error"))
       .mockResolvedValue(Label);
     const Screen = lazyScreen("TriggersPage", load);
     render(createElement(Screen, { text: "Triggers" }));
@@ -132,6 +141,7 @@ describe("lazyScreen", () => {
   it("asks once per open and never polls, since a cached failure cannot recover by asking", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(window.location, "reload").mockImplementation(() => {});
     const load = vi.fn(() => Promise.reject(new TypeError("Failed to fetch dynamically imported module")));
     const Screen = lazyScreen("ComputerPanel", load);
     render(createElement(Screen, {}));

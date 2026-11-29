@@ -544,8 +544,7 @@ export interface AttentionRow {
   input: string | null;
   card: string | null;
 }
-
-
+export function messageDb(): DatabaseSync { return db(); }
 export function attentionRows(since: number): AttentionRow[] {
   const columns = "SELECT thread_id AS threadId, id, at, kind, json_extract(json, '$.from.botId') AS fromBotId, json_extract(json, '$.digest.botId') AS digestBotId, " +
     "json_extract(json, '$.tool.name') AS name, json_extract(json, '$.tool.setup') AS setup, json_extract(json, '$.tool.place') AS place, " +
@@ -943,11 +942,11 @@ export function indexMemoryFile(botId: string, path: string, text: string, stat:
 }
 
 export function removeMemoryFile(botId: string, path: string): void {
-  db().prepare("DELETE FROM memory_files WHERE bot_id = ? AND path = ?").run(botId, path);
+  db().prepare("DELETE FROM memory_files WHERE bot_id = ? AND path = ?").run(botId, path); db().prepare("DELETE FROM memory_vectors WHERE bot_id = ? AND path = ?").run(botId, path);
 }
 
 export function deleteBotMemoryFiles(botId: string): void {
-  db().prepare("DELETE FROM memory_files WHERE bot_id = ?").run(botId);
+  db().prepare("DELETE FROM memory_files WHERE bot_id = ?").run(botId); db().prepare("DELETE FROM memory_vectors WHERE bot_id = ?").run(botId);
 }
 
 export function indexedMemoryFiles(botId: string): MemoryFileStat[] {

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { t } from "@/lib/i18n";
+import { tryReloadForStaleChunk } from "@/lib/stale-chunk";
 
 // Not React.lazy: it suspends on every first render even with the chunk loaded (React holds a commit after a fallback
 // up to 300 ms) and rethrows a failed import on every render. Chromium keeps a failed import() in its module map and
@@ -33,7 +34,11 @@ export function lazyScreen<Props>(
       let live = true;
       void preload().then(
         (component) => { if (live) setLoaded(() => component); },
-        () => { if (live) setFailed(true); },
+        (error: unknown) => {
+          if (!live) return;
+          if (tryReloadForStaleChunk(error)) return;
+          setFailed(true);
+        },
       );
       return () => {
         live = false;

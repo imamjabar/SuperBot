@@ -34,10 +34,11 @@ import { namedUploadPaths } from "../browser-upload.ts";
 import type { BrowserSitesRef } from "../routes/browser-sites.ts";
 import { chromeLauncher } from "../browser/chrome/launcher.ts";
 import type { HostKind } from "../browser/chrome/flags.ts";
-import { browserEngineKind, type BrowserEngineKind } from "../browser/config.ts";
+import { browserEngineKind, browserRejectCookies, type BrowserEngineKind } from "../browser/config.ts";
 import { ChromeEngine, chromeTarget, LiveRouter, profileKey, RuntimeRouter } from "../browser/engines.ts";
 import { CHROME_BROWSER_SYSTEM_PROMPT } from "../browser/prompt.ts";
 import { passkeyAnnotation } from "../browser/passkey-notice.ts";
+import type { PurchaseConfirmFn } from "../browser/purchase-confirm.ts";
 import type { EngineBrowsers } from "../engine-memory.ts";
 import { augmentedPath } from "../env-path.ts";
 import { harnessMcpTokenEnv } from "../harness-mcp-token.ts";
@@ -62,6 +63,8 @@ export interface BrowserHostDeps {
   engineMemory?: { useBrowsers(browsers: EngineBrowsers): void };
   /** A shared company workspace: the server's network is the operator's, so the stored local-sites switch and allow-list are ignored. */
   HOSTED_WORKSPACE?: boolean;
+  /** Purchase confirmation callback for browser clicks/submits; required at every access level including Full access. */
+  confirmPurchase?: (ctx: { botId: string; threadId: string; generation: string }) => PurchaseConfirmFn | undefined;
 }
 
 
@@ -93,11 +96,13 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     egressPort: (key) => browserEgress.open(key),
     egressNotice: (key) => browserEgress.takeNotice(key),
     idleMs,
+    rejectCookies: () => browserRejectCookies(cfg),
     log: (line) => console.warn(line),
   });
   const browserRuntime = new RuntimeRouter(agentBrowserRuntime, chromeEngine, {
     refusal: (_session, spec, params) => (attachesToChrome(spec.env) ? null : browserEgress.callRefusal(params)),
     annotate: passkeyAnnotation(DESKTOP_MANAGED ? "desktop" : "server"),
+    ...(deps.confirmPurchase ? { confirmPurchase: (ctx) => ctx ? deps.confirmPurchase!(ctx) : undefined } : {}),
   });
   const browserLive = new LiveRouter(agentBrowserLive, chromeEngine);
   const usedBrowserSessions = new Map<string, Spec>();

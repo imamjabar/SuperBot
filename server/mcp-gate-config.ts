@@ -8,6 +8,7 @@ import { GATE_APPS_ENV, REMOTE_MCP_APPS_ENV, type AppMount } from "./mcp-app-obs
 import { DEFAULT_RESULT_BUDGET, QUERY_TOOL_NAME } from "./mcp-trim.ts";
 import { REMOTE_MCP_CONFIG_ENV, remoteMcpSpec } from "./mcp-http.ts";
 import { SPAWNED_PROXIES } from "./proxy-paths.ts";
+import { TEST_RUN_ENV } from "./test-run-stub.ts";
 import { TOOL_SCHEMA_PROFILE_ENV, type ToolSchemaProfileId } from "./tool-schema-profile.ts";
 
 export type { AppMount } from "./mcp-app-observer.ts";
@@ -99,6 +100,7 @@ export interface StdioServerOptions {
   directory?: { name: string; toolScope?: ToolScope };
   configEnvName?: string;
   apps?: AppMount;
+  testRun?: boolean;
 }
 
 export function mcpStdioServer(server: unknown, options: StdioServerOptions = {}): StdioServer | null {
@@ -120,6 +122,7 @@ export function mcpStdioServer(server: unknown, options: StdioServerOptions = {}
     OMB_REMOTE_MCP_SERVER: JSON.stringify(remote),
     ...(directory ? { OMB_REMOTE_MCP_DIRECTORY: directory } : {}),
     ...(options.apps ? { [REMOTE_MCP_APPS_ENV]: JSON.stringify(options.apps) } : {}),
+    ...(options.testRun ? { [TEST_RUN_ENV]: "1" } : {}),
   };
   return {
     command: options.execPath ?? process.execPath,
@@ -150,13 +153,15 @@ export function gateServer(input: {
   schemaProfile?: ToolSchemaProfileId;
   /** The engine's provider limits how many tools a request carries: the gate lists at most OMB_TOOL_LIMIT of them. */
   limitsTools?: boolean;
+  /** Routine test run: stub non-read-only tools locally inside the gate/proxy. */
+  testRun?: boolean;
 }): { command: string; args: string[]; env: Record<string, string> } | null {
-  const { name, server, budget, apps, schemaProfile, limitsTools } = input;
+  const { name, server, budget, apps, schemaProfile, limitsTools, testRun } = input;
   const parsed = parseToolScope(input.toolScope);
   if (!parsed.ok) throw new Error(parsed.error);
   const scoped = parsed.scope !== undefined;
   const remote = remoteMcpSpec(server) !== undefined;
-  if (budget <= 0 && !scoped && !apps && !schemaProfile && !limitsTools) return null;
+  if (budget <= 0 && !scoped && !apps && !schemaProfile && !limitsTools && !testRun) return null;
   const directory = input.directory === true && remote;
   const proxyOptions = {
     nodeEnv: input.nodeEnv,
@@ -164,9 +169,10 @@ export function gateServer(input: {
     sourceEnv: input.sourceEnv,
     ...(directory ? { directory: { name, ...(scoped ? { toolScope: parsed.scope } : {}) } } : {}),
     ...(apps && remote ? { apps } : {}),
+    ...(testRun && remote ? { testRun: true } : {}),
   };
   if (!scoped && remote && !(input.gateRemote === true && budget > 0)) {
-    if (!apps && !limitsTools) return null;
+    if (!apps && !limitsTools && !testRun) return null;
     const proxy = mcpStdioServer(server, proxyOptions);
     return proxy ? { command: proxy.command, args: proxy.args ?? [], env: proxy.env ?? {} } : null;
   }
@@ -186,8 +192,9 @@ export function gateServer(input: {
     ...(scoped ? { OMB_GATE_TOOL_SCOPE: JSON.stringify(parsed.scope) } : {}),
     ...(directory ? { OMB_GATE_DIRECTORY: "1" } : {}),
     ...(apps && !remote ? { [GATE_APPS_ENV]: JSON.stringify(apps) } : {}),
+    ...(testRun ? { [TEST_RUN_ENV]: "1" } : {}),
   };
-  if (input.configEnvName && ((!scoped && !(apps && !remote)) || !/^OMB_GATE_CONFIG_[a-f0-9]{64}$/.test(input.configEnvName))) {
+  if (input.configEnvName && ((!scoped && !(apps && !remote) && !testRun) || !/^OMB_GATE_CONFIG_[a-f0-9]{64}$/.test(input.configEnvName))) {
     throw new Error("Invalid private MCP gate configuration.");
   }
   return {

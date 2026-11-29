@@ -5,7 +5,7 @@ import type { ConnectorToolGrant } from "../shared/wire.ts";
 import type { AppTriggerBroker, BrokerTriggerType } from "./app-trigger-broker.ts";
 
 /** Asked about most often; shown as "not connected yet" so the bot can offer to connect one. */
-const POPULAR = ["gmail", "slack", "googlecalendar", "outlook", "github", "hubspot", "notion", "googlesheets"];
+const POPULAR = ["email", "gmail", "slack", "googlecalendar", "outlook", "github", "hubspot", "notion", "googlesheets"];
 const MAX_APPS = 10;
 const MAX_EVENTS = 25;
 const DESCRIPTION_MAX = 200;

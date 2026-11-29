@@ -4,6 +4,7 @@ import { t } from "@/lib/i18n";
 import type { AppEventAttempt, AppTrigger } from "@/lib/app-triggers";
 
 const GMAIL_MESSAGE = "GMAIL_NEW_GMAIL_MESSAGE";
+const EMAIL_MESSAGE = "EMAIL_NEW_MESSAGE";
 
 function channel(config: Record<string, unknown>): string | undefined {
   const value = Object.entries(config).find(([key, raw]) => /channel/i.test(key) && typeof raw === "string" && raw.trim())?.[1] as string | undefined;
@@ -23,7 +24,7 @@ export function appWhen(trigger: Pick<AppTrigger, "app" | "appName" | "event" | 
     filter.text && t("automations.app.mentioning", { value: filter.text }),
   ].filter(Boolean);
   const details = parts.length ? ` ${parts.join(" ")}` : "";
-  if (trigger.event === GMAIL_MESSAGE) return t("automations.app.when.email", { details });
+  if (trigger.event === GMAIL_MESSAGE || trigger.event === EMAIL_MESSAGE) return t("automations.app.when.email", { details });
   if (trigger.app === "slack" && /MESSAGE/.test(trigger.event)) return t("automations.app.when.slack", { details });
   return t("automations.app.when.event", { event: trigger.eventName, app: trigger.appName, details });
 }
@@ -38,7 +39,7 @@ export function appProblem(trigger: Pick<AppTrigger, "appName" | "problem">): { 
 export function appStatusParts(trigger: AppTrigger, hasRun: boolean): string[] {
   const parts: string[] = [];
   if (trigger.delivery === "poll") parts.push(t("automations.app.checks"));
-  if (!hasRun && !trigger.lastEventAt) parts.push(t(trigger.event === GMAIL_MESSAGE ? "automations.app.waitingEmail" : "automations.app.waiting"));
+  if (!hasRun && !trigger.lastEventAt) parts.push(t(trigger.event === GMAIL_MESSAGE || trigger.event === EMAIL_MESSAGE ? "automations.app.waitingEmail" : "automations.app.waiting"));
   return parts;
 }
 

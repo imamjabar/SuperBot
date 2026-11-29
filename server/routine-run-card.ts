@@ -16,6 +16,7 @@ export function routineRunCard(run: RoutineRun): NonNullable<Message["routineRun
     status: run.status,
   };
   if (run.goalStatus) card.goalStatus = run.goalStatus;
+  if (run.stopReason) card.stopReason = run.stopReason;
   if (run.deferredAt != null && run.status === "queued") card.deferredAt = run.deferredAt;
   if (run.threadId) card.executionThreadId = run.threadId;
   if (summary) card.summary = summary;

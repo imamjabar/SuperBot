@@ -31,7 +31,7 @@ export interface LogLine {
 }
 
 export interface HumanCheck {
-  kind: "Cloudflare Turnstile" | "Cloudflare challenge" | "reCAPTCHA" | "hCaptcha";
+  kind: "Cloudflare Turnstile" | "Cloudflare challenge" | "reCAPTCHA" | "hCaptcha" | "CAPTCHA" | "Access denied";
   frameUrl: string;
 }
 

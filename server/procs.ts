@@ -51,7 +51,7 @@ export function assertSafeCliArgv(
 const cliGroups = new WeakSet<ChildProcess>();
 const stopping = new WeakMap<ChildProcess, Promise<boolean>>();
 
-type LinuxProcess = { pid: number; parent: number; start: string; state: string };
+type LinuxProcess = { pid: number; parent: number; pgrp: number; start: string; state: string };
 const linuxTrees = new WeakMap<ChildProcess, Map<number, string>>();
 
 function linuxProcess(pid: number): LinuxProcess | null {
@@ -66,8 +66,9 @@ function linuxProcess(pid: number): LinuxProcess | null {
   const start = fields[19];
   const state = fields[0];
   const parent = Number(fields[1]);
-  if (!start || !state || !Number.isInteger(parent)) throw new Error("Unreadable Linux process identity");
-  return { pid, parent, start, state };
+  const pgrp = Number(fields[2]);
+  if (!start || !state || !Number.isInteger(parent) || !Number.isInteger(pgrp)) throw new Error("Unreadable Linux process identity");
+  return { pid, parent, pgrp, start, state };
 }
 
 /** Linux sandbox helpers can leave the CLI's process group and reparent during a protocol interrupt. */
@@ -111,6 +112,29 @@ function linuxDescendantsStopped(child: ChildProcess): boolean {
     } catch { return false; }
   }
   return true;
+}
+
+// Linux kill(-pgrp, 0) still succeeds while an orphaned zombie remains in the group.
+function linuxGroupStopped(pgrp: number): boolean {
+  let entries: string[];
+  try { entries = readdirSync("/proc"); } catch { return false; }
+  let zombies = 0;
+  for (const entry of entries) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const current = linuxProcess(Number(entry));
+      if (!current || current.pgrp !== pgrp) continue;
+      if (current.state !== "Z" && current.state !== "X") return false;
+      zombies += 1;
+    } catch { return false; }
+  }
+  if (zombies > 0) return true;
+  try {
+    process.kill(-pgrp, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
+  }
 }
 
 function linuxRootIdentityMatches(child: ChildProcess): boolean | undefined {
@@ -323,7 +347,7 @@ async function stopCliTree(child: ChildProcess, pid: number, timeoutMs: number):
       if (linuxRootIdentityMatches(child) === undefined) return false;
       try {
         process.kill(-pid, 0);
-        return false;
+        return process.platform === "linux" && linuxGroupStopped(pid);
       } catch (error) {
         // EPERM and other failures do not prove that the group is gone.
         return (error as NodeJS.ErrnoException).code === "ESRCH";

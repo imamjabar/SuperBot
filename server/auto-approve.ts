@@ -76,6 +76,7 @@ export type AutoVerdictSource =
   | "full-access"
   | "command-allowlist"
   | "tool-allowlist"
+  | "mcp-read-only"
   | "web-search"
   | "own-files"
   | "native-approval"
@@ -100,6 +101,8 @@ export function autoVerdict(
     commandAllowed?: boolean;
     /** Exact provider/server/tool/config match against a person's saved MCP read grant. */
     toolAllowed?: boolean;
+    /** The MCP server marked this tool readOnlyHint: true and not destructiveHint, and its name has no write verb. */
+    mcpReadOnly?: boolean;
     /** The request only reads the bot's own files: its SOUL.md, skills, memory and conversation folders. */
     ownFilesRead?: boolean;
   },
@@ -113,6 +116,7 @@ export function autoVerdict(
   if (isOutboundTool(tool)) return { approve: null, source: "outbound-guard" };
   if (context?.commandAllowed) return { approve: `approved ${tool} (saved command)`, source: "command-allowlist" };
   if (context?.toolAllowed) return { approve: `approved ${tool} (always allowed)`, source: "tool-allowlist" };
+  if (mode === "auto" && context?.mcpReadOnly) return { approve: `approved ${tool} (read-only tool)`, source: "mcp-read-only" };
   if (context?.ownFilesRead) return { approve: `approved ${tool} (its own files)`, source: "own-files" };
   if (mode === "auto" && WEB_SEARCH.has(bareToolName(tool))) {
     return { approve: `approved ${tool} (web search)`, source: "web-search" };

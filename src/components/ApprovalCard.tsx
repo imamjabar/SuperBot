@@ -474,11 +474,13 @@ export function ApprovalCard({
   if (!isRoutineRequest && !isSkillRequest && !isProfileRequest && !titled && !card.modelRequest) {
     const waiting = !settled && !expired;
     const ask = yourComputerAsk(card, bot?.name ?? t("approval.someone"));
+    const mcpHint = card.mcpToolHint;
+    const actionName = mcpHint ? `${mcpHint.title} (${mcpHint.label})` : toolLabel(displayTool);
     const header = ask ? ask.line : outbound
       ? waiting ? outbound.headline : outbound.headline.replace(/\s*[?？]$/, "")
       : bot
-        ? t("approval.card.namedWantsTo", { name: bot.name, action: toolLabel(displayTool) })
-        : t("approval.card.wantsTo", { action: toolLabel(displayTool) });
+        ? t("approval.card.namedWantsTo", { name: bot.name, action: actionName })
+        : t("approval.card.wantsTo", { action: actionName });
     const row = (
       <CompactApprovalRow
         header={header}

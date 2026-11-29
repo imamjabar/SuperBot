@@ -109,6 +109,31 @@ describe("app events, set up by the person", () => {
     flushSync(() => button(container, "Connect an app").click());
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "togglePlugins", open: true, surface: "apps" });
   });
+
+  it("shows the built-in Email app with sender/subject/text filters and instant delivery", async () => {
+    const emailCatalog = {
+      apps: [{
+        app: "email", name: "Email", accounts: [{ id: "me@shop.example", alias: "me@shop.example" }],
+        events: [{ event: "EMAIL_NEW_MESSAGE", name: "New email", description: "", delivery: "instant", configFields: [], filterFields: ["from", "subject", "preview"] }],
+      }],
+      notConnected: [],
+    };
+    fixture.api.mockImplementation(async (path: unknown) => {
+      if (String(path).startsWith("/api/app-triggers/events")) return emailCatalog;
+      return { trigger: { ...acme, app: "email", appName: "Email", event: "EMAIL_NEW_MESSAGE", eventName: "New email", delivery: "instant" } };
+    });
+    const onSaved = vi.fn();
+    const container = mount(createElement(AppEventEditor, { bots: [scout], onClose: vi.fn(), onSaved }));
+    await vi.waitFor(() => expect(container.querySelector('select[aria-label="App"]')).not.toBeNull());
+    expect([...container.querySelectorAll('select[aria-label="App"] option')].map((option) => option.textContent)).toEqual(["Email"]);
+    expect(container.textContent).toContain("Arrives as it happens.");
+    type(container.querySelector('input[placeholder="acme.com"]') as HTMLInputElement, "billing@acme.test");
+    type(container.querySelector("textarea") as HTMLTextAreaElement, "Summarize invoices.");
+    flushSync(() => button(container, "Set it up").click());
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const [, init] = fixture.api.mock.calls.find(([path]) => path === "/api/app-triggers") as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({ botId: "bot-a", app: "email", event: "EMAIL_NEW_MESSAGE", filter: { from: "billing@acme.test" } });
+  });
 });
 
 describe("the panel of an app-event automation", () => {

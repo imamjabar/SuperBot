@@ -23,4 +23,19 @@ describe("the notes in MEMORY.md", () => {
     expect(withMemoryNote("", "First")).toBe("- First\n");
     expect(withMemoryNote("# Notes", "Two\nlines")).toBe("# Notes\n- Two lines\n");
   });
+
+  it("extracts low-trust markers from external memory notes", () => {
+    const notes = memoryNotes([
+      "- 2026-09-25 · Acme announced v2 pricing · low-trust (web)",
+      "- 2026-09-25 · Vendor sent invoice #42 · low-trust (email)",
+      "- 2026-09-25 · Webhook reported status green · low-trust (external)",
+      "- 2026-09-25 · Confirmed user preference",
+    ].join("\n"));
+    expect(notes).toEqual([
+      { line: 0, text: "2026-09-25 · Acme announced v2 pricing", lowTrust: "web" },
+      { line: 1, text: "2026-09-25 · Vendor sent invoice #42", lowTrust: "email" },
+      { line: 2, text: "2026-09-25 · Webhook reported status green", lowTrust: "external" },
+      { line: 3, text: "2026-09-25 · Confirmed user preference" },
+    ]);
+  });
 });

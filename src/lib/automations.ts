@@ -34,6 +34,7 @@ export interface Automation {
   readsAndDrafts?: boolean;
   checks?: RoutineCheck[];
   github?: Routine["github"];
+  probe?: Routine["probe"];
 }
 
 const runTime = (run: RoutineRun) => run.startedAt ?? run.scheduledFor ?? run.createdAt;
@@ -51,6 +52,7 @@ export function automationsFrom(sources: { routines: readonly Routine[]; webhook
       ...(routine.access === "read-and-draft" ? { readsAndDrafts: true } : {}),
       ...(routine.checks ? { checks: routine.checks } : {}),
       ...(routine.github ? { github: routine.github } : {}),
+      ...(routine.probe ? { probe: routine.probe } : {}),
     })),
     ...sources.webhooks.map((webhook): Automation => ({
       kind: "webhook", id: webhook.id, name: webhook.name, botId: webhook.botId, instructions: webhook.prompt, enabled: webhook.enabled,
@@ -259,7 +261,7 @@ export function automationStatus(automation: Pick<Automation, "enabled" | "runs"
   const app = automation.appTrigger && appProblem(automation.appTrigger);
   if (app) return { state: "needs-you", ...app };
   if (automation.checkTrouble) return { state: "needs-you", reason: automation.checkTrouble, fix: SIGNED_OUT.test(automation.checkTrouble) ? "reconnect" : "run" };
-  const settled = automation.runs.filter((run) => run.status !== "cancelled" && run.status !== "queued");
+  const settled = automation.runs.filter((run) => run.status !== "cancelled" && run.status !== "queued" && run.status !== "skipped");
   const latest = settled[0];
   if (latest?.status === "waiting") return { state: "needs-you", reason: t("automations.reason.answer"), fix: "answer" };
   if (latest && isProblem(latest)) {
@@ -323,8 +325,11 @@ export function runLine(run: RoutineRun, now = Date.now()): { when: string; mark
   const firstLine = (text: string | undefined) => (text ?? "").split("\n").map((line) => line.trim()).find(Boolean) ?? "";
   const short = (text: string) => (text.length > 110 ? `${text.slice(0, 109).trimEnd()}…` : text);
   const when = capital(lastWhen(runTime(run), now));
+  if (run.stopReason === "cost_cap") return { when, mark: "!", text: t("routines.status.costCap") };
+  if (run.status === "skipped") return { when, mark: "✓", text: t("routines.status.skipped") };
   if (run.status === "completed") return { when, mark: "✓", text: run.report?.state === "quiet" ? t("automations.run.nothingNew") : short(firstLine(run.output)) || t("automations.run.done") };
   if (run.status === "waiting") return { when, mark: "!", text: t("automations.reason.answer") };
+  if (run.status === "queued" && run.attention === "Waiting: weekly allowance reached") return { when, mark: "!", text: t("routines.status.weeklyAllowance") };
   if (run.status === "running" || run.status === "queued") return { when, mark: "…", text: t("automations.runningNow") };
   if (run.status === "cancelled") {
     const reason = short(firstLine(run.error));

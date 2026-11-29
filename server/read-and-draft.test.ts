@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createReadAndDraft, draftReply, READ_AND_DRAFT_REFUSAL, recordsAnswer, refusedConnectorCall } from "./read-and-draft.ts";
+import { createReadAndDraft, draftReply, emailDraftReply, READ_AND_DRAFT_REFUSAL, recordsAnswer, refusedConnectorCall } from "./read-and-draft.ts";
 import type { RoutineRun } from "./routines.ts";
 
 const call = (slug: string, args: Record<string, unknown> = {}) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "COMPOSIO_MULTI_EXECUTE_TOOL", arguments: { tools: [{ tool_slug: slug, arguments: args }] } } });
@@ -77,7 +77,7 @@ describe("the fence around a read-and-draft run", () => {
 
   it("lets it reach only conversation reads, its own results, hooks and the relay of SuperBot's routes", () => {
     const { gate } = fence();
-    for (const route of [["GET", "/api/internal/session-search"], ["POST", "/api/internal/hook"], ["POST", "/api/internal/connectors/mcp"]]) {
+    for (const route of [["GET", "/api/internal/session-search"], ["POST", "/api/internal/hook"], ["POST", "/api/internal/connectors/mcp"], ["POST", "/api/internal/email/mcp"]]) {
       expect(gate.refusesRoute(bot, "run-thread", route[0]!, route[1]!)).toBe(false);
     }
     for (const route of [["POST", "/api/internal/coordinate"], ["POST", "/api/internal/memory"], ["POST", "/api/internal/options-card"], ["POST", "/api/internal/trigger-requests"], ["POST", "/api/internal/waits"], ["GET", "/api/internal/waits"], ["POST", "/api/internal/waits/cancel"]]) {
@@ -93,6 +93,25 @@ describe("the fence around a read-and-draft run", () => {
     expect(gate.refusesConnectorCall(bot, "run-thread", call("GMAIL_CREATE_EMAIL_DRAFT", { thread_id: "t-ada", recipient_email: "ada@x.test" }))).toBe(true);
     expect(gate.refusesConnectorCall(bot, "run-thread", call("GMAIL_CREATE_EMAIL_DRAFT", { thread_id: "t-other", recipient_email: "ada@x.test" }))).toBe(true);
     expect(gate.refusesConnectorCall(bot, "main-chat", call("GMAIL_SEND_EMAIL"))).toBe(false);
+  });
+
+  it("fences built-in Email tools: reads allowed, send refused, save draft only in a checked thread/address with no cc/bcc", () => {
+    const direct = (name: string, args: Record<string, unknown> = {}) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    const { gate, drafted } = fence();
+    for (const read of ["EMAIL_LIST_MAILBOXES", "EMAIL_LIST_MESSAGES", "EMAIL_SEARCH_MESSAGES", "EMAIL_READ_MESSAGE"]) {
+      expect(gate.refusesConnectorCall(bot, "run-thread", direct(read)), read).toBe(false);
+    }
+    expect(gate.refusesConnectorCall(bot, "run-thread", direct("EMAIL_SEND_MESSAGE", { to: ["ada@x.test"], subject: "Hi", text: "Body" }))).toBe(true);
+    expect(emailDraftReply({ thread_id: "t-ada", to: ["ada@x.test"], cc: ["eve@x.test"] })).toBeNull();
+    expect(emailDraftReply({ thread_id: "t-ada", to: ["ada@x.test"], bcc: ["eve@x.test"] })).toBeNull();
+    expect(emailDraftReply({ thread_id: "t-ada", to: ["ada@x.test", "eve@x.test"] })).toBeNull();
+    expect(emailDraftReply({ to: ["ada@x.test"] })).toBeNull();
+    expect(gate.refusesConnectorCall(bot, "run-thread", direct("EMAIL_SAVE_DRAFT", { thread_id: "t-ada", to: ["ada@x.test"], cc: ["eve@x.test"], subject: "Re", text: "Hi" }))).toBe(true);
+    expect(gate.refusesConnectorCall(bot, "run-thread", direct("EMAIL_SAVE_DRAFT", { thread_id: "t-ada", to: ["eve@x.test"], subject: "Re", text: "Hi" }))).toBe(true);
+    expect(gate.refusesConnectorCall(bot, "run-thread", direct("EMAIL_SAVE_DRAFT", { thread_id: "t-other", to: ["ada@x.test"], subject: "Re", text: "Hi" }))).toBe(true);
+    expect(gate.refusesConnectorCall(bot, "run-thread", direct("EMAIL_SAVE_DRAFT", { thread_id: "t-ada", to: ["ada@x.test"], subject: "Re", text: "Hi" }))).toBe(false);
+    expect(drafted).toEqual(["t-ada"]);
+    expect(gate.refusesConnectorCall(bot, "run-thread", direct("EMAIL_SAVE_DRAFT", { thread_id: "t-ada", to: ["ada@x.test"], subject: "Re", text: "Again" }))).toBe(true);
   });
 });
 
