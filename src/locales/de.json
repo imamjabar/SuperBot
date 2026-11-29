@@ -2656,5 +2656,21 @@
   "whereBotsLive.error.unreachable": "Dieser Server ist nicht erreichbar. Prüfe die Adresse und versuche es erneut.",
   "whereBotsLive.error.connectFailed": "Verbindung zu diesem Server fehlgeschlagen. Bitte versuche es erneut.",
   "connectedWorkspaces.botHomePrompt": "Bots auf diesem Mac oder auf deinem Server?",
-  "connectedWorkspaces.changeBotHome": "Ändern, wo deine Bots laufen"
+  "connectedWorkspaces.changeBotHome": "Ändern, wo deine Bots laufen",
+  "settings.updates.manualAvailable": "{app} {latest} ist verfügbar. Sie haben {current}.",
+  "settings.updates.manualNoticeTitle": "{app} {version} ist verfügbar",
+  "settings.updates.download": "Herunterladen",
+  "settings.lentComputers.title": "An diesen Server ausgeliehene Computer",
+  "settings.lentComputers.empty": "Noch kein Computer ausgeliehen. Verbinden Sie sich in der SuperBot-Mac-App mit diesem Server und aktivieren Sie das Terminal.",
+  "settings.lentComputers.online": "Online",
+  "settings.lentComputers.offline": "Offline",
+  "settings.lentComputers.offlineLastSeen": "Offline (zuletzt gesehen vor {ago})",
+  "settings.lentComputers.justNow": "gerade eben",
+  "settings.lentComputers.minutesAgo": "{count} Min.",
+  "settings.lentComputers.hoursAgo": "{count} Std.",
+  "settings.lentComputers.daysAgo": "{count} T.",
+  "settings.lentComputers.terminal": "Terminal",
+  "settings.lentComputers.folderOne": "1 Ordner",
+  "settings.lentComputers.foldersMany": "{count} Ordner",
+  "settings.lentComputers.screen": "Bildschirm"
 }

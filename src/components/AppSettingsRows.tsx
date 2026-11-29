@@ -25,6 +25,25 @@ export function UpdatesRow({ title = t("settings.updates.title") }: { title?: st
   const s = useUpdaterState();
   const updater = window.ogb?.updater;
   if (!s || !updater) return null;
+  if (s.manualUpdate) {
+    return (
+      <SettingRow
+        title={title}
+        subtitle={t("settings.updates.manualAvailable", {
+          app: productName(),
+          latest: s.manualUpdate.latest,
+          current: s.manualUpdate.current,
+        })}
+      >
+        <button
+          onClick={() => void updater.openDownload?.()}
+          className="ui-button"
+        >
+          {t("settings.updates.download")}
+        </button>
+      </SettingRow>
+    );
+  }
   const label =
     s.status === "checking"
       ? t("settings.updates.checking")

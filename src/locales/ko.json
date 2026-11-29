@@ -6439,5 +6439,21 @@
   "whereBotsLive.error.unreachable": "해당 서버에 연결할 수 없습니다. 주소를 확인하고 다시 시도하세요.",
   "whereBotsLive.error.connectFailed": "해당 서버에 연결하지 못했습니다. 다시 시도해 주세요.",
   "connectedWorkspaces.botHomePrompt": "봇을 이 Mac에서 실행할까요, 서버에서 실행할까요?",
-  "connectedWorkspaces.changeBotHome": "봇 실행 위치 변경"
+  "connectedWorkspaces.changeBotHome": "봇 실행 위치 변경",
+  "settings.updates.manualAvailable": "{app} {latest} 버전을 사용할 수 있습니다. 현재 버전은 {current}입니다.",
+  "settings.updates.manualNoticeTitle": "{app} {version} 버전 사용 가능",
+  "settings.updates.download": "다운로드",
+  "settings.lentComputers.title": "이 서버에 공유된 컴퓨터",
+  "settings.lentComputers.empty": "아직 공유된 컴퓨터가 없습니다. SuperBot Mac 앱에서 이 서버에 연결하고 터미널을 켜세요.",
+  "settings.lentComputers.online": "온라인",
+  "settings.lentComputers.offline": "오프라인",
+  "settings.lentComputers.offlineLastSeen": "오프라인 (마지막 확인 {ago})",
+  "settings.lentComputers.justNow": "방금 전",
+  "settings.lentComputers.minutesAgo": "{count}분 전",
+  "settings.lentComputers.hoursAgo": "{count}시간 전",
+  "settings.lentComputers.daysAgo": "{count}일 전",
+  "settings.lentComputers.terminal": "터미널",
+  "settings.lentComputers.folderOne": "폴더 1개",
+  "settings.lentComputers.foldersMany": "폴더 {count}개",
+  "settings.lentComputers.screen": "화면"
 }

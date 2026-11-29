@@ -5750,5 +5750,21 @@
   "whereBotsLive.error.unreachable": "Impossibile raggiungere quel server. Controlla l'indirizzo e riprova.",
   "whereBotsLive.error.connectFailed": "Impossibile connettersi a quel server. Riprova.",
   "connectedWorkspaces.botHomePrompt": "Bot su questo Mac o sul tuo server?",
-  "connectedWorkspaces.changeBotHome": "Cambia dove vivono i tuoi bot"
+  "connectedWorkspaces.changeBotHome": "Cambia dove vivono i tuoi bot",
+  "settings.updates.manualAvailable": "{app} {latest} è disponibile. Hai {current}.",
+  "settings.updates.manualNoticeTitle": "{app} {version} è disponibile",
+  "settings.updates.download": "Scarica",
+  "settings.lentComputers.title": "Computer prestati a questo server",
+  "settings.lentComputers.empty": "Nessun computer è ancora prestato. Nell’app SuperBot per Mac, connettiti a questo server e attiva Terminale.",
+  "settings.lentComputers.online": "Online",
+  "settings.lentComputers.offline": "Offline",
+  "settings.lentComputers.offlineLastSeen": "Offline (ultimo accesso {ago})",
+  "settings.lentComputers.justNow": "proprio ora",
+  "settings.lentComputers.minutesAgo": "{count} min fa",
+  "settings.lentComputers.hoursAgo": "{count} h fa",
+  "settings.lentComputers.daysAgo": "{count} g fa",
+  "settings.lentComputers.terminal": "Terminale",
+  "settings.lentComputers.folderOne": "1 cartella",
+  "settings.lentComputers.foldersMany": "{count} cartelle",
+  "settings.lentComputers.screen": "Schermo"
 }

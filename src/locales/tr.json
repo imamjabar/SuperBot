@@ -4761,5 +4761,21 @@
   "whereBotsLive.error.unreachable": "Bu sunucuya ulaşılamadı. Adresi kontrol edip tekrar deneyin.",
   "whereBotsLive.error.connectFailed": "Bu sunucuya bağlanılamadı. Lütfen tekrar deneyin.",
   "connectedWorkspaces.botHomePrompt": "Botlar bu Mac'te mi yoksa sunucunuzda mı?",
-  "connectedWorkspaces.changeBotHome": "Botlarınızın nerede çalıştığını değiştirin"
+  "connectedWorkspaces.changeBotHome": "Botlarınızın nerede çalıştığını değiştirin",
+  "settings.updates.manualAvailable": "{app} {latest} kullanılabilir. Sizdeki sürüm: {current}.",
+  "settings.updates.manualNoticeTitle": "{app} {version} kullanılabilir",
+  "settings.updates.download": "İndir",
+  "settings.lentComputers.title": "Bu sunucuya ödünç verilen bilgisayarlar",
+  "settings.lentComputers.empty": "Henüz ödünç verilmiş bilgisayar yok. SuperBot Mac uygulamasında bu sunucuya bağlanın ve Terminal’i açın.",
+  "settings.lentComputers.online": "Çevrimiçi",
+  "settings.lentComputers.offline": "Çevrimdışı",
+  "settings.lentComputers.offlineLastSeen": "Çevrimdışı (son görülme {ago})",
+  "settings.lentComputers.justNow": "az önce",
+  "settings.lentComputers.minutesAgo": "{count} dk önce",
+  "settings.lentComputers.hoursAgo": "{count} sa önce",
+  "settings.lentComputers.daysAgo": "{count} gün önce",
+  "settings.lentComputers.terminal": "Terminal",
+  "settings.lentComputers.folderOne": "1 klasör",
+  "settings.lentComputers.foldersMany": "{count} klasör",
+  "settings.lentComputers.screen": "Ekran"
 }

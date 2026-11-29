@@ -8,6 +8,7 @@ const fixture = vi.hoisted(() => ({ admin: false as boolean | null }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => fixture.admin }));
 vi.mock("./EnginesSettings", () => ({ EnginesSettings: () => "AI ACCOUNTS" }));
 vi.mock("./LocalComputerSection", () => ({ LocalComputerSection: () => "CLOUD DESKTOPS" }));
+vi.mock("./LentComputersCard", () => ({ LentComputersCard: () => null }));
 vi.mock("./UsageSection", () => ({ UsageSection: () => "USAGE TABLE" }));
 vi.mock("./PlanUsage", () => ({ PlanUsageSummary: () => "PLAN USAGE" }));
 vi.mock("./BrowserSettingsRows", () => ({ BuiltInBrowserRow: () => null, ServerSitesRow: () => null }));

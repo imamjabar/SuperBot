@@ -4761,5 +4761,21 @@
   "whereBotsLive.error.unreachable": "Không thể kết nối tới máy chủ đó. Hãy kiểm tra địa chỉ rồi thử lại.",
   "whereBotsLive.error.connectFailed": "Không thể kết nối tới máy chủ đó. Vui lòng thử lại.",
   "connectedWorkspaces.botHomePrompt": "Bot trên máy Mac này hay trên máy chủ của bạn?",
-  "connectedWorkspaces.changeBotHome": "Thay đổi nơi bot của bạn chạy"
+  "connectedWorkspaces.changeBotHome": "Thay đổi nơi bot của bạn chạy",
+  "settings.updates.manualAvailable": "{app} {latest} đã có sẵn. Bạn đang dùng {current}.",
+  "settings.updates.manualNoticeTitle": "{app} {version} đã có sẵn",
+  "settings.updates.download": "Tải xuống",
+  "settings.lentComputers.title": "Máy tính được cho máy chủ này mượn",
+  "settings.lentComputers.empty": "Chưa có máy tính nào được cho mượn. Trong ứng dụng SuperBot Mac, hãy kết nối với máy chủ này và bật Terminal.",
+  "settings.lentComputers.online": "Trực tuyến",
+  "settings.lentComputers.offline": "Ngoại tuyến",
+  "settings.lentComputers.offlineLastSeen": "Ngoại tuyến (lần cuối {ago})",
+  "settings.lentComputers.justNow": "vừa xong",
+  "settings.lentComputers.minutesAgo": "{count} phút trước",
+  "settings.lentComputers.hoursAgo": "{count} giờ trước",
+  "settings.lentComputers.daysAgo": "{count} ngày trước",
+  "settings.lentComputers.terminal": "Terminal",
+  "settings.lentComputers.folderOne": "1 thư mục",
+  "settings.lentComputers.foldersMany": "{count} thư mục",
+  "settings.lentComputers.screen": "Màn hình"
 }

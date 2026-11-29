@@ -4176,5 +4176,21 @@
   "whereBotsLive.error.unreachable": "無法連線至該伺服器。請檢查位址後再試一次。",
   "whereBotsLive.error.connectFailed": "無法連線至該伺服器。請再試一次。",
   "connectedWorkspaces.botHomePrompt": "機器人在這台 Mac 上還是在你的伺服器上？",
-  "connectedWorkspaces.changeBotHome": "變更機器人執行位置"
+  "connectedWorkspaces.changeBotHome": "變更機器人執行位置",
+  "settings.updates.manualAvailable": "{app} {latest} 現已發布。您目前使用的是 {current}。",
+  "settings.updates.manualNoticeTitle": "{app} {version} 現已發布",
+  "settings.updates.download": "下載",
+  "settings.lentComputers.title": "借給此伺服器的電腦",
+  "settings.lentComputers.empty": "尚未借出任何電腦。請在 SuperBot Mac 應用程式中連線到此伺服器並開啟終端機。",
+  "settings.lentComputers.online": "線上",
+  "settings.lentComputers.offline": "離線",
+  "settings.lentComputers.offlineLastSeen": "離線（上次在線：{ago}）",
+  "settings.lentComputers.justNow": "剛剛",
+  "settings.lentComputers.minutesAgo": "{count} 分鐘前",
+  "settings.lentComputers.hoursAgo": "{count} 小時前",
+  "settings.lentComputers.daysAgo": "{count} 天前",
+  "settings.lentComputers.terminal": "終端機",
+  "settings.lentComputers.folderOne": "1 個資料夾",
+  "settings.lentComputers.foldersMany": "{count} 個資料夾",
+  "settings.lentComputers.screen": "螢幕"
 }
