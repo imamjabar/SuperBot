@@ -11,13 +11,24 @@ const SELECTABLE_STYLE = {
   WebkitTouchCallout: "default",
 } as CSSProperties;
 
+/** innerText puts every cell of a table on its own line; a row reads as one line instead. */
+function readableText(node: HTMLElement): string {
+  if (node instanceof HTMLTableElement) {
+    return [...node.rows].map((row) => [...row.cells].map((cell) => (cell.innerText ?? "").trim()).join(" · ")).join("\n");
+  }
+  if (!node.querySelector("table")) return (node.innerText ?? "").trim();
+  return [...node.children]
+    .filter((child): child is HTMLElement => child instanceof HTMLElement && !child.hidden)
+    .map(readableText)
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 export function extractBubbleText(row: HTMLElement | null, fallback: string): string {
   if (!row) return fallback;
   const all = [...row.querySelectorAll<HTMLElement>("[data-chat-bubble]")];
   const top = all.filter((node) => !all.some((other) => other !== node && other.contains(node)));
-  const parts = top
-    .map((node) => (node.innerText ?? "").trim())
-    .filter(Boolean);
+  const parts = top.map(readableText).filter(Boolean);
   return parts.length ? parts.join("\n\n") : fallback;
 }
 

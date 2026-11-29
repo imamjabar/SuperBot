@@ -117,6 +117,8 @@ export function moveMenuFocus(
   items[(next + items.length) % items.length]?.focus();
 }
 
+/** A reply drawn without a bubble background would touch the ring. */
+const HALO = 8;
 function measureBubble(row: HTMLElement | null): Rect {
   if (!row) return { top: EDGE, left: EDGE, width: 0, height: 0 };
   const bubbles = [...row.querySelectorAll<HTMLElement>("[data-chat-bubble]")];
@@ -137,7 +139,7 @@ function measureBubble(row: HTMLElement | null): Rect {
     const rect = row.getBoundingClientRect();
     return { top: rect.top, left: rect.left, width: rect.width, height: rect.height };
   }
-  return { top, left, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+  return { top: top - HALO, left: left - HALO, width: Math.max(0, right - left) + 2 * HALO, height: Math.max(0, bottom - top) + 2 * HALO };
 }
 
 function findScrollParent(node: HTMLElement | null): HTMLElement | null {
