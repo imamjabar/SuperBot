@@ -50,5 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
+        # The README's download button links releases/latest/download/SuperBot-arm64.dmg, so each release also carries that name.
         run: |
-          gh release create "$TAG" release/*.dmg --repo "$GITHUB_REPOSITORY" --prerelease --title "SuperBot $TAG" --notes "Unsigned arm64 Mac build. First open: right-click the app, Open."
+          cp release/*.dmg SuperBot-arm64.dmg
+          gh release create "$TAG" release/*.dmg SuperBot-arm64.dmg --repo "$GITHUB_REPOSITORY" --latest --title "SuperBot $TAG" --notes "Unsigned arm64 Mac build. First open: right-click the app, Open."
