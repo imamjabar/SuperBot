@@ -763,7 +763,7 @@ export function Composer({
           }}
           onEdit={locked ? undefined : editQueued}
         />
-        {secretGuard.warningOpen && <ComposerSecretWarning onRemove={() => secretGuard.redact(text, editText)} onSendAnyway={() => { secretGuard.allowOnce(); send({ bypassSecretCheck: true }); }} />}
+        {secretGuard.warningOpen && <ComposerSecretWarning onRemove={() => { secretGuard.redact(text, editText); requestAnimationFrame(() => inputRef.current?.focus()); }} onSendAnyway={() => { secretGuard.allowOnce(); send({ bypassSecretCheck: true }); }} />}
         <div className="relative">
           {/* Plain canvas behind the composer and the strip below it, so the transcript ends at the composer
               with no fade. Simple mode starts it at the composer's top edge, Advanced at its middle. */}
