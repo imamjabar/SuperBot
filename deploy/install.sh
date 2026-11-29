@@ -136,13 +136,19 @@ install_docker() {
     run_sudo apt-get install -y -qq ca-certificates curl gnupg git openssl
     run_sudo install -m 0755 -d /etc/apt/keyrings
     if [ "$DRY_RUN" = 1 ]; then
-      printf '[dry-run] curl -fsSL https://download.docker.com/linux/%s/gpg | %s gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg\n' "$OS_ID" "${SUDO:-}"
+      printf '[dry-run] curl -fsSL https://download.docker.com/linux/%s/gpg | %sgpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg\n' "$OS_ID" "${SUDO:+$SUDO }"
     else
       curl -fsSL "https://download.docker.com/linux/${OS_ID}/gpg" | ${SUDO:+$SUDO }gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
     fi
     run_sudo chmod a+r /etc/apt/keyrings/docker.gpg
 
-    DPKG_ARCH="$(dpkg --print-architecture 2>/dev/null || case "$ARCH" in x86_64) echo amd64 ;; *) echo arm64 ;; esac)"
+    DPKG_ARCH="$(dpkg --print-architecture 2>/dev/null || true)"
+    if [ -z "$DPKG_ARCH" ]; then
+      case "$ARCH" in
+        x86_64) DPKG_ARCH="amd64" ;;
+        *) DPKG_ARCH="arm64" ;;
+      esac
+    fi
     DOCKER_REPO_LINE="deb [arch=${DPKG_ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/${OS_ID} ${OS_CODENAME} stable"
     if [ "$DRY_RUN" = 1 ]; then
       printf '[dry-run] write /etc/apt/sources.list.d/docker.list: %s\n' "$DOCKER_REPO_LINE"
@@ -172,7 +178,7 @@ install_tailscale() {
 
   if ! command -v tailscale >/dev/null 2>&1; then
     if [ "$DRY_RUN" = 1 ]; then
-      printf '[dry-run] curl -fsSL https://tailscale.com/install.sh | %s sh\n' "${SUDO:-}"
+      printf '[dry-run] curl -fsSL https://tailscale.com/install.sh | %ssh\n' "${SUDO:+$SUDO }"
     else
       curl -fsSL https://tailscale.com/install.sh | ${SUDO:+$SUDO }sh
     fi
@@ -189,7 +195,7 @@ install_tailscale() {
   if [ "$TS_LOGGED_IN" = 0 ]; then
     if [ -n "${TS_AUTHKEY:-}" ]; then
       if [ "$DRY_RUN" = 1 ]; then
-        printf '[dry-run] %s tailscale up --authkey=<redacted>\n' "${SUDO:-}"
+        printf '[dry-run] %stailscale up --authkey=<redacted>\n' "${SUDO:+$SUDO }"
       else
         ${SUDO:+$SUDO }tailscale up --authkey="$TS_AUTHKEY"
       fi
@@ -407,23 +413,23 @@ create_pairing_link() {
 
 print_summary() {
   printf '\n'
-  printf '============================================================\n'
-  printf '  SuperBot is ready!\n'
-  printf '============================================================\n'
+  printf '%s\n' '============================================================'
+  printf '%s\n' '  SuperBot is ready!'
+  printf '%s\n' '============================================================'
   printf '  Address:      %s\n' "$PUBLIC_URL"
   printf '  Pairing link: %s\n' "$PAIR_LINK"
-  printf '------------------------------------------------------------\n'
-  printf '  Next steps:\n'
+  printf '%s\n' '------------------------------------------------------------'
+  printf '%s\n' '  Next steps:'
   if [ "$USE_TAILSCALE" = 1 ]; then
-    printf '  1. Install Tailscale on your Mac and sign in with the same account.\n'
-    printf '  2. Open SuperBot on your Mac -> "On my server (VPS)" -> paste the address above.\n'
+    printf '%s\n' '  1. Install Tailscale on your Mac and sign in with the same account.'
+    printf '%s\n' '  2. Open SuperBot on your Mac -> "On my server (VPS)" -> paste the address above.'
     printf '  3. To update later: bash %s/deploy/install.sh\n' "$SUPERBOT_DIR"
   else
     printf '  1. Open an SSH tunnel from your Mac: ssh -L %s:127.0.0.1:%s %s@<your-vps-ip>\n' "$OMB_HTTP_PORT" "$OMB_HTTP_PORT" "$INSTALL_USER"
     printf '  2. Open SuperBot on your Mac -> "On my server (VPS)" -> paste %s\n' "$PUBLIC_URL"
     printf '  3. To update later: bash %s/deploy/install.sh --no-tailscale\n' "$SUPERBOT_DIR"
   fi
-  printf '============================================================\n'
+  printf '%s\n' '============================================================'
 }
 
 check_system

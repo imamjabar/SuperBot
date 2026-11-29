@@ -10,15 +10,22 @@ const dirs: string[] = [];
 
 const SYSTEM_TOOLS = ["awk", "cat", "chmod", "dirname", "grep", "head", "mkdir", "rm", "sed", "tr"];
 
-function linkSystemTools(bin: string) {
+function resolveTool(name: string): string {
   const searchDirs = (process.env.PATH ?? "/usr/bin:/bin").split(":");
+  for (const dir of searchDirs) {
+    const candidate = join(dir, name);
+    if (existsSync(candidate)) return candidate;
+  }
+  return `/bin/${name}`;
+}
+
+const BASH_BIN = resolveTool("bash");
+
+function linkSystemTools(bin: string) {
   for (const name of SYSTEM_TOOLS) {
-    for (const dir of searchDirs) {
-      const candidate = join(dir, name);
-      if (existsSync(candidate)) {
-        symlinkSync(candidate, join(bin, name));
-        break;
-      }
+    const target = resolveTool(name);
+    if (existsSync(target)) {
+      symlinkSync(target, join(bin, name));
     }
   }
 }
@@ -91,9 +98,9 @@ exit 0
   }
 
   const run = (args: string[] = ["--dry-run"], env: Record<string, string> = {}) =>
-    spawnSync("bash", [script, ...args], {
+    spawnSync(BASH_BIN, [script, ...args], {
       encoding: "utf8",
-      timeout: 30_000,
+      timeout: 10_000,
       env: {
         HOME: home,
         USER: "ubuntu",
@@ -117,6 +124,7 @@ describe.skipIf(process.platform === "win32")("deploy/install.sh", () => {
     const env = fixture();
     const res = env.run(["--dry-run"]);
 
+    expect(res.error).toBeUndefined();
     expect(res.status, res.stderr).toBe(0);
     expect(existsSync(join(env.home, "SuperBot"))).toBe(false);
 
@@ -165,6 +173,7 @@ describe.skipIf(process.platform === "win32")("deploy/install.sh", () => {
     const env = fixture();
     const res = env.run(["--dry-run"], { TS_AUTHKEY: secretKey });
 
+    expect(res.error).toBeUndefined();
     expect(res.status, res.stderr).toBe(0);
     expect(res.stdout).toContain("tailscale up --authkey=<redacted>");
     expect(res.stdout).not.toContain(secretKey);
@@ -182,6 +191,7 @@ describe.skipIf(process.platform === "win32")("deploy/install.sh", () => {
     });
     const res = env.run(["--dry-run"]);
 
+    expect(res.error).toBeUndefined();
     expect(res.status, res.stderr).toBe(0);
     expect(res.stdout).not.toContain("docker-ce");
     expect(res.stdout).not.toContain("https://tailscale.com/install.sh");
@@ -197,6 +207,7 @@ describe.skipIf(process.platform === "win32")("deploy/install.sh", () => {
     const env = fixture();
     const res = env.run(["--dry-run", "--no-tailscale"]);
 
+    expect(res.error).toBeUndefined();
     expect(res.status, res.stderr).toBe(0);
     expect(res.stdout).not.toContain("Installing Tailscale");
     expect(res.stdout).not.toContain("tailscale serve");
@@ -206,22 +217,27 @@ describe.skipIf(process.platform === "win32")("deploy/install.sh", () => {
 
   it("rejects unsupported OS, arch, low RAM, and low disk, and warns under 4 GB RAM", () => {
     const badOs = fixture({ osRelease: 'ID=fedora\nVERSION_ID="40"\n' }).run(["--dry-run"]);
+    expect(badOs.error).toBeUndefined();
     expect(badOs.status).not.toBe(0);
     expect(badOs.stderr).toContain("Unsupported OS");
 
     const badArch = fixture({ arch: "i686" }).run(["--dry-run"]);
+    expect(badArch.error).toBeUndefined();
     expect(badArch.status).not.toBe(0);
     expect(badArch.stderr).toContain("Unsupported architecture");
 
     const lowRam = fixture({ ramMb: 1024 }).run(["--dry-run"]);
+    expect(lowRam.error).toBeUndefined();
     expect(lowRam.status).not.toBe(0);
     expect(lowRam.stderr).toContain("At least 2 GB of RAM");
 
     const warnRam = fixture({ ramMb: 2048 }).run(["--dry-run"]);
+    expect(warnRam.error).toBeUndefined();
     expect(warnRam.status, warnRam.stderr).toBe(0);
     expect(warnRam.stderr).toContain("4 GB or more is recommended");
 
     const lowDisk = fixture({ diskMb: 5000 }).run(["--dry-run"]);
+    expect(lowDisk.error).toBeUndefined();
     expect(lowDisk.status).not.toBe(0);
     expect(lowDisk.stderr).toContain("At least 10 GB of free disk");
   });
@@ -229,6 +245,7 @@ describe.skipIf(process.platform === "win32")("deploy/install.sh", () => {
   it("prints usage and exits 0 on --help", () => {
     const env = fixture();
     const res = env.run(["--help"]);
+    expect(res.error).toBeUndefined();
     expect(res.status).toBe(0);
     expect(res.stdout).toContain("Usage: install.sh");
     expect(res.stdout).toContain("--dry-run");
