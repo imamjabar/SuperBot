@@ -19,7 +19,7 @@ afterAll(async () => {
   await fixture?.close();
 });
 
-it.each([["on", true], ["off", false]])("with front desk %s, Talk asks in MausBot's main chat, follows the reply to the end and leaves both in its history", async (_mode, frontDesk) => {
+it.each([["on", true], ["off", false]])("with front desk %s, Talk asks in SuperBot's main chat, follows the reply to the end and leaves both in its history", async (_mode, frontDesk) => {
   expect((await request("/api/config", { method: "PATCH", headers: json, body: JSON.stringify({ features: { frontDesk } }) })).status).toBe(200);
   const before = await mausBot();
   const talk = createTalkServer({ request });

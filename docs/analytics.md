@@ -11,7 +11,7 @@ sent.
 - Autocapture, pageviews, surveys and feature flags are off. Events come only from the calls listed on this page, and
   switching analytics back on sends no event of its own.
 - Every event carries `app_version` (for example `0.1.112`) and `surface`: `local` for the desktop app's own window,
-  `server` for a page a server serves (MausBot Cloud, a self-hosted server, or the app in a browser).
+  `server` for a page a server serves (SuperBot Cloud, a self-hosted server, or the app in a browser).
 - PostHog adds its standard device facts to every event: operating system, browser and its version, device type,
   screen and window size, language and time zone. Like any server, PostHog sees the IP address a request comes from.
 - Events are tied to a random id that PostHog keeps in the page's storage. Nothing ties them to you: the app never sends
@@ -26,7 +26,7 @@ The desktop app keeps the switch for this computer's page itself, so it holds wh
 (it moves to another when its usual one is taken). It is read before anything loads, and before any email is tied to
 your events. A switch turned off only in the page's storage, before the app kept it, does not hold on another port until
 the app serves its page on that port again, which moves it to the app; while the app has kept no choice yet, its page on
-a port other than its first ties no email to your events. Each server page (your MausBot Cloud, a self-hosted server,
+a port other than its first ties no email to your events. Each server page (your SuperBot Cloud, a self-hosted server,
 each browser you use) keeps its own switch in that page's storage. With the switch off in the desktop app, a server page
 that the app's window shows starts with it off too once that server runs this version; turning it
 on there lasts until that page reloads. In a browser, switch it off on each server's page.

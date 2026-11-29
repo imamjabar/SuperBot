@@ -146,7 +146,7 @@ describe("following a notification", () => {
     expect(server.tasks!.find((task) => task.threadId === "left-behind")!.unread).toBe(true);
   });
 
-  it("opens the brief in MausBot's chat while MausBot is hidden from the sidebar", async () => {
+  it("opens the brief in SuperBot's chat while SuperBot is hidden from the sidebar", async () => {
     server = { ...server, defaultBot: {}, sidebarHidden: true };
     stream().send({ kind: "bot", bot: structuredClone(server) });
     await settle();

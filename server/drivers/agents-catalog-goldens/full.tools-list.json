@@ -1207,7 +1207,7 @@
     },
     {
       "name": "report_bug",
-      "description": "Send the person's bug report to the MausBot team (SuperBot's developers) with the app's diagnostics. Only for a message that tags @devs, once. No passwords, keys, tokens or file contents.",
+      "description": "Send the person's bug report to the SuperBot team with the app's diagnostics. Only for a message that tags @devs, once. No passwords, keys, tokens or file contents.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

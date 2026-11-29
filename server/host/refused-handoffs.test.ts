@@ -8,7 +8,7 @@ const rooms: RosterMember = { id: "rooms", name: "Rooms", visibility: B };
 const hours: RosterMember = { id: "hours", name: "Staff Hours", visibility: B };
 const books: RosterMember = { id: "books", name: "Bookkeeping", visibility: "admins" };
 const listed: RosterMember = { ...rooms, id: "listed", name: "Listed", peers: ["hours"] };
-const mausbot: RosterMember = { id: "maus", name: "MausBot", visibility: { people: ["olive@acme.test"] }, defaultBot: { person: "olive@acme.test" } };
+const mausbot: RosterMember = { id: "maus", name: "SuperBot", visibility: { people: ["olive@acme.test"] }, defaultBot: { person: "olive@acme.test" } };
 const bots = [rooms, hours, books, listed, mausbot];
 
 function fixture(over: { run?: boolean } = {}) {
@@ -36,8 +36,8 @@ describe("a routine's refused hand-off", () => {
     expect(refused.take("t")).toBe("Listed couldn't hand this to Rooms, because it isn't set to talk to it. Nothing was sent.");
   });
 
-  it("stays quiet about anything that wasn't the refusal: a hand-off that went through, a typo, the bot itself, someone's own MausBot", () => {
-    for (const [named, status] of [["Staff Hours", 202], ["Staff Hours", 403], ["Bookkeeper", 403], ["Rooms", 403], ["MausBot", 403], ["books", 202]] as const) {
+  it("stays quiet about anything that wasn't the refusal: a hand-off that went through, a typo, the bot itself, someone's own SuperBot", () => {
+    for (const [named, status] of [["Staff Hours", 202], ["Staff Hours", 403], ["Bookkeeper", 403], ["Rooms", 403], ["SuperBot", 403], ["books", 202]] as const) {
       const { refused } = fixture();
       refused.settled("t", rooms, [named], status);
       expect(refused.take("t"), named).toBeNull();

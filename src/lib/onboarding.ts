@@ -87,7 +87,7 @@ export function resumeBeat(beats: readonly BeatId[], saved: BeatId | undefined):
 }
 
 const WELCOME_FINISHED_KEY = "omb.onboarding.welcomeFinished";
-/** The first-run welcome ended in this app session (never a replay): the product-updates and MausBot notices wait for a
+/** The first-run welcome ended in this app session (never a replay): the product-updates and SuperBot notices wait for a
  * later launch rather than following it. Kept for the window's session, so a reload counts as the same launch. */
 // Where browser storage is blocked, this page's memory stands in for it.
 let welcomeFinishedRemembered = false;
