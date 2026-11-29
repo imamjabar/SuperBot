@@ -12216,5 +12216,6 @@
   "cloudSend.move.copy": "Moving your bots to My Cloud…",
   "roomCard.priceTrial.one": "{price} a month once your trial ends.",
   "policy.teamRemoteBlocked": "Managed by {organization}: opening this Cloud on a phone is turned off. Ask a team admin.",
-  "cloudSend.move.copyChats": "Moving your bots to My Cloud… {done} of {total} chats"
+  "cloudSend.move.copyChats": "Moving your bots to My Cloud… {done} of {total} chats",
+  "composer.placeholder.locked": "Finish group setup to start a thread"
 }

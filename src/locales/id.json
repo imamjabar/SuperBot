@@ -11747,5 +11747,6 @@
   "settings.simple.ai.compatTile": "Ollama / kompatibel OpenAI",
   "settings.simple.ai.otherKeys": "Kunci lainnya",
   "settings.simple.ai.backToAi": "Kembali ke AI",
-  "settings.simple.ai.backToPicker": "Kembali ke Tambah AI"
+  "settings.simple.ai.backToPicker": "Kembali ke Tambah AI",
+  "composer.placeholder.locked": "Selesaikan penyiapan grup untuk memulai thread"
 }
