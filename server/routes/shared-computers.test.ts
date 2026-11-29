@@ -55,19 +55,22 @@ describe("GET /api/shared-computers online status", () => {
     });
 
     const id = randomUUID();
-    computers.register(
-      {
-        id,
-        name: "Imam's MacBook",
-        environmentId: ENV_ID,
-        platform: "darwin",
-        folders: [{ id: randomUUID(), name: "Projects", write: true }],
-        terminal: true,
-        computer: false,
-      },
-      { session: "s1", person: "owner" },
-      SECRET,
-    );
+    const register = () =>
+      computers.register(
+        {
+          id,
+          name: "Imam's MacBook",
+          environmentId: ENV_ID,
+          platform: "darwin",
+          folders: [{ id: randomUUID(), name: "Projects", write: true }],
+          terminal: true,
+          computer: false,
+        },
+        { session: "s1", person: "owner" },
+        SECRET,
+      );
+
+    register();
 
     const fresh = await getSharedComputers(handler);
     expect(fresh.status).toBe(200);
@@ -86,27 +89,18 @@ describe("GET /api/shared-computers online status", () => {
     const stale = await getSharedComputers(handler);
     expect(stale.body.known[0].online).toBe(false);
 
-    // Re-registering brings it back online; ending its session marks it offline immediately.
-    computers.register(
-      {
-        id,
-        name: "Imam's MacBook",
-        environmentId: ENV_ID,
-        platform: "darwin",
-        folders: [{ id: randomUUID(), name: "Projects", write: true }],
-        terminal: true,
-        computer: false,
-      },
-      { session: "s1", person: "owner" },
-      SECRET,
-    );
+    // Re-registering brings it back online; disconnecting while the session is live marks it offline.
+    register();
+    expect((await getSharedComputers(handler)).body.known[0].online).toBe(true);
+
+    computers.disconnect(id, "s1", SECRET, true);
+    expect((await getSharedComputers(handler)).body.known[0].online).toBe(false);
+
+    // Ending the session also marks an active registration offline.
+    register();
     expect((await getSharedComputers(handler)).body.known[0].online).toBe(true);
 
     live = false;
-    expect((await getSharedComputers(handler)).body.known[0].online).toBe(false);
-
-    live = true;
-    computers.disconnect(id, "s1", SECRET, true);
     expect((await getSharedComputers(handler)).body.known[0].online).toBe(false);
     computers.close();
   });

@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
-import { createElement } from "react";
-import { flushSync } from "react-dom";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "@/lib/i18n";
@@ -17,12 +16,9 @@ vi.mock("@/state/store", () => ({
 
 import { LentComputersCard, type LentComputerItem } from "./LentComputersCard";
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
 let root: Root;
-
-const flush = async () => {
-  for (let i = 0; i < 6; i += 1) await Promise.resolve();
-};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -37,23 +33,22 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  flushSync(() => root.unmount());
+  act(() => root.unmount());
   host.remove();
   vi.useRealTimers();
 });
 
 describe("LentComputersCard", () => {
-  it("hides completely when features.sharedComputers is off", () => {
+  it("hides completely when features.sharedComputers is off", async () => {
     fixture.config = { features: { sharedComputers: false } };
-    flushSync(() => root.render(createElement(LentComputersCard)));
+    await act(async () => { root.render(createElement(LentComputersCard)); });
     expect(host.textContent).toBe("");
     expect(fixture.api).not.toHaveBeenCalled();
   });
 
   it("shows the empty state when no computer is lent yet", async () => {
     fixture.api.mockResolvedValue({ computers: [], known: [] });
-    flushSync(() => root.render(createElement(LentComputersCard)));
-    await flush();
+    await act(async () => { root.render(createElement(LentComputersCard)); });
     expect(host.textContent).toContain("Computers lent to this server");
     expect(host.textContent).toContain("No computer is lent yet. In the SuperBot Mac app, connect to this server and turn on Terminal.");
   });
@@ -79,13 +74,12 @@ describe("LentComputersCard", () => {
       },
     ];
     fixture.api.mockResolvedValue({ computers: [], known });
-    flushSync(() => root.render(createElement(LentComputersCard)));
-    await flush();
+    await act(async () => { root.render(createElement(LentComputersCard)); });
     expect(host.textContent).toContain("Imam's MacBook · Online · Terminal · 2 folders");
     expect(host.textContent).toContain("Office PC · Offline (last seen 5 min ago) · 1 folder");
     expect(fixture.api).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(30_000);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     expect(fixture.api).toHaveBeenCalledTimes(2);
   });
 });
