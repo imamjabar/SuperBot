@@ -84,7 +84,7 @@ test("a new language redraws main's menu, both trays, the window title and the b
   const context = vm.createContext({
     desktopTray, linuxTray: null, lendingTray, nativeT: text.t, relabelDesktop,
     refreshApplicationMenu: () => calls.push(["menu", text.t("native.menu.server")]),
-    applyUnreadBadge: () => calls.push(["badge", text.t("native.badge.none")]),
+    applyUnreadBadge: () => calls.push(["badge", ""]),
     mainWindow: { isDestroyed: () => false, setTitle: (title) => calls.push(["title", title]) },
     environmentsState: { environments: [office], activeId: "o" }, desktopRemoteAccess: null,
     homeWindow: { cloudOrigin: () => null }, workspaceWindowTitle: environments.workspaceWindowTitle,
