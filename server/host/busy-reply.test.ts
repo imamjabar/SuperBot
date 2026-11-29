@@ -17,7 +17,7 @@ function chat(write: (prompt: string, signal: AbortSignal) => Promise<string> | 
     ...(timeoutMs ? { timeoutMs } : {}),
   });
   const ask = (handedTo: "steered" | "queued" = "steered", requestMessageId?: string) =>
-    replies.reply({ botId: "maus", botName: "MausBot", threadId: "main", text: "jam berapa sekarang?", handedTo, ...(requestMessageId ? { requestMessageId } : {}) });
+    replies.reply({ botId: "maus", botName: "SuperBot", threadId: "main", text: "jam berapa sekarang?", handedTo, ...(requestMessageId ? { requestMessageId } : {}) });
   return { rows, prompts, ask };
 }
 

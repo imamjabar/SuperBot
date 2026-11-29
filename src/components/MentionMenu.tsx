@@ -12,7 +12,7 @@ import { DEVS_TAG } from "../../shared/devs-mention";
 
 export type MentionChoice = { id: string; name: string; bot?: Bot; team?: { count: number }; all?: { count: number }; devs?: true };
 
-/** The last row of every @ list: a message that tags it is a bug report the app sends to the MausBot team. */
+/** The last row of every @ list: a message that tags it is a bug report the app sends to the SuperBot team. */
 export const DEVS_CHOICE: MentionChoice = { id: "__devs__", name: DEVS_TAG, devs: true };
 
 

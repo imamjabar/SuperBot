@@ -42,14 +42,14 @@ function fakeServer({ bots, sendStatus = 202, sendBody = { ok: true }, starting 
 const asking = (server, { signal = new AbortController().signal, onUpdate = () => {} } = {}) =>
   server.talk.ask({ chat: CHAT, text: "hi", sendId: "s1", signal, onUpdate });
 
-test("findMausBot picks this computer's MausBot, else the Chief of Staff", () => {
+test("findMausBot picks this computer's SuperBot, else the Chief of Staff", () => {
   const mine = { id: "m", defaultBot: {} }, member = { id: "p", defaultBot: { person: "a@b.test" } }, chief = { id: "c", chiefOfStaff: true };
   assert.equal(findMausBot([member, chief, mine]).id, "m");
   assert.equal(findMausBot([member, chief]).id, "c");
   assert.equal(findMausBot([{ id: "x" }, { ...chief, hidden: true }]), null);
 });
 
-test("prepare asks in MausBot's main chat, not the thread selected in the app, and makes no other chat", async () => {
+test("prepare asks in SuperBot's main chat, not the thread selected in the app, and makes no other chat", async () => {
   const server = fakeServer({ bots: [{ id: "m", threadId: "t-job", mainThreadId: "main", defaultBot: {}, tasks: [{ threadId: "main" }, { threadId: "t-job" }] }] });
   assert.deepEqual(await server.talk.prepare(), { botId: "m", threadId: "main" });
   assert.deepEqual(server.calls.map(([method]) => method), ["GET"]);
@@ -127,7 +127,7 @@ test("an ask steered into the running turn follows that turn to its end", () => 
   assert.deepEqual(track(completed("t1", true, "turn-1")), { kind: "done", ok: true, text: "Both done" });
 });
 
-test("a waiting card or an opened request means MausBot needs the person", () => {
+test("a waiting card or an opened request means SuperBot needs the person", () => {
   const track = createReplyTracker({ threadId: "t1", sendId: "s1" });
   track(userMessage("t1", "s1"));
   assert.equal(track(card("t1", { answered: "Allow" })), null);

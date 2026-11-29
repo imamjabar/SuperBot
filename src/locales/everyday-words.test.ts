@@ -20,7 +20,7 @@ const EVERYDAY_PREFIXES: Record<string, readonly string[]> = {
     "place.", "computer.tab.", "computer.simple.", "computer.phase.", "computer.cloud.", "computer.badge.", "computer.problem.",
     "computer.screen.", "vm.cloud.", "browser.",
   ],
-  "MausBot Cloud: buying it, setting it up, moving to it and sharing with it": [
+  "SuperBot Cloud: buying it, setting it up, moving to it and sharing with it": [
     "cloudIntro.", "cloudIntent.", "whatsNew.",
     "cloudSignIn.", "lending.",
     "files.",

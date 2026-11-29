@@ -60,7 +60,7 @@ it("restores an open onboarding intro card when Send fails with no_ai, and never
     store.dispatch({
       type: "hydrate",
       bots: [{
-        id: "maus", threadId: "t", name: "MausBot", title: "", description: "", notifications: true, color: "chrome",
+        id: "maus", threadId: "t", name: "SuperBot", title: "", description: "", notifications: true, color: "chrome",
         unread: false, modelSelection: { instanceId: "", model: "" },
         messages: [{ id: "intro-1", role: "bot", kind: "options", helperIntro: true, at: 1, card: { title: "Intro", options: [] } }],
       } as never],

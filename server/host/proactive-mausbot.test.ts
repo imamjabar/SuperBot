@@ -15,7 +15,7 @@ import { createProactive, WATCH_FILE, WATCH_NAME } from "./proactive.ts";
 import { proactiveOwner } from "./proactive-owner.ts";
 import { CHECKS_FILE } from "./routine-checks.ts";
 
-// MausBot owns the proactive side: the "Keep an eye on my day" routine, the brief and the add-a-key suggestion. Each
+// SuperBot owns the proactive side: the "Keep an eye on my day" routine, the brief and the add-a-key suggestion. Each
 // `start()` reads the store, the routines and the proactive files from disk, as the server does when it starts.
 const selection = () => ({ instanceId: "claude", model: "claude-sonnet-5" });
 const ada: EmailHeader = { id: "m1", threadId: "t1", at: 0, from: "Ada <ada@x.test>", subject: "Q3 numbers", preview: "Can you send them?" };
@@ -61,7 +61,7 @@ const watchRun = (routine: Routine, fields: Partial<RoutineRun>): RoutineRun => 
   scheduledFor: Date.now(), status: "completed", manual: false, checkKey: "key-1", deliver: "brief", access: "read-and-draft", createdAt: Date.now() - 60_000, ...fields,
 });
 
-/** An install from before MausBot owned the watch: its Chief made it, and MausBot joined later. */
+/** An install from before SuperBot owned the watch: its Chief made it, and SuperBot joined later. */
 function existingInstall() {
   const first = start();
   const clive = first.store.createBot({ name: "Clive" });
@@ -71,13 +71,13 @@ function existingInstall() {
   return { first, clive, watch };
 }
 
-describe("MausBot keeps an eye on the day", () => {
+describe("SuperBot keeps an eye on the day", () => {
   beforeEach(() => {
     closeMessageDb();
     rmSync(DATA_DIR, { recursive: true, force: true });
   });
 
-  it("on a new install, its MausBot is the Chief and gets the one watch, once", () => {
+  it("on a new install, its SuperBot is the Chief and gets the one watch, once", () => {
     const first = start();
     first.store.seedIfEmpty();
     const maus = ensureDefaultBot(first.store, { dataDir: DATA_DIR })!;
@@ -88,7 +88,7 @@ describe("MausBot keeps an eye on the day", () => {
     expect(again.briefing().map((routine) => routine.botId)).toEqual([maus.id]);
   });
 
-  it("on an install where MausBot comes later, the watch is made on MausBot, not the Chief", () => {
+  it("on an install where SuperBot comes later, the watch is made on SuperBot, not the Chief", () => {
     const first = start();
     const clive = first.store.createBot({ name: "Clive" });
     first.store.setChiefOfStaff(clive.id);
@@ -98,7 +98,7 @@ describe("MausBot keeps an eye on the day", () => {
     expect(start().briefing()).toHaveLength(1);
   });
 
-  it("on an existing install, the Chief's watch moves to MausBot once, exactly as the person left it", async () => {
+  it("on an existing install, the Chief's watch moves to SuperBot once, exactly as the person left it", async () => {
     const { first, clive, watch } = existingInstall();
     await first.proactive.brief.report({ routine: watch, at: Date.now(), picked: [{ email: ada, why: "Ada needs the numbers.", needsReply: true }] });
     expect(briefCards(first.store, clive)).toHaveLength(1);
@@ -160,10 +160,10 @@ describe("MausBot keeps an eye on the day", () => {
     expect(json(WATCH_FILE).handed[watch.id]).toBe(maus.id);
   });
 
-  it("never leaves two watches on: the Chief's is the one kept, MausBot's own is paused, and none is deleted", () => {
+  it("never leaves two watches on: the Chief's is the one kept, SuperBot's own is paused, and none is deleted", () => {
     const { first, watch } = existingInstall();
     const maus = ensureDefaultBot(first.store, { dataDir: DATA_DIR })!;
-    const own = first.routines.create({ name: "MausBot's watch", prompt: "Watch.", botId: maus.id, enabled: true, checks: ["mail"], deliver: "brief",
+    const own = first.routines.create({ name: "SuperBot's watch", prompt: "Watch.", botId: maus.id, enabled: true, checks: ["mail"], deliver: "brief",
       schedule: { type: "interval", everyMinutes: 15, anchorAt: Date.now() + 60_000 } });
     const after = start();
     after.proactive.ensureWatch();
@@ -175,7 +175,7 @@ describe("MausBot keeps an eye on the day", () => {
     const { first, watch } = existingInstall();
     first.routines.update(watch.id, { enabled: false });
     const maus = ensureDefaultBot(first.store, { dataDir: DATA_DIR })!;
-    first.routines.create({ name: "MausBot's watch", prompt: "Watch.", botId: maus.id, enabled: true, checks: ["mail"], deliver: "brief",
+    first.routines.create({ name: "SuperBot's watch", prompt: "Watch.", botId: maus.id, enabled: true, checks: ["mail"], deliver: "brief",
       schedule: { type: "interval", everyMinutes: 15, anchorAt: Date.now() + 60_000 } });
     const after = start();
     after.proactive.ensureWatch();
@@ -206,7 +206,7 @@ describe("MausBot keeps an eye on the day", () => {
     expect(frozen.briefing().map((routine) => routine.botId)).toEqual([clive.id]);
   });
 
-  it("posts the brief, its notification, the presence answer and the add-a-key card to MausBot hidden from the sidebar", async () => {
+  it("posts the brief, its notification, the presence answer and the add-a-key card to SuperBot hidden from the sidebar", async () => {
     const { first, clive, watch } = existingInstall();
     await first.proactive.brief.report({ routine: watch, at: Date.now(), picked: [{ email: { ...ada, id: "m0" }, why: "Earlier today.", needsReply: false }] });
     expect(briefCards(first.store, clive)).toHaveLength(1);

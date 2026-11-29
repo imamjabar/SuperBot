@@ -37,7 +37,7 @@ const freeOpenCode: InstanceInfo = {
   snapshot: { state: "available", authenticated: true, freeFallback: true }, models: { default: "opencode/big-pickle", options: [] }, aiTest: "passed",
 };
 const signIn = (): InstanceInfo => ({ ...claude(false), snapshot: { state: "available", authenticated: false }, authentication: { method: "paste-code" } } as InstanceInfo);
-const maus = { id: "maus", threadId: "t", name: "MausBot", title: "", description: "", notifications: true, color: "chrome", unread: false,
+const maus = { id: "maus", threadId: "t", name: "SuperBot", title: "", description: "", notifications: true, color: "chrome", unread: false,
   modelSelection: { instanceId: "claude", model: "m" }, messages: [], defaultBot: {}, chiefOfStaff: true };
 
 let host: HTMLDivElement, root: Root;
@@ -148,7 +148,7 @@ describe("the Chief step", () => {
     expect(chiefStep).toBe(false);
   };
 
-  it("is skipped once MausBot has met the person", async () => {
+  it("is skipped once SuperBot has met the person", async () => {
     f.state = { ...f.state, bots: [{ ...maus, welcomed: true }] };
     await finishesAtNext();
   });
@@ -158,7 +158,7 @@ describe("the Chief step", () => {
     await finishesAtNext();
   });
 
-  it("is skipped where there is no MausBot", async () => {
+  it("is skipped where there is no SuperBot", async () => {
     f.state = { ...f.state, bots: [] };
     await finishesAtNext();
   });

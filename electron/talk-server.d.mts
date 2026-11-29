@@ -4,7 +4,7 @@ export declare class TalkServerError extends Error {
   constructor(code: TalkServerErrorCode);
   readonly code: TalkServerErrorCode;
 }
-/** MausBot's main chat on this computer's server: Talk asks there like any message the person types. */
+/** SuperBot's main chat on this computer's server: Talk asks there like any message the person types. */
 export interface TalkChat { botId: string; threadId: string }
 /** `text` is the reply as last shown: the streamed words, then the finished message. */
 export type TalkUpdate =
@@ -14,7 +14,7 @@ export type TalkUpdate =
   | { kind: "done"; ok: boolean; text: string };
 /** `threadId` is the thread selected in the UI; `mainThreadId`, when set, is the one chat the person writes in. */
 export interface TalkBot { id: string; threadId?: string; mainThreadId?: string; defaultBot?: { person?: string }; chiefOfStaff?: boolean; hidden?: boolean }
-/** This computer's own MausBot (not a Team Cloud member's), else the Chief of Staff. */
+/** This computer's own SuperBot (not a Team Cloud member's), else the Chief of Staff. */
 export declare function findMausBot<T extends TalkBot>(bots: readonly T[]): T | null;
 /** Server-sent events whose data is JSON; `signal` cancels the stream. */
 export declare function readFrames(body: ReadableStream<Uint8Array>, onFrame: (frame: object) => void, signal?: AbortSignal): Promise<void>;

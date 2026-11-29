@@ -106,7 +106,7 @@ describe("Open -> Done transitions and commitments.md ledger", () => {
 
     const rows = briefCommitmentsForBots(
       {
-        bots: [{ id: botId, name: "MausBot" }],
+        bots: [{ id: botId, name: "SuperBot" }],
         taskByThread: (_id, tid) => (tid === "t-today" ? { threadId: tid } : undefined),
       },
       "2026-11-29",

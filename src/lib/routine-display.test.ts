@@ -4,7 +4,7 @@ import type { RoutineRun } from "./routines";
 import { routineRunLabel, routineRunTone, routineRunsOn } from "./routine-display";
 
 describe("where a routine runs", () => {
-  it("on a desktop, a routine starts while MausBot is open there", () => {
+  it("on a desktop, a routine starts while SuperBot is open there", () => {
     expect(routineRunsOn({ roomGoal: false })).toEqual({
       label: "This computer", hint: "Starts while SuperBot is open here.",
     });
