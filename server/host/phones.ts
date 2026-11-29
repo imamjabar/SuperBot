@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { cloudHomeLendingRefusal, createCloudRoutineAuthors } from "../phones/owner.ts";
+import { cloudHomeLendingRefusal, createCloudRoutineAuthors, type CloudHomeLendingRefusal } from "../phones/owner.ts";
 import { personKey } from "../person-key.ts";
 import type { PhoneBot, PhonePlace } from "../phones/access.ts";
 import { createPhoneHost } from "../phones/host.ts";
@@ -25,7 +25,7 @@ type Turn = { botId: string; threadId: string; generation: string };
 const DESKTOP_OWNER = "owner";
 
 /** Why a turn is not the owner's own: a server several people share, a service-trust machine, or the lent-computer verdict. */
-export type TurnOwnerRefusal = "shared" | "service" | CloudLendingRefusal | "memory-changed" | "memory-changed-here";
+export type TurnOwnerRefusal = "shared" | "service" | CloudHomeLendingRefusal | "memory-changed" | "memory-changed-here";
 
 export interface PhonesDeps {
   dataDir: string;

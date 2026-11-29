@@ -56,7 +56,9 @@ export function ownerOnlyConversation(
   return true;
 }
 
-export function cloudHomeLendingRefusal(turn: CloudLendingTurn): "unproven" | "not-owner" | "someone-else" | null {
+export type CloudHomeLendingRefusal = "unproven" | "not-owner" | "someone-else";
+
+export function cloudHomeLendingRefusal(turn: CloudLendingTurn): CloudHomeLendingRefusal | null {
   const { request } = turn;
   if (!request?.messageId || request.stopped || !request.generations.has(turn.generation)) return "unproven";
   const index = turn.thread.findIndex((line) => line.id === request.messageId);

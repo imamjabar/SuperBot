@@ -115,7 +115,6 @@ function decodeEntities(text: string): string {
 /** `<script` or `<style` as a whole tag name: an element whose text a page never shows. */
 const HIDDEN_OPEN = /<(script|style)(?=[\s/>])/iy;
 const HIDDEN_CLOSE: Record<string, RegExp> = { script: /<\/script[\s/>]/gi, style: /<\/style[\s/>]/gi };
-const TAG_OPEN = /<[a-z!?/]/iy;
 
 /**
  * Where markup ends (just past it), open + 1 for a literal `<`, or -1 when no complete tag follows.
