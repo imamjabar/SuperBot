@@ -12217,5 +12217,19 @@
   "roomCard.priceTrial.one": "{price} a month once your trial ends.",
   "policy.teamRemoteBlocked": "Managed by {organization}: opening this Cloud on a phone is turned off. Ask a team admin.",
   "cloudSend.move.copyChats": "Moving your bots to My Cloud… {done} of {total} chats",
-  "composer.placeholder.locked": "Finish group setup to start a thread"
+  "composer.placeholder.locked": "Finish group setup to start a thread",
+  "server.lendingLift.memory": "Its notes changed in work you didn't write:",
+  "server.lendingLift.botOpened": "A bot opened this conversation with work for this bot. Allow lets only this message of yours use your {device}.",
+  "server.lendingLift.outside": "A webhook or a routine you didn't write posted in this conversation. Allow lets only this message of yours use your {device}.",
+  "server.lendingLift.more": "More in this bot's settings, under Memory.",
+  "server.lendingLift.title": "Let {bot} use your {device} for this?",
+  "server.lendingLift.allow": "Allow",
+  "server.lendingLift.notNow": "Not now",
+  "server.lendingLift.askAgain": "Allowed. Ask again to go on.",
+  "server.notify.assistantAnswered": "{title} · your assistant answered",
+  "server.teammates.personAssistantAnswered": "{name}'s assistant answered",
+  "server.teammates.personReplied": "{name} replied",
+  "server.runs.handoffRefusedTitle": "{bot}'s routine couldn't hand off its work",
+  "server.memory.starter": "Starter has room for about one task at a time. A bigger plan runs more at once.",
+  "server.queued.capacityStarter": "Queued. Starter runs one thread at a time per bot, so this starts when the one running finishes. A bigger plan runs more."
 }
