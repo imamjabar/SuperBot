@@ -19,6 +19,9 @@ const ROUTINE_SETTLED_LABEL = {
 const SKILL_SETTLED_LABEL = {
   create: "approval.status.skillEnabled",
   update: "approval.status.skillUpdated",
+  enable: "approval.status.skillTurnedOn",
+  disable: "approval.status.skillTurnedOff",
+  delete: "approval.status.skillDeleted",
 } as const;
 
 /** A routine card no one answered is from before Triggers v2 applied changes on their own: nothing can confirm it now. */
