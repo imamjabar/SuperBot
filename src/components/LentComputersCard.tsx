@@ -54,13 +54,13 @@ export function lentComputerSummary(item: LentComputerItem, now: number = Date.n
   return parts.join(" · ");
 }
 
-function PlatformIcon({ platform }: { platform: LentComputerItem["platform"] }) {
+export function PlatformIcon({ platform }: { platform: LentComputerItem["platform"] }) {
   if (platform === "darwin") return <Laptop size={16} className="shrink-0 text-ink-secondary" aria-hidden="true" />;
   if (platform === "linux") return <TerminalSquare size={16} className="shrink-0 text-ink-secondary" aria-hidden="true" />;
   return <Monitor size={16} className="shrink-0 text-ink-secondary" aria-hidden="true" />;
 }
 
-export function LentComputersCard() {
+export function useLentComputers(): { enabled: boolean; items: LentComputerItem[] } {
   const { state } = useStore();
   const enabled = sharedComputersEnabled(state.config);
   const [items, setItems] = useState<LentComputerItem[]>([]);
@@ -83,6 +83,11 @@ export function LentComputersCard() {
     };
   }, [enabled]);
 
+  return { enabled, items };
+}
+
+export function LentComputersCard() {
+  const { enabled, items } = useLentComputers();
   if (!enabled) return null;
 
   const now = Date.now();

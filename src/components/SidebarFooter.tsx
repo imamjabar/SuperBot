@@ -5,6 +5,7 @@ import { useStore } from "@/state/store";
 
 import { useWorkspacePlace, type WorkspacePlace } from "./DesktopWorkspaceSwitcher";
 import { SidebarConnectApps } from "./SidebarConnectApps";
+import { LentComputerStatus } from "./LentComputerStatus";
 import { SidebarBottomButtons, SidebarFooterNav } from "./SidebarFooterNav";
 import { phoneSettingsAction, SidebarPhoneButton } from "./SidebarPhoneButton";
 import { SidebarProfileMenu, useSimpleAccount, type ArchivedBots } from "./SidebarProfileMenu";
@@ -25,6 +26,7 @@ function SimpleSidebarFooter({ archived }: { archived?: ArchivedBots }) {
   return (
     <div data-sidebar-footer="simple" className="px-4 pb-4 pt-2">
       <SidebarPlaceStatus place={place} className="mb-2 px-1" />
+      <LentComputerStatus className="mb-1" />
       <div className="flex items-center gap-2 not-first:mt-2">
         <SidebarProfileMenu simple={account} />
         <SidebarConnectApps />
@@ -50,12 +52,14 @@ export function SidebarFooter({ density, simple = false, archived, toolsCollapse
         <>
           <SidebarPhoneButton density={density} onOpen={() => dispatch(phoneSettingsAction())} />
           <div className="flex flex-col items-center justify-center gap-1">
+            <LentComputerStatus iconOnly />
             <UpdateIndicator />
             <SidebarProfileMenu iconOnly />
           </div>
         </>
       ) : (
         <>
+          <LentComputerStatus className="mt-2" />
           <div className="flex items-center gap-1 not-first:mt-3">
             <div className="min-w-0 flex-1">
               <SidebarProfileMenu />
