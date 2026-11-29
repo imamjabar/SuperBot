@@ -2,6 +2,7 @@ import { chiefTidies } from "../chief-of-staff.ts";
 import type { Coordinator, HandoffView } from "../coordinator.ts";
 import { reachablePeers } from "../peer-roster.ts";
 import type { BotRecord, Store, TaskRecord } from "../store.ts";
+import { isTaskThread } from "../task-status.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./table.ts";
 import { conversationLanguage, serverLine } from "../server-lines.ts";
 
@@ -126,6 +127,9 @@ export function createInternalThreadRoutes(deps: {
       return json(res, 409, { error: `#${task.title} is still running — wait for it to finish (list_threads), or the person can stop it from the app` });
     }
     if (task.closedBy) {
+      if (isTaskThread(task) && task.resolvedAt === undefined) {
+        store.patchTask(owner.id, threadId, { resolvedAt: task.closedBy.at, resolvedBy: "bot" });
+      }
       return json(res, 200, { closed: true, alreadyClosed: true, threadId, title: task.title, botName: owner.name, closedBy: task.closedBy.name });
     }
     store.appendMessage(threadId, {
@@ -134,8 +138,12 @@ export function createInternalThreadRoutes(deps: {
       from: { botId: from.id, name: from.name, color: from.color },
       tool: { name: serverLine(conversationLanguage(threadId), "server.teammates.closedBy", { bot: from.name }), ok: true },
     });
-    if (task.unread) store.patchTask(owner.id, threadId, { unread: false });
-    store.setTaskClosedBy(owner.id, threadId, { botId: from.id, name: from.name, at: Date.now() });
+    const now = Date.now();
+    const resolvePatch = isTaskThread(task) ? { resolvedAt: now, resolvedBy: "bot" as const } : {};
+    if (task.unread || "resolvedAt" in resolvePatch) {
+      store.patchTask(owner.id, threadId, { ...(task.unread ? { unread: false } : {}), ...resolvePatch });
+    }
+    store.setTaskClosedBy(owner.id, threadId, { botId: from.id, name: from.name, at: now });
     return json(res, 200, { closed: true, threadId, title: task.title, botName: owner.name });
   };
 }

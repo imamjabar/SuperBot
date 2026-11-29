@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { allowsTool } from "../shared/tool-scope.ts";
 import type { AppConfig } from "./config.ts";
-import { frontDeskScope, frontDeskTurn, steerOwnJob } from "./front-desk.ts";
+import { FRONT_DESK_PROMPT, frontDeskScope, frontDeskTurn, steerOwnJob } from "./front-desk.ts";
 import { DELIVER_REPORTS_REFUSAL } from "./host/self-threads.ts";
 
 const bot = { id: "bot", name: "Maus" };
@@ -65,5 +65,15 @@ describe("frontDeskTurn", () => {
     expect(frontDeskTurn({ features: {} } as AppConfig, "main", "main")).toBe(true);
     expect(frontDeskTurn({ features: { frontDesk: false } } as AppConfig, "main", "main")).toBe(false);
     expect(frontDeskTurn({} as AppConfig, "main", "job")).toBe(false);
+  });
+});
+
+describe("FRONT_DESK_PROMPT", () => {
+  it("tells the bot when to open a task with report_back: true vs stay in chat", () => {
+    expect(FRONT_DESK_PROMPT).toContain("start_thread");
+    expect(FRONT_DESK_PROMPT).toContain("report_back: true");
+    expect(FRONT_DESK_PROMPT).toContain("Tasks");
+    expect(FRONT_DESK_PROMPT).toMatch(/Stay in chat.*quick questions/i);
+    expect(FRONT_DESK_PROMPT).toMatch(/Make a task.*document or deck/i);
   });
 });

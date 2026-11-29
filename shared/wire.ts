@@ -148,6 +148,12 @@ export interface WireTask extends InboxTask {
   /** Work from outside (a webhook, an app's event) reached this conversation: what it starts or runs stays confined, for good. */ outside?: true;
   /** An outside caller opened this thread through the bot's API, so only it may continue it; such a thread is outside too. */ botApi?: true;
   /** Set when a bot, not a person, opened this thread. */ openedBy?: TaskOpenedBy;
+  /** This thread is a task, separate from the bot's main chat. */
+  task?: true;
+  /** Epoch ms when this task was resolved; absent = Working. */
+  resolvedAt?: number;
+  /** Who resolved this task; set alongside resolvedAt and cleared with it. */
+  resolvedBy?: "person" | "bot";
   /** Set by close_thread; absent while the thread is open. */
   closedBy?: TaskClosedBy;
   archivedAt?: number;

@@ -586,7 +586,7 @@ import { createInternalChiefTeamRoutes } from "./routes/internal-chief-team.ts";
 import { createRoomHoldRoutes } from "./routes/room-holds.ts";
 import { checkedGroupResponder, createGroupRoutes } from "./routes/groups.ts";
 import { createChannelRoutes } from "./routes/channels.ts";
-import { createTaskRoutes } from "./routes/tasks.ts";
+import { createTaskRoutes } from "./routes/tasks.ts"; import { createTaskCreateRoutes } from "./routes/task-create.ts";
 import { createTeamRoutes } from "./routes/teams.ts";
 import { createThreadModelRoutes } from "./routes/thread-models.ts";
 import { createUndoRoutes } from "./routes/undo.ts";
@@ -615,7 +615,7 @@ import { createBotMessageRoutes } from "./routes/bot-messages.ts";
 import { clearInternalTurn, isInternalTurn, markInternalTurn } from "./internal-turns.ts"; import { createFirstReplyRescue } from "./first-reply-rescue.ts";
 import { createReactionRoutes } from "./routes/reactions.ts";
 import { createReactions, withReactionNotes, type Reactor } from "./reactions.ts";
-import { createPersonReplies } from "./person-replies.ts"; import { BUSY_REPLY_TIMEOUT_MS, createBusyReplies, type HandedTo } from "./host/busy-reply.ts"; import { FRONT_DESK_DROPPED_PARTS, FRONT_DESK_LANGUAGE_NOTE, FRONT_DESK_PROMPT, frontDeskScope, frontDeskTurn, steerOwnJob, type MainChat } from "./front-desk.ts"; import { createJobProgress } from "./job-progress.ts"; import { createJobNotes } from "./job-notes.ts"; import { deepJobBrief } from "./deep-research.ts"; import { logTiming } from "./timing-marks.ts"; import { resultDelivery } from "./result-delivery.ts";
+import { createPersonReplies } from "./person-replies.ts"; import { BUSY_REPLY_TIMEOUT_MS, createBusyReplies, type HandedTo } from "./host/busy-reply.ts"; import { FRONT_DESK_DROPPED_PARTS, FRONT_DESK_LANGUAGE_NOTE, FRONT_DESK_PROMPT, frontDeskScope, frontDeskTurn, steerOwnJob, type MainChat } from "./front-desk.ts"; import { createJobProgress } from "./job-progress.ts"; import { createJobNotes } from "./job-notes.ts"; import { deepJobBrief } from "./deep-research.ts"; import { logTiming } from "./timing-marks.ts"; import { resultDelivery } from "./result-delivery.ts"; import { hasLiveReportingAssignment, isTaskThread, onTurnStartedForTask, settleReportedChildTask } from "./task-status.ts"; import { runTaskBootMigration } from "./task-migration.ts";
 import { personKey, relayedPersonKey } from "./person-key.ts";
 import { createOutsideLineage, OUTSIDE_STAYS_HERE } from "./host/outside-lineage.ts"; import { createOutsideWrites } from "./host/outside-writes.ts";
 
@@ -1618,7 +1618,7 @@ function agentsIntegration(
   const host = { skillAuthoring: skillAuthoringEnabled(cfg), sharedComputers: lendingEnabled(), escalations: chiefEscalationsEnabled(cfg),
     voiceNotes: tts.voiceReady(cfg, speaking?.voice) && speaking?.voiceNotes !== false, x: Boolean(researchCredential(cfg.treg?.key)), research: researchAvailability.available(),
     webSearch: Boolean(commandCodeSearch(cfg.openaiCompat)) };
-  return { ...agentsProxyLaunch(), env: agentsServerEnv({ threadId, bot: bot ?? { id: botId }, room: Boolean(store.groupByThread(threadId)), teamComputer: Boolean(bot && inheritedTeamComputer(bot)), reportsBack: Boolean(store.taskByThread(botId, threadId)?.openedBy?.reportsBack), host },
+  return { ...agentsProxyLaunch(), env: agentsServerEnv({ threadId, bot: bot ?? { id: botId }, room: Boolean(store.groupByThread(threadId)), teamComputer: Boolean(bot && inheritedTeamComputer(bot)), reportsBack: Boolean(store.taskByThread(botId, threadId)?.openedBy?.reportsBack) && hasLiveReportingAssignment(coordinator, botId, threadId), host },
     { generation, depth, skillAuthoring, roomHandoffId, ...(deliversReports ? { deliversReports } : {}), ...(hostFiles ? { deliversSavedFiles: true } : {}) },
     (turn) => mintInternalCapability({ botId, threadId, kind: "agents", createdBots: 0, openedThreads: 0, ...turn }), `http://127.0.0.1:${PORT}`) };
 }
@@ -3780,12 +3780,7 @@ const handoffTicks = createHandoffTicks(), coordinator: Coordinator = createCoor
         const source = store.bot(parent.botId);
         if (source) markTaskContextExternallyUpdated(source, parent.threadId);
       }
-      const childTask = store.taskByThread(child.botId, child.threadId);
-      if (!child.groupId && child.status === "completed" && !problem && !childTask?.closedBy && !coordinator.activeDirect(child.threadId)
-        && childTask?.openedBy?.kind === "work" && childTask.openedBy.botId === parent.botId) {
-        store.setTaskClosedBy(child.botId, child.threadId,
-          { botId: parent.botId, name: store.bot(parent.botId)?.name ?? childTask.openedBy.name, at: Date.now() });
-      }
+      settleReportedChildTask(store, coordinator, child, parent, problem);
     },
     run: async (node, resumed, signal, composed: ComposedTurn) => {
       const group = node.groupId ? store.group(node.groupId) : undefined;
@@ -3893,6 +3888,7 @@ const handoffTicks = createHandoffTicks(), coordinator: Coordinator = createCoor
   },
 });
 threadsAwaitingTeammates = () => coordinator.awaitingTeammateThreads();
+runTaskBootMigration({ dataDir: DATA_DIR, store, oneMainChat: oneMainChatHere(), coordinator });
 const groupUsageReader = new GroupUsageReader(DATA_DIR);
 try { groupUsageReader.refresh(); } catch {}
 function readCursor(threadId: string): { lastReadMessageId?: string } {
@@ -7597,9 +7593,7 @@ async function beginTurn(
   store.setTaskActivity(bot.id, threadId, "working");
   // Watch from admission, not dispatch: a turn can wedge in setup long before any provider event exists.
   watchdog.watch(threadId, bot.id);
-  store.setTaskClosedBy(bot.id, threadId, null);
-  // Only a person's turn clears unread: the fold never re-marks an internal turn.
-  if (commsDepth === 0) store.patchTask(bot.id, threadId, { unread: false });
+  onTurnStartedForTask(store, bot.id, threadId, commsDepth === 0);
   turnUsage.delete(threadId);
   turnContext.delete(threadId);
 
@@ -8500,7 +8494,7 @@ function routineSourceOwner(run: Pick<RoutineRun, "botId" | "sourceThreadId" | "
   return group?.memberIds.includes(bot.id) ? { bot, group, threadId } : null;
 }
 
-function mainThreadTasks(botId: string) { const all = store.tasks(botId), chats = all.filter((task) => !task.openedBy?.reportsBack); return chats.length ? chats : all; }
+function mainThreadTasks(botId: string) { const all = store.tasks(botId), chats = all.filter((task) => !isTaskThread(task)); return chats.length ? chats : all; }
 function botMainThread(botId: string): string | undefined {
   return mainThread(mainThreadTasks(botId), store.bot(botId)?.threadId, store.bot(botId)?.mainThreadChoice);
 }
@@ -11911,7 +11905,10 @@ const taskRoutes = createTaskRoutes({ desktopManaged: DESKTOP_MANAGED, hostedWor
   revokeInternalCapabilitiesForThread,
   stagedSkillCleanupsForThread,
   rejectDeletedThreadSkillStages,
-}); ROUTES.push(taskRoutes);
+}); ROUTES.push(taskRoutes, createTaskCreateRoutes({
+  store, phoneSecretSubmissions, threadStarters, actorKey, visibleFor: (auth) => visibleTo(viewerFor(auth)),
+  send: (auth, botId, threadId, text) => acceptDirectSend({ botId, threadId, text, sender: messageSender(auth), trigger: usageTriggerFor(auth), personPresent: auth.kind === "session" || DESKTOP_MANAGED }),
+}));
 ROUTES.push(createTeamRoutes({
   store,
   cfg,
@@ -13373,7 +13370,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
             if (!room) {
               const opened = { botId: internalSender.id, name: internalSender.name, threadId: address.threadId, at: Date.now(), ...(fresh && reply === "resume" && target.botId === internalSender.id ? { reportsBack: true as const, ...(call.deep ? { deep: true as const } : {}), ...(directRequestOwners.get(address.threadId)?.generations.has(generation) && directRequestOwners.get(address.threadId)?.messageId ? { requestMessageId: directRequestOwners.get(address.threadId)!.messageId } : {}) } : {}) };
               const task = continued ?? (fresh
-                ? store.createTask(target.botId, call.title ?? (call.message.replace(/\s+/g, " ").trim().slice(0, 60) || `From ${internalSender.name}`), false, call.projectId, opened, undefined, undefined, folder.cwd)
+                ? store.createTask(target.botId, call.title ?? (call.message.replace(/\s+/g, " ").trim().slice(0, 60) || `From ${internalSender.name}`), false, call.projectId, opened, undefined, undefined, folder.cwd, opened.reportsBack)
                 : store.createTask(target.botId, `@${internalSender.name} · work`, false, undefined, { ...opened, kind: "work" }, undefined, undefined, folder.cwd));
               if (!task) throw new Error("The recipient no longer exists");
               target.threadId = task.threadId;

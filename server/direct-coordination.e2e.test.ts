@@ -524,6 +524,9 @@ it("a report-back job posts progress to the chat, and its progress and result qu
   expect(chat.find((m: any) => m.text === "It is 21:15").requestMessageId).toBe(ping.id);
   expect(chat.find((m: any) => m.text === "The prices are back").requestMessageId).toBe(asked.id);
   const task = (await f.api("/api/bots")).bots.find((bot: any) => bot.id === f.chief.id).tasks.find((t: any) => t.threadId === job().threadId);
+  expect(task.task).toBe(true);
+  expect(task.resolvedBy).toBe("bot");
+  expect(typeof task.resolvedAt).toBe("number");
   expect(task.openedBy).toMatchObject({ reportsBack: true, threadId: f.chief.activeTaskId, requestMessageId: asked.id, delegationId: job().id });
   expect([asked.id, ping.id], "the job's id is not the id of a request it answers").not.toContain(task.openedBy.delegationId);
   const turns = f.evidence();
@@ -1419,3 +1422,54 @@ it("wakes the requester for a reply that carries something, in any language", ()
   expect(f.evidence().filter((turn: any) => turn.botId === f.chief.id)).toHaveLength(2);
   expect((await f.messages(f.chief.activeTaskId)).some((message: any) => message.text === "Es sind keine hinterlegt.")).toBe(true);
 }, withStatusAnswer("NEEDS")));
+
+it("marks a report-back job as a resolved task, lets a person reply to reopen it without OMB_REPORTS_BACK, and supports POST /api/tasks", () => fixture(async f => {
+  f.plan[f.chief.id] = {
+    steps: [{ tool: "start_thread", arguments: { title: "Deck draft", message: "TASK_JOB_BRIEF draft the Q4 deck", report_back: true } }],
+    reply: "Opened a task you can follow in Tasks",
+    byPrompt: [
+      { promptIncludes: "Your downstream room requests have settled.", plan: { resumeReply: "Deck draft is ready" } },
+      { promptIncludes: "TASK_JOB_BRIEF", plan: { reply: "TASK_JOB_DONE first draft complete" } },
+      { promptIncludes: "TASK_FOLLOWUP", plan: { reply: "TASK_FOLLOWUP_DONE added appendix" } },
+    ],
+  };
+  await f.start();
+  expect((await f.wait()).status).toBe("settled");
+
+  const botsAfterJob = (await f.api("/api/bots")).bots;
+  const chiefAfterJob = botsAfterJob.find((bot: any) => bot.id === f.chief.id);
+  const jobNode = f.nodes().find((node: any) => node.botId === f.chief.id && node.threadId !== f.chief.activeTaskId);
+  const taskAfterJob = chiefAfterJob.tasks.find((t: any) => t.threadId === jobNode.threadId);
+  expect(taskAfterJob).toMatchObject({ task: true, resolvedBy: "bot" });
+  expect(typeof taskAfterJob.resolvedAt).toBe("number");
+  const mainBefore = chiefAfterJob.mainThreadId;
+
+  const followup = await f.api(`/api/bots/${f.chief.id}/messages`, { threadId: taskAfterJob.threadId, text: "TASK_FOLLOWUP add an appendix slide" });
+  expect(followup.ok).toBe(true);
+  await expect.poll(async () => (await f.messages(taskAfterJob.threadId)).some((m: any) => m.text === "TASK_FOLLOWUP_DONE added appendix"), { timeout: 20_000 }).toBe(true);
+
+  const chiefAfterFollowup = (await f.api("/api/bots")).bots.find((bot: any) => bot.id === f.chief.id);
+  const taskAfterFollowup = chiefAfterFollowup.tasks.find((t: any) => t.threadId === taskAfterJob.threadId);
+  expect(taskAfterFollowup.resolvedAt).toBeUndefined();
+  expect(taskAfterFollowup.resolvedBy).toBeUndefined();
+  expect(chiefAfterFollowup.mainThreadId, "writing in a task must not move the bot's main chat").toBe(mainBefore);
+
+  const toolNames = (turn: any) => (turn.evidence.find((entry: any) => entry.result?.tools)?.result.tools ?? []).map((tool: any) => tool.name);
+  const taskTurns = f.evidence().filter((turn: any) => turn.threadId === taskAfterJob.threadId);
+  expect(taskTurns.length).toBeGreaterThanOrEqual(2);
+  expect(toolNames(taskTurns[0])).toContain("report_progress");
+  expect(toolNames(taskTurns.at(-1))).not.toContain("report_progress");
+
+  const defaultBot = botsAfterJob.find((bot: any) => bot.defaultBot);
+  expect(defaultBot).toBeDefined();
+  f.plan[defaultBot.id] = { reply: "CREATED_TASK_DONE" };
+  f.save();
+  const created = await f.api("/api/tasks", { text: "Tidy the inbox" });
+  expect(created.botId).toBe(defaultBot.id);
+  expect(created.threadId).toBeTruthy();
+  expect(created.threadId).not.toBe(defaultBot.mainThreadId);
+  await expect.poll(async () => (await f.messages(created.threadId)).some((m: any) => m.text === "CREATED_TASK_DONE"), { timeout: 20_000 }).toBe(true);
+  const defaultAfter = (await f.api("/api/bots")).bots.find((bot: any) => bot.id === defaultBot.id);
+  expect(defaultAfter.mainThreadId).toBe(defaultBot.mainThreadId);
+  expect(defaultAfter.tasks.find((t: any) => t.threadId === created.threadId)?.task).toBe(true);
+}, { OMB_TEST_DESKTOP_OWNER_TOKEN: randomBytes(32).toString("base64url") }), 60_000);
