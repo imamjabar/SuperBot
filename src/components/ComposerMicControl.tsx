@@ -10,6 +10,7 @@ import {
   type DictationLanguage,
 } from "@/lib/dictation-prefs";
 import { t } from "@/lib/i18n";
+import { isMacPlatform } from "@/lib/keyboard-shortcuts";
 import { useMicLevel } from "@/lib/use-mic-level";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
 
@@ -234,7 +235,7 @@ export function ComposerMicControl({
     : recording ? t("composer.dictation.stop") : t("composer.dictation.start");
   const micTitle = transcribing
     ? t("composer.dictation.transcribing")
-    : recording ? t("composer.dictation.stopHint") : t("composer.dictation.hint");
+    : recording ? t("composer.dictation.stopHint") : t("composer.dictation.hintKey", { keys: isMacPlatform() ? "⌘D" : "Ctrl+D" });
 
   const micButton = (
     <button

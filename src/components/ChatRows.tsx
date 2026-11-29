@@ -1,9 +1,11 @@
 import { createContext, memo, use, useContext, type Dispatch } from "react";
 import { LiveToolsContext } from "@/hooks/use-live-tool-ids";
+import { botChatTarget } from "@/lib/bot-chat";
 import { t } from "@/lib/i18n";
 import type { MentionPeer } from "@/lib/mentions";
 import { toolPlace, type EffectivePlace } from "@/lib/place";
 import { userBubbleStyle } from "@/lib/user-bubble-tone";
+import { openBotChat } from "@/state/bot-chat-sheet";
 import type { Action, AppState, Bot, ConfigStatus, Message } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { openRoomThread } from "@/state/thread-navigation";
@@ -28,6 +30,7 @@ export interface ChatRows {
   conversational: boolean; simple?: boolean; canReact: boolean;
   openedAt: number;
   phone: boolean;
+  readOnlyJob?: boolean;
 }
 
 export const ChatRowsContext = createContext<ChatRows | null>(null);
@@ -42,10 +45,15 @@ export const ActivityChip = memo(function ActivityChip({ message, place = "auto"
   const { bots, dispatch, threadId } = useChatRows(), liveTools = use(LiveToolsContext);
   const tool = message.tool;
   if (!tool) return null;
-  if (message.threadRef) return <ThreadChip message={message} threadId={threadId} />; if (message.relay) return <TeammateChip message={message} />; if (message.checkBack) return <CheckBackLine line={message.checkBack} />;
+  if (message.threadRef) return <ThreadChip message={message} />; if (message.relay) return <TeammateChip message={message} />; if (message.checkBack) return <CheckBackLine line={message.checkBack} />;
   const comm = message.comm;
   if (comm) return <RoomHandoffChip message={message} comm={comm} bots={bots} dispatch={dispatch} threadId={threadId} />;
   return <ToolActivity tool={tool} live={liveTools.has(message.id)} place={toolPlace(tool.name, place)} source={{ threadId, messageId: message.id }} />;
 });
 
-const RoomHandoffChip = ({ message, comm, bots, dispatch, threadId }: { message: Message; comm: NonNullable<Message["comm"]>; bots: readonly Bot[]; dispatch: Dispatch<Action>; threadId: string }) => { const store = useStoreRef(); return <HandoffChip message={message} bots={bots} threadId={threadId} title={t("chat.openConversationWith", { name: comm.withName })} onClick={() => openRoomThread(dispatch, comm, store.state().groups)} />; };
+const RoomHandoffChip = ({ message, comm, bots, dispatch, threadId }: { message: Message; comm: NonNullable<Message["comm"]>; bots: readonly Bot[]; dispatch: Dispatch<Action>; threadId: string }) => {
+  const store = useStoreRef();
+  const { botId } = useChatRows();
+  const target = botChatTarget(message, botId, store.state().groups);
+  return <HandoffChip message={message} bots={bots} threadId={threadId} title={t("chat.openConversationWith", { name: comm.withName })} onClick={() => target ? openBotChat(target) : openRoomThread(dispatch, comm, store.state().groups)} />;
+};
