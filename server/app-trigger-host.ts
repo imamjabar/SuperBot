@@ -10,7 +10,6 @@ import { appEventCatalog, appLabel } from "./app-event-catalog.ts";
 import { BrokerError, type AppTriggerBroker } from "./app-trigger-broker.ts";
 import { AppTriggerRequestService, type AppTriggerRequestStore } from "./app-trigger-requests.ts";
 import { AppTriggerError, AppTriggerManager, type AppTriggerPatch } from "./app-triggers.ts";
-import { managedComposioBrokerOff } from "./composio-broker-access.ts";
 import { DATA_DIR } from "./config.ts";
 import type { EmailGuard } from "./email/client.ts";
 import { createEmailEventBroker } from "./email/event-broker.ts";
@@ -88,8 +87,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     if (hasEmail()) return { available: true as const };
     const mode = deps.connectionMode();
     if (mode === "self-hosted") return { available: false as const, reason: "self-hosted" as const };
-    if (managedComposioBrokerOff()) return { available: false as const, reason: "off" as const };
-    return mode === "managed" && deps.access() ? { available: true as const } : { available: false as const, reason: "unavailable" as const };
+    return { available: false as const, reason: "unavailable" as const };
   };
   const connectedApps = async (): Promise<Connected> => {
     const base = await deps.connectedApps().catch(() => ({} as Connected));
@@ -121,7 +119,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
   });
   const requests = new AppTriggerRequestService({ store: deps.store, triggers: manager, botName: (botId) => deps.store.bot(botId)?.name ?? "the bot" });
 
-  const unavailableText = (reason: "self-hosted" | "unavailable" | "off") => reason === "self-hosted"
+  const unavailableText = (reason: "self-hosted" | "unavailable") => reason === "self-hosted"
     ? "Connect a mailbox under Connected apps (Email) to watch for new mail here. For other Composio apps with your own key, use a schedule or a webhook."
     : "Connect a mailbox under Connected apps (Email) to watch for new mail here.";
 
