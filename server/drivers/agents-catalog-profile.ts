@@ -29,6 +29,8 @@ export interface CatalogProfile {
   room?: boolean;
   /** A job the bot opened on itself that reports back to a chat: report_progress is mounted. */
   reportsBack?: boolean;
+  /** A task thread (not the bot's main chat): update_task is mounted. */
+  taskThread?: boolean;
   /** The Command Code gateway key is held: web_search is mounted. Absent means off. */
   webSearch?: boolean;
 }
@@ -49,6 +51,7 @@ export function catalogProfileFromEnv(env: NodeJS.ProcessEnv): CatalogProfile {
     computerSelection: env.OMB_COMPUTER_SELECTION === "1",
     room: env.OMB_ROOM === "1",
     reportsBack: env.OMB_REPORTS_BACK === "1",
+    taskThread: env.OMB_TASK_THREAD === "1",
     webSearch: env.OMB_WEB_SEARCH === "1",
   };
 }

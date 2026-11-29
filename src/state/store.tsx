@@ -217,7 +217,7 @@ export interface ModelSelection {
   variant?: string;
 }
 
-export interface Task extends Pick<WireTask, "setupRequest" | "inbox" | "openAsks"> {
+export interface Task extends Pick<WireTask, "setupRequest" | "inbox" | "openAsks" | "task" | "resolvedAt" | "resolvedBy" | "brief"> {
   waitingForTeammates?: boolean;
   threadId: string;
   routineRunId?: string;
@@ -389,17 +389,19 @@ export type TaskUpdatePatch = Partial<Pick<Task, "modelSelection" | "approvalMod
   surface?: Task["surface"] | null;
   pinned?: boolean;
   link?: string | null;
+  resolvedAt?: number | null;
 };
 
 function taskPatchFields(patch: TaskUpdatePatch): Partial<Task> {
-  const { acknowledgeLocalAuto: _localAck, updateBotDefault: _modelDefault, resetApprovalToAsk, projectId, archivedAt, snoozedUntil, surface, pinned, link, ...fields } = patch;
+  const { acknowledgeLocalAuto: _localAck, updateBotDefault: _modelDefault, resetApprovalToAsk, projectId, archivedAt, snoozedUntil, surface, pinned, link, resolvedAt, ...fields } = patch;
   return { ...fields, ...(resetApprovalToAsk ? { approvalMode: "ask", autoApprove: false, alwaysAllow: [] } : {}),
     ...(projectId === undefined ? {} : { projectId: projectId ?? undefined }),
     ...(archivedAt === undefined ? {} : { archivedAt: archivedAt ?? undefined }),
     ...(snoozedUntil === undefined ? {} : { snoozedUntil: snoozedUntil ?? undefined }),
     ...(surface === undefined ? {} : { surface: surface ?? undefined, surfaceAuto: undefined }),
     ...(pinned === undefined ? {} : { pinned: pinned ? true : undefined }),
-    ...(link === undefined ? {} : { link: link ?? undefined }) };
+    ...(link === undefined ? {} : { link: link ?? undefined }),
+    ...(resolvedAt === undefined ? {} : { resolvedAt: resolvedAt ?? undefined, resolvedBy: resolvedAt === null ? undefined : "person" }) };
 }
 
 function openedUnreadDivider(state: AppState, threadId: string, unread: boolean, messages: readonly Message[], lastReadMessageId?: string): AppState["unreadDivider"] {
@@ -523,7 +525,7 @@ export interface AppState {
   liveCallVersion: number;
   liveCallLookupSeq: number;
   selectedId: string;
-  activeView: "chat" | "team-map" | "routines" | "web-panel";
+  activeView: "chat" | "tasks" | "team-map" | "routines" | "web-panel";
   webPanelId?: string;
   routines: Routine[];
   routineRuns: RoutineRun[];
@@ -603,7 +605,7 @@ export type Action =
   | { type: "botsOrdered"; botIds: string[] }
   | { type: "sectionDeleted"; section: string; sections: string[] }
   | { type: "showRoutines"; section?: "schedule" | "logs"; view?: "calendar" | "list"; botId?: string; routineId?: string; runStatus?: RoutineRunStatusFilter }
-  | { type: "showTeamMap" } | { type: "showWebPanel"; id: string }
+  | { type: "showTasks" } | { type: "showTeamMap" } | { type: "showWebPanel"; id: string }
   | { type: "showChat" }
   | { type: "routinesHydrated"; routines: Routine[]; runs: RoutineRun[]; since?: number }
   | { type: "routinesLoadFailed" } | { type: "routineRunsLoaded"; runs: RoutineRun[]; from?: number; to?: number }
@@ -952,11 +954,12 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     case "showChat":
       return state.activeView === "chat" ? state : { ...state, activeView: "chat" };
+    case "showTasks":
     case "showTeamMap":
     case "showWebPanel":
       return {
         ...state,
-        activeView: action.type === "showWebPanel" ? "web-panel" : "team-map",
+        activeView: action.type === "showTasks" ? "tasks" : action.type === "showWebPanel" ? "web-panel" : "team-map",
         webPanelId: action.type === "showWebPanel" ? action.id : state.webPanelId,
         settingsOpen: false, computerOpen: false, inspectorOpen: false, activityOpen: false, appSettingsOpen: false, pluginsOpen: false,
       };
@@ -2223,7 +2226,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
 
     const wrapped: React.Dispatch<Action> = (action) => {
-      if (["select", "newTask", "switchTask", "newGroupTask", "switchGroupTask", "showChat", "showRoutines", "showTeamMap", "showWebPanel"].includes(action.type)) selectionRevision.current++;
+      if (["select", "newTask", "switchTask", "newGroupTask", "switchGroupTask", "showChat", "showTasks", "showRoutines", "showTeamMap", "showWebPanel"].includes(action.type)) selectionRevision.current++;
       if (action.type === "newTask" && oneMainChat()) {
         const botId = action.botId, main = stateRef.current.bots.find((bot) => bot.id === botId)?.mainThreadId;
         action.onCreated?.();

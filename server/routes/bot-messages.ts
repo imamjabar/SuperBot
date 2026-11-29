@@ -30,6 +30,7 @@ import { acceptedSendMatch, parseSendId } from "../send-idempotency.ts";
 import type { DirectSendInput, DirectSendReceipt } from "../direct-send.ts";
 import { cancelSteeredMessage, holdSteeredQueue, queuedSteeredMessage, restoreHeldSteeredQueue, settleHeldSteeredQueue } from "../steer-queue.ts";
 import type { BotRecord, GroupRecord, Message, Store } from "../store.ts";
+import { isTaskThread } from "../task-status.ts";
 import { extractSteerImages } from "../turn-images.ts";
 import { followupFacts, helperFollowup, helperFollowupBody, mayFollowUp } from "../helper-followup.ts";
 import type { UsageTrigger } from "../usage-ledger.ts";
@@ -182,7 +183,7 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
   const personThreadRefusal = (auth: RequestAuth, botId: string, threadId: string) => {
     if (auth.kind !== "session" && !DESKTOP_MANAGED) return null;
     const task = store.taskByThread(botId, threadId);
-    if (task?.openedBy?.reportsBack && task.openedBy.botId === botId) return { error: "This is the bot's own background job, so it is read-only. Steer or stop it from the bot's main chat.", code: "job_thread_read_only" };
+    if (isTaskThread(task)) return null;
     const main = deps.mainChat(botId);
     return main && threadId !== main.threadId ? mainChatOnly(main) : null;
   };

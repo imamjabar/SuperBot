@@ -14,6 +14,7 @@ import { PERSON_TOOL_DEFINITIONS } from "./agents-person-tools.ts";
 import { RESEARCH_TOOL_DEFINITIONS, RESEARCH_TOOL_NAMES, X_TOOL_NAMES } from "./agents-research-tools.ts";
 import { WEB_SEARCH_TOOL, WEB_TOOL_DEFINITIONS } from "./agents-web-tools.ts";
 import { READ_FILE_TOOL_DEFINITION } from "./agents-file-tools.ts";
+import { UPDATE_TASK_TOOL_DEFINITION } from "./task-brief-tool.ts";
 import type { CatalogProfile } from "./agents-catalog-profile.ts";
 import { advertisedSchema } from "./agents-schema.ts";
 export { catalogProfileFromEnv, type CatalogProfile } from "./agents-catalog-profile.ts";
@@ -358,6 +359,7 @@ const TOOL_DEFINITIONS = [
       },
     },
   },
+  UPDATE_TASK_TOOL_DEFINITION,
   {
     name: "vm_exec",
     description:
@@ -951,6 +953,7 @@ function catalogTools(profile: CatalogProfile) {
     (profile.memoryEnabled !== false || (tool.name !== "memory_update" && tool.name !== "memory_log")) &&
     (profile.escalations === true || tool.name !== "raise_escalation") &&
     (profile.reportsBack === true || (tool.name !== "report_progress" && tool.name !== "job_notes")) &&
+    (profile.taskThread === true || tool.name !== "update_task") &&
     (profile.computerSelection === true || tool.name !== "select_computer") &&
     (profile.room !== true || !ROOM_REFUSED_TOOL_NAMES.has(tool.name)) &&
     (profile.webSearch === true || tool.name !== WEB_SEARCH_TOOL));

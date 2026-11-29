@@ -31,12 +31,13 @@ import type { NotificationLogEntry } from "./notification.ts";
 import type { Routine, RoutineRun } from "./routines.ts";
 import type { WebhookAttempt, WebhookTrigger } from "./webhooks.ts";
 import type { PublishedPageCard } from "./published-page.ts";
-import type { InboxItem, InboxTask } from "./inbox.ts";
+import type { InboxItem, InboxTask } from "./inbox.ts"; import type { TaskBrief } from "./task-brief.ts";
 import type { LiveCallRecord, LiveCallState } from "./live-call-wire.ts";
 /** What a team bot's main chat is called, beside each person's own chats. */
 export const SHARED_CHAT_TITLE = "Shared chat";
 
 export type { LiveCallRecord, LiveCallState, LiveCallStatus, LiveClient, LiveEndReason, LiveKeySource, LiveProvider, LiveSettings } from "./live-call-wire.ts";
+export type { TaskBrief, TaskStep, TaskUpdate } from "./task-brief.ts";
 
 /** Reasoning-effort levels, ascending: a union of what any engine accepts;
  * each driver declares the subset its CLI will take. */
@@ -148,6 +149,14 @@ export interface WireTask extends InboxTask {
   /** Work from outside (a webhook, an app's event) reached this conversation: what it starts or runs stays confined, for good. */ outside?: true;
   /** An outside caller opened this thread through the bot's API, so only it may continue it; such a thread is outside too. */ botApi?: true;
   /** Set when a bot, not a person, opened this thread. */ openedBy?: TaskOpenedBy;
+  /** This thread is a task, separate from the bot's main chat. */
+  task?: true;
+  /** Epoch ms when this task was resolved; absent = Working. */
+  resolvedAt?: number;
+  /** Who resolved this task; set alongside resolvedAt and cleared with it. */
+  resolvedBy?: "person" | "bot";
+  /** What this task is for and how far it has got, written by its bot. */
+  brief?: TaskBrief;
   /** Set by close_thread; absent while the thread is open. */
   closedBy?: TaskClosedBy;
   archivedAt?: number;

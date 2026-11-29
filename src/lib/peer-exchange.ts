@@ -43,6 +43,7 @@ export function isOutboundPeerRequestActivity(message: Message): boolean {
   const toolName = message.tool?.name ?? "";
   if (/^Resumed with /i.test(toolName) || /^Back with /i.test(toolName)) return false;
   if (/replied|— failed|— cancelled/i.test(toolName)) return false;
+  if (message.from?.botId && message.threadRef?.botId === message.from.botId) return false;
 
   const hasPeerTarget = Boolean(message.threadRef?.botId || message.comm?.withBotId || message.sentDirectly?.name);
   if (hasPeerTarget) {
@@ -301,7 +302,7 @@ export function ownJobNoise(
       return false;
     }
     const task = bot.tasks?.find((t) => t.threadId === threadRef.threadId);
-    if (isOwnJobThread(task ?? { title: threadRef.title }, bot.id)) {
+    if (isOwnJobThread(task ?? { title: threadRef.title }, bot.id) || (task?.openedBy?.reportsBack && task.openedBy.botId === bot.id)) {
       return true;
     }
   }
