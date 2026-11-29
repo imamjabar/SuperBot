@@ -1,10 +1,15 @@
 // The voice routes: whether a voice is ready, the provider's voices (searched, or one pasted by ID or link), adding an
 // ElevenLabs Voice Library voice to My Voices, speaking a line, and hearing speech. Scopes are keyed by path in server/request-auth.ts.
 import type { AppConfig } from "../config.ts";
+import { voiceCredential } from "../included-services.ts";
 import { redactSecretsInText } from "../redact.ts";
+import * as elevenlabs from "../tts/elevenlabs.ts";
+import * as deepseek from "../tts/deepseek.ts";
 import * as fish from "../tts/fish.ts";
+import { voiceFailure } from "../tts/errors.ts";
 import * as tts from "../tts/index.ts";
 import { toUtterances, VOICE_FIRST_BLOCK_MAX_CHARS } from "../tts/speech-text.ts";
+import { userError, userErrorFields } from "../user-errors.ts";
 import * as whisper from "../whisper-stt.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 
@@ -58,9 +63,13 @@ export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
       const text = String(body.text ?? "").trim();
       if (!text) return json(res, 400, { error: "text required" });
       // A hard ceiling, so an arbitrary local request cannot turn the hosted voice account into an unbounded billable job.
-      if (text.length > 500) return json(res, 413, { error: "voice utterances are limited to 500 characters" });
+      if (text.length > 500) return json(res, 413, userError("serverError.voice.utteranceTooLong"));
+      const controller = new AbortController();
+      const cancel = () => { if (!res.writableEnded) controller.abort(); };
+      res.on("close", cancel);
       try {
-        const audio = await tts.speak(cfg, text, typeof body.voiceId === "string" ? body.voiceId : undefined);
+        const audio = await tts.speak(cfg, text, typeof body.voiceId === "string" ? body.voiceId : undefined, undefined, controller.signal);
+        if (controller.signal.aborted) return;
         res.writeHead(200, {
           "content-type": audio.mime,
           "content-length": String(audio.bytes.byteLength),
@@ -69,8 +78,12 @@ export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
         res.end(Buffer.from(audio.bytes));
         return;
       } catch (e) {
-        if (e instanceof tts.NoVoiceConfigured) return json(res, 409, { error: e.message });
+        if (controller.signal.aborted) return;
+        const failure = voiceFailure(e);
+        if (failure) return json(res, failure.status, failure.body);
         return json(res, 502, { error: e instanceof Error ? e.message : String(e) });
+      } finally {
+        res.off("close", cancel);
       }
     }
     if (method === "POST" && path === "/api/tts/transcribe") {
@@ -80,16 +93,28 @@ export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
         req.resume();
         return json(res, 400, { error: "content-type must be audio/wav" });
       }
+      // Whisper takes precedence when configured on this server; otherwise Scribe when chosen with own ElevenLabs key,
+      // DeepSeek when DeepSeek voice is active, Fish Audio, or own ElevenLabs key.
       const useWhisper = whisper.whisperConfigured();
-      const key = cfg.tts?.fishKey;
-      if (!useWhisper && !key) {
+      const ownEleven = voiceCredential(cfg.tts?.key);
+      const scribeChosen = !useWhisper && cfg.tts?.hearWith === "elevenlabs" && ownEleven !== null && !ownEleven.included;
+      const deepseekKey = !useWhisper && !scribeChosen && tts.voiceProvider(cfg) === "deepseek" ? (cfg.deepseek?.key ?? "") : null;
+      const key = !useWhisper && deepseekKey === null && !scribeChosen ? cfg.tts?.fishKey : undefined;
+      const own = useWhisper || key || deepseekKey !== null ? null : ownEleven;
+      const eleven = own?.included ? null : own;
+      if (!useWhisper && deepseekKey === "") {
         req.resume();
-        return json(res, 409, { error: "Add a Fish Audio key in Settings → API keys to talk to your bots here." });
+        return json(res, 409, userError("serverError.voice.deepseekKeyRequired"));
       }
-      const declared = Number(req.headers["content-length"] ?? 0);
-      if (declared > TRANSCRIBE_MAX_BYTES) {
+      if (!useWhisper && deepseekKey === null && !key && !eleven) {
         req.resume();
-        return json(res, 413, { error: `audio exceeds ${TRANSCRIBE_MAX_BYTES} bytes` });
+        return json(res, 409, userError("serverError.voice.fishKeyRequired"));
+      }
+      const maxBytes = deepseekKey ? deepseek.ASR_MAX_BYTES : TRANSCRIBE_MAX_BYTES;
+      const declared = Number(req.headers["content-length"] ?? 0);
+      if (declared > maxBytes) {
+        req.resume();
+        return json(res, 413, { error: `audio exceeds ${maxBytes} bytes` });
       }
       const audio = await new Promise<Buffer | null>((resolve, reject) => {
         const chunks: Buffer[] = [];
@@ -97,20 +122,31 @@ export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
         // Answering before the upload is read to its end resets the connection on Windows instead of delivering the 413.
         req.on("data", (chunk: Buffer) => {
           received += chunk.byteLength;
-          if (received <= TRANSCRIBE_MAX_BYTES) chunks.push(chunk);
+          if (received <= maxBytes) chunks.push(chunk);
         });
-        req.on("end", () => resolve(received > TRANSCRIBE_MAX_BYTES ? null : Buffer.concat(chunks)));
+        req.on("end", () => resolve(received > maxBytes ? null : Buffer.concat(chunks)));
         req.on("error", reject);
       });
-      if (!audio) return json(res, 413, { error: `audio exceeds ${TRANSCRIBE_MAX_BYTES} bytes` });
+      if (!audio) return json(res, 413, { error: `audio exceeds ${maxBytes} bytes` });
+      const controller = new AbortController();
+      const cancel = () => { if (!res.writableEnded) controller.abort(); };
+      res.on("close", cancel);
       try {
         const language = url.searchParams.get("language")?.trim() || undefined;
         const text = useWhisper
           ? await whisper.transcribe(audio, mime, language)
-          : await fish.transcribe(audio, mime, key!);
+          : deepseekKey
+            ? await deepseek.transcribe(audio, deepseekKey, controller.signal)
+            : key ? await fish.transcribe(audio, mime, key) : await elevenlabs.transcribe(audio, mime, eleven!.token, eleven!.api, scribeChosen ? cfg.tts?.hearLanguage : undefined);
+        if (controller.signal.aborted) return;
         return json(res, 200, { text });
       } catch (e) {
-        return json(res, 502, { error: e instanceof Error ? e.message : String(e) });
+        if (controller.signal.aborted) return;
+        const failure = voiceFailure(e);
+        if (failure) return json(res, failure.status, failure.body);
+        return json(res, 502, { error: e instanceof Error ? e.message : String(e), ...userErrorFields(e) });
+      } finally {
+        res.off("close", cancel);
       }
     }
     if (method === "POST" && path === "/api/tts/whisper/warm") {

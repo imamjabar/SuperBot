@@ -4,21 +4,23 @@
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { EMAIL_DRAFT_TOOL_NAME, EMAIL_MCP_SERVER, EMAIL_SLUG, type EmailToolName } from "../../shared/email.ts";
+import { EMAIL_DRAFT_TOOL_NAME, EMAIL_MCP_SERVER, EMAIL_READ_TOOL_NAMES, EMAIL_SLUG, type EmailToolName } from "../../shared/email.ts";
 import { connectorAccessDecision, describeConnectorScopes, type ConnectorScopes } from "../../shared/connector-scopes.ts";
 import type { ConnectorToolGrant } from "../../shared/wire.ts";
 import { connectorRefusalText, connectorScopeRefusalText, evaluateConnectorTools } from "../connector-verdict.ts";
 import { appendDecision } from "../decision-log.ts";
+import { conversationLanguage, serverLine } from "../server-lines.ts";
 import { boxUploadsDir } from "../bot-box/plan.ts";
 import { harnessMcpTokenEnv } from "../harness-mcp-token.ts";
 import { AGENTS_NODE_FLAG, SPAWNED_PROXIES } from "../proxy-paths.ts";
 import { READ_AND_DRAFT_REFUSAL } from "../read-and-draft.ts";
 import { recordsText } from "../records-block.ts";
-import { EmailError, LIST_MAX, listMailboxes, listMessages, readMessage, saveDraft, searchMessages, sendMessage } from "./client.ts";
-import { EMAIL_INSTRUCTIONS, EMAIL_NOT_CONNECTED_TEXT, EMAIL_PROMPT, EMAIL_TO_CONNECT_PROMPT } from "./instructions.ts";
-import type { EmailService } from "./service.ts";
+import { EmailError, LASTING_SENDING_FAULTS, LIST_MAX, listMailboxes, listMessages, readMessage, saveDraft, searchMessages, sendMessage, SendingError } from "./client.ts";
+import { EMAIL_CANT_SEND_PROMPT, EMAIL_CANT_SEND_TEXT, EMAIL_INSTRUCTIONS, EMAIL_NOT_CONNECTED_TEXT, EMAIL_NOT_SENT_TEXT, EMAIL_PROMPT, EMAIL_TO_CONNECT_PROMPT } from "./instructions.ts";
+import { sendingProblem, type EmailService } from "./service.ts";
 import type { EmailAccount } from "./store.ts";
 import { EMAIL_TOOLS, emailError, emailText, emailToolCallProblem, isEmailRead, isEmailToolName, type EmailTool, type EmailToolResult } from "./tools.ts";
+import { serverTurnedOff } from "../drivers/agents-tool-groups.ts";
 import { isReadOnlyInTestRun, testRunStubMcpResult } from "../test-run-stub.ts";
 
 export const EMAIL_INTERNAL_MCP_PATH = "/api/internal/email/mcp";
@@ -30,6 +32,7 @@ export interface EmailBot {
   composio?: boolean;
   connectorTools?: Record<string, ConnectorToolGrant>;
   connectorScopes?: ConnectorScopes;
+  toolsOff?: readonly string[];
 }
 
 export interface EmailHostDeps {
@@ -89,7 +92,8 @@ export function createEmailHost(deps: EmailHostDeps) {
   });
   const run = { listMailboxes, listMessages, readMessage, searchMessages, saveDraft, sendMessage, ...deps.run };
   const allowedHere = () => deps.appAllowed?.() ?? true;
-  const mounts = (bot: EmailBot) => allowedHere() && service.mounted() && emailAllowedFor(bot);
+  const shown = (bot: EmailBot) => emailAllowedFor(bot) && !serverTurnedOff(bot.toolsOff, "email");
+  const mounts = (bot: EmailBot) => allowedHere() && service.mounted() && shown(bot);
 
   function account(address: unknown): EmailAccount | EmailToolResult {
     const accounts = service.store.list();
@@ -99,7 +103,7 @@ export function createEmailHost(deps: EmailHostDeps) {
     return accounts[0]!;
   }
 
-  async function call(name: EmailToolName, args: Record<string, any>, mailbox: EmailAccount, capability: { botId: string; threadId: string }): Promise<EmailToolResult> {
+  async function call(name: EmailToolName, args: Record<string, any>, mailbox: EmailAccount, capability: { botId: string; threadId: string }, assertActive: () => void): Promise<EmailToolResult> {
     const { guard } = service;
     const box = typeof args.mailbox === "string" && args.mailbox ? args.mailbox : "INBOX";
     const limit = Math.min(args.limit ?? 20, LIST_MAX);
@@ -125,34 +129,44 @@ export function createEmailHost(deps: EmailHostDeps) {
         let threading = {};
         if (args.reply_to_uid) {
           const original = await run.readMessage(mailbox, guard, { mailbox: box, uid: args.reply_to_uid });
-          if (original.messageId) threading = { inReplyTo: original.messageId };
+          // RFC 5322 section 3.6.4: keep the parent's ancestors, then append its own ID.
+          const ancestors = original.references ?? (original.inReplyTo && /^<[^<>\s]+>$/u.test(original.inReplyTo) ? [original.inReplyTo] : []);
+          const references = [...ancestors, ...(original.messageId ? [original.messageId] : [])];
+          threading = { ...(original.messageId ? { inReplyTo: original.messageId } : {}), ...(references.length ? { references: references.join(" ") } : {}) };
         }
-        return emailText({ account: from, ...await run.sendMessage(mailbox, guard, { to: args.to, subject: args.subject, text: args.text, ...pick(args, ["cc", "bcc"]), ...threading }) });
+        return emailText({ account: from, ...await run.sendMessage(mailbox, guard, { to: args.to, subject: args.subject, text: args.text, ...pick(args, ["cc", "bcc", "html", "inline_images"]), ...threading }, assertActive) });
       }
     }
   }
 
   return {
     mounts,
+    /** A mailbox is connected here, so a bot can be given the Email tools. */
+    available: () => allowedHere() && service.mounted(),
     integration(bot: EmailBot, mint: () => string, harnessUrl: string): { command: string; args: string[]; env: Record<string, string> } | null {
       if (!mounts(bot)) return null;
       return { command: process.execPath, args: [SPAWNED_PROXIES.harnessMcp, EMAIL_MCP_SERVER], env: { ...AGENTS_NODE_FLAG, [harnessMcpTokenEnv("email")]: mint(), OMB_HARNESS_URL: harnessUrl } };
     },
     prompt(bot: EmailBot): string {
-      if (!allowedHere() || service.status().state === "unavailable" || !emailAllowedFor(bot)) return "";
+      if (!allowedHere() || service.status().state === "unavailable" || !shown(bot)) return "";
       if (!service.mounted()) return EMAIL_TO_CONNECT_PROMPT;
       const scopes = bot.connectorScopes ? { apps: { [EMAIL_SLUG]: bot.connectorScopes.apps[EMAIL_SLUG]! } } : undefined;
       const grant = bot.connectorTools?.[EMAIL_SLUG];
       const granted = grant && grant.tools !== "*" ? ` Of the email tools, this bot was granted only: ${grant.tools.join(", ")}.` : "";
-      return EMAIL_PROMPT(service.store.list().map((one) => one.address)) + granted + describeConnectorScopes(scopes);
+      const cantSend = service.store.list().flatMap((one) => { const problem = sendingProblem(one); return problem ? [EMAIL_CANT_SEND_PROMPT(one.address, problem)] : []; }).join("");
+      return EMAIL_PROMPT(service.store.list().map((one) => one.address)) + cantSend + granted + describeConnectorScopes(scopes);
     },
     toolListing: () => (service.status().state === "unavailable" ? null : { email: EMAIL_TOOLS.map(({ name, description }) => ({ name, description })) }),
 
     /** The JSON-RPC entry the harness proxy reaches: tools/list (what this bot may run) and tools/call (validate, verdict, run). */
-    async handle(body: unknown, capability: { botId: string; threadId: string }, assertActive: () => void): Promise<{ tools: EmailTool[]; instructions: string } | EmailToolResult> {
+    /** `readOnly`: only the reading tools, and what any other answers (work from the person's other place, server/bot-link/far-side.ts). */
+    async handle(body: unknown, capability: { botId: string; threadId: string }, assertActive: () => void, readOnly?: string): Promise<{ tools: EmailTool[]; instructions: string } | EmailToolResult> {
       const request = (body ?? {}) as { method?: unknown; params?: unknown };
       // Re-read the live bot on every call, so a permission change wins over a request authenticated under the old one.
-      const verdict = (name: string): Verdict => { const bot = deps.bot(capability.botId); return bot ? emailAccess(bot, name) : { ok: false, text: "This bot no longer exists.", rule: "bot" }; };
+      const verdict = (name: string): Verdict => {
+        if (readOnly !== undefined && !(EMAIL_READ_TOOL_NAMES as readonly string[]).includes(name)) return { ok: false, text: readOnly, rule: "read-only" };
+        const bot = deps.bot(capability.botId); return bot ? emailAccess(bot, name) : { ok: false, text: "This bot no longer exists.", rule: "bot" };
+      };
       const fence = deps.fence?.();
       const confined = fence?.confines(capability.threadId) ?? false;
       if (request.method === "tools/list") {
@@ -182,12 +196,19 @@ export function createEmailHost(deps: EmailHostDeps) {
       }
       const mailbox = account(args.account);
       if ("content" in mailbox) return mailbox;
+      const cantSend = name === "EMAIL_SEND_MESSAGE" ? sendingProblem(mailbox) : undefined;
+      if (cantSend) return emailError(EMAIL_CANT_SEND_TEXT(mailbox.address, cantSend));
       // Before anything comes back: a failure halfway must not leave mail in a conversation not marked as outside work.
       if (isEmailRead(name)) deps.markOutside(capability.threadId);
       let result: EmailToolResult;
       try {
-        result = await call(name, args, mailbox, capability);
+        result = await call(name, args, mailbox, capability, assertActive);
       } catch (error) {
+        if (error instanceof SendingError) {
+          if (!LASTING_SENDING_FAULTS.has(error.fault)) return emailError(EMAIL_NOT_SENT_TEXT(error.message));
+          service.store.markSendingProblem(mailbox, error.message);
+          return emailError(EMAIL_CANT_SEND_TEXT(mailbox.address, error.message));
+        }
         const failed = error instanceof EmailError ? error : new EmailError("server", "The mail server did not finish this call.");
         if (failed.code === "password") service.store.markProblem(mailbox.address, mailbox.password, "The mail server stopped accepting this password. Connect it again.");
         return emailError(failed.code === "password"
@@ -195,10 +216,10 @@ export function createEmailHost(deps: EmailHostDeps) {
           : failed.message);
       }
       assertActive();
-      if (mailbox.problem && !result.isError) service.store.markProblem(mailbox.address, mailbox.password, mailbox.smtp ? undefined : mailbox.problem);
+      if (mailbox.problem && !result.isError) service.store.markProblem(mailbox.address, mailbox.password, undefined);
       if (name === "EMAIL_SEND_MESSAGE" && !result.isError) {
         deps.appendMessage(capability.threadId, {
-          role: "bot", kind: "activity", tool: { name: `mcp__${EMAIL_MCP_SERVER}__${name}`, ok: true, summary: `Sent from ${mailbox.address} to ${(args.to as string[]).length} recipient(s)` },
+          role: "bot", kind: "activity", tool: { name: `mcp__${EMAIL_MCP_SERVER}__${name}`, ok: true, summary: serverLine(conversationLanguage(capability.threadId), "server.email.sent", { address: mailbox.address, count: (args.to as string[]).length }) },
           ...(bot && deps.inRoom(capability.threadId) ? { from: { botId: bot.id, name: bot.name, color: bot.color } } : {}),
         });
       }
