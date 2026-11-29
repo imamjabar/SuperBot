@@ -21,7 +21,7 @@ import { lazyComponent } from "./lazy-component";
 const ConfirmDialog = lazyComponent(async () => (await import("./ConfirmDialog")).ConfirmDialog);
 const MIN_QUERY = 2;
 const SearchResults = lazyComponent(async () => (await import("./SearchResults")).SearchResults);
-import { GroupView, ShareTeamDialog, TeamLibraryPanel } from "./lazy-screens";
+import { GroupView, TeamLibraryPanel } from "./lazy-screens";
 const SidebarNewChatPanel = lazyComponent(async () => (await import("./SidebarNewChatPanel")).SidebarNewChatPanel);
 import { openCommandPalette } from "./command-palette-event";
 const TeamSettingsDialog = lazyComponent(async () => (await import("./TeamSettingsDialog")).TeamSettingsDialog);
@@ -40,7 +40,6 @@ import {
   BOTS_SECTION_ID,
   CHANNELS_SECTION_ID,
   PINNED_SECTION_ID,
-  PINNED_THREADS_SECTION_ID,
   TOOLS_SECTION_ID,
   activeBotsFirst,
   partitionSidebarBots,
@@ -75,7 +74,7 @@ import { PHONE_TOP_BUTTON, SIMPLE_CORNER_BUTTON, SIMPLE_ROW_FOCUS, SIMPLE_TOP_BU
 import { isSidebarToggle } from "@/lib/keyboard-shortcuts";
 import { SidebarRailSeparator, SimpleRailFooter } from "./SidebarSimpleRail";
 import { useBotUnread } from "./unread-notice";
-import { attentionJumpAction, attentionUnpinAction, crossBotAttentionThreads, crossBotPinnedThreads, runningRoutineRun, SidebarBotActivity, sidebarBotActivityTasks, sidebarBotStatus } from "./SidebarBotActivity";
+import { attentionJumpAction, crossBotAttentionThreads, runningRoutineRun, SidebarBotActivity, sidebarBotActivityTasks, sidebarBotStatus } from "./SidebarBotActivity";
 import { SidebarTasksRow } from "./tasks/SidebarTasksRow";
 import { isTaskThread } from "@/lib/job-threads";
 import { SidebarNoBots, SidebarTileGrid } from "./SidebarTiles";
@@ -84,7 +83,6 @@ import { AvatarActivityDot, RowDot, RowStatusText, rowSurface } from "./SidebarR
 
 
 const SidebarAttentionPanel = lazyComponent(async () => (await import("./SidebarAttentionPanel")).SidebarAttentionPanel);
-const SidebarPinnedThreadsPanel = lazyComponent(async () => (await import("./SidebarPinnedThreadsPanel")).SidebarPinnedThreadsPanel);
 import { useLiveMedia } from "@/lib/live-call-media";
 import { LiveCallPill, liveBadgeFor } from "./LiveCallPill";
 import { ShortcutHint } from "./ShortcutHint";
@@ -734,7 +732,6 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
   const teamDeleteRunning = useRef(false);
   const [moveToTeam, setMoveToTeam] = useState<string | null>(null);
   const [renameTeam, setRenameTeam] = useState<string | null>(null);
-  const [shareTeam, setShareTeam] = useState<string | null>(null);
   const [roomMenu, setRoomMenu] = useState<{ groupId: string; x: number; y: number } | null>(null);
   const [roomSectionPicker, setRoomSectionPicker] = useState<{ groupId: string; x: number; y: number } | null>(null);
   const [deletingRoomId, setDeletingRoomId] = useState<string | null>(null);
@@ -906,7 +903,6 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
   const archivedBots = state.bots.filter((bot) => bot.hidden);
   const archivedEntry = remoteClient ? undefined : { count: archivedBots.length, open: () => setArchivedBotsOpen(true) };
   const attention = crossBotAttentionThreads(state.bots, state.pendingQueued, undefined, state.groups);
-  const pinnedThreads = crossBotPinnedThreads(state.bots, state.groups, state.pendingQueued);
   const pendingBotUndo = teamFeedback?.restoreBot;
   const botRow = (bot: Bot) => botRowProps(state, dispatch, bot, { density, query: q, onMenu: setMenu, renameRequest: renameRequest?.botId === bot.id ? renameRequest.nonce : 0, ...drops.row(bot.id) });
   const railSearch = () => {
@@ -1128,16 +1124,6 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
         />
       )}
 
-      {density !== "icons" && pinnedThreads.length > 0 && (
-        <SidebarPinnedThreadsPanel
-          entries={pinnedThreads}
-          now={now}
-          onJump={(entry) => dispatch(attentionJumpAction(entry))}
-          onUnpin={(entry) => dispatch(attentionUnpinAction(entry))}
-          collapsed={sectionCollapsed(PINNED_THREADS_SECTION_ID)}
-          onToggle={layoutInteractive ? () => toggleSection(PINNED_THREADS_SECTION_ID) : undefined}
-        />
-      )}
       {tiles && <SidebarTileGrid primary={primary} pinned={pinnedBots} row={botRow} corner={corner} />}
       {simpleDesk && !tiles && <SidebarNoBots />}
       </GlassBar>
@@ -1312,7 +1298,6 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
           <TeamMenuItems
             department={teamMotion.value!.name} onRead={closeTeamMenu} onAddBots={() => { closeTeamMenu(); setMoveToTeam(teamMotion.value!.name); }}
             onRename={() => { closeTeamMenu(); (advanced ? setRenameTeam : botDrag.startRename)(teamMotion.value!.name); }}
-            onShare={() => { closeTeamMenu(); setShareTeam(teamMotion.value!.name); }}
             onDelete={() => { closeTeamMenu(); setDeletingTeam(teamMotion.value!.name); }}
             onSetForAll={teamSettingsAllowed === true ? () => { closeTeamMenu(); setTeamSettings(teamMotion.value!.name); } : undefined}
           />
@@ -1332,7 +1317,6 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
             .finally(() => { teamDeleteRunning.current = false; setTeamDeletePending(false); });
         }} />}
       {moveToTeam && <TeamDialog section={moveToTeam} onClose={() => setMoveToTeam(null)} />}
-      {shareTeam !== null && <ShareTeamDialog team={shareTeam} onClose={() => setShareTeam(null)} />}
       {teamSettings !== null && <TeamSettingsDialog team={teamSettings} onClose={() => setTeamSettings(null)} />}
       {sectionPicker && <SectionPicker
           current={state.bots.find((b) => b.id === sectionPicker.botId)?.section}
