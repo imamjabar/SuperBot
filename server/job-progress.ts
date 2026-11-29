@@ -2,6 +2,8 @@ import { redactSecretsInText } from "../shared/redact.ts";
 import type { HandoffView } from "./coordinator.ts";
 import { serverLine } from "./server-lines.ts";
 import type { Store } from "./store.ts";
+import { prependTaskUpdate } from "./task-brief.ts";
+import { isTaskThread } from "./task-status.ts";
 
 const CHECK_EVERY_MS = 60_000;
 /** Minutes into a job at which the chat gets a one-line "still working" note. */
@@ -60,9 +62,15 @@ export function createJobProgress(coordinator: Coordinator, store: Pick<Store, "
     const posted = posts.get(job.id);
     if (posted && posted.count >= POSTS_PER_JOB) return { status: 409, body: { error: "You already posted 6 updates for this job; carry on and put the rest in your final answer." } };
     if (posted && now() - posted.at < POST_GAP_MS) return { status: 409, body: { error: "You posted an update less than a minute ago; carry on and post at the next real milestone." } };
-    const requestMessageId = store.taskByThread(botId, jobThreadId)?.openedBy?.requestMessageId;
-    store.appendMessage(parent.threadId, { role: "bot", kind: "text", text: redactSecretsInText(message), ...(requestMessageId ? { requestMessageId } : {}) });
+    const task = store.taskByThread(botId, jobThreadId);
+    const requestMessageId = task?.openedBy?.requestMessageId;
+    const redacted = redactSecretsInText(message);
+    store.appendMessage(parent.threadId, { role: "bot", kind: "text", text: redacted, ...(requestMessageId ? { requestMessageId } : {}) });
     store.patchTask(botId, parent.threadId, { unread: true });
+    if (isTaskThread(task)) {
+      const brief = prependTaskUpdate(task?.brief, redacted, now());
+      if (brief) store.patchTask(botId, jobThreadId, { brief });
+    }
     posts.set(job.id, { at: now(), count: (posted?.count ?? 0) + 1 });
     return { status: 200, body: { posted: true } };
   };

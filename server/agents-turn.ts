@@ -15,6 +15,8 @@ export interface AgentsConversation {
   teamComputer: boolean;
   /** The bot's own report-back job: it may post progress to the chat it reports to. */
   reportsBack?: boolean;
+  /** A task thread: update_task is mounted so the bot can keep the task brief current. */
+  taskThread?: boolean;
   /** `x`: a research credential is held (a treg key or a plan's); `research`: research works for it too; `webSearch`: the
    * workspace OpenAI-compatible connection is the Command Code gateway with a key. */
   host: { skillAuthoring: boolean; sharedComputers: boolean; escalations: boolean; voiceNotes: boolean; x: boolean; research: boolean; webSearch: boolean };
@@ -46,7 +48,7 @@ export function agentsServerEnv(conversation: AgentsConversation, turn: AgentsTu
     OMB_SKILL_AUTHORING_ENABLED: flag(host.skillAuthoring),
     OMB_MEMORY_ENABLED: flag(bot.memoryEnabled !== false),
     OMB_SHARED_COMPUTERS_ENABLED: flag(host.sharedComputers),
-    OMB_ROOM: flag(conversation.room), OMB_REPORTS_BACK: flag(conversation.reportsBack === true),
+    OMB_ROOM: flag(conversation.room), OMB_REPORTS_BACK: flag(conversation.reportsBack === true), OMB_TASK_THREAD: flag(conversation.taskThread === true),
     OMB_VOICE_NOTES: flag(host.voiceNotes),
     OMB_X_RESEARCH: flag(host.x && bot.xResearch !== false),
     OMB_RESEARCH: flag(host.x && host.research && bot.xResearch !== false),

@@ -87,6 +87,14 @@ describe("one conversation's agents tools", () => {
     expect(await searches(ROOM)).toBe(true);
     expect((await everyTurn({ ...CHAT, host: { ...HOST, webSearch: false } })).some(({ wire }) => wire.includes('"name":"web_search"'))).toBe(false);
   });
+
+  it("lists update_task only on task threads", async () => {
+    const hasUpdateTask = async (conversation: AgentsConversation) =>
+      (await everyTurn(conversation)).every(({ wire }) => wire.includes('"name":"update_task"'));
+    expect(await hasUpdateTask({ ...CHAT, taskThread: true })).toBe(true);
+    expect(await hasUpdateTask(CHAT)).toBe(false);
+    expect(await hasUpdateTask(ROOM)).toBe(false);
+  });
 });
 
 describe("what a turn that may not use a listed tool is told", () => {

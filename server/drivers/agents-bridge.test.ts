@@ -25,7 +25,7 @@ import {
 } from "./agents-bridge.ts";
 
 const flag = (on: boolean) => (on ? "1" : "0");
-const profile = (options: { chief?: boolean; skills?: boolean; shared?: boolean; voice?: boolean; reportsBack?: boolean; memory?: boolean; botId?: string } = {}): CatalogProfile =>
+const profile = (options: { chief?: boolean; skills?: boolean; shared?: boolean; voice?: boolean; reportsBack?: boolean; taskThread?: boolean; memory?: boolean; botId?: string } = {}): CatalogProfile =>
   catalogProfileFromEnv({
     OMB_BOT_ID: options.botId ?? "bot-bridge",
     OMB_CHIEF_OF_STAFF: flag(options.chief ?? false),
@@ -33,6 +33,7 @@ const profile = (options: { chief?: boolean; skills?: boolean; shared?: boolean;
     OMB_SHARED_COMPUTERS_ENABLED: flag(options.shared ?? false),
     OMB_VOICE_NOTES: flag(options.voice ?? false),
     OMB_REPORTS_BACK: flag(options.reportsBack ?? false),
+    OMB_TASK_THREAD: flag(options.taskThread ?? false),
     OMB_MEMORY_ENABLED: flag(options.memory ?? true),
     // A person's own request, which may pick its computer.
     OMB_COMPUTER_SELECTION: "1",
@@ -46,6 +47,7 @@ function everyProfile(): Array<{ name: string; profile: CatalogProfile }> {
     all.push({ name: JSON.stringify({ chief, skills, shared, voice }), profile: profile({ chief, skills, shared, voice }) });
   }
   all.push({ name: "reports-back", profile: profile({ reportsBack: true }) });
+  all.push({ name: "task", profile: profile({ taskThread: true }) });
   all.push({ name: "memory off", profile: profile({ memory: false }) });
   all.push({ name: "watcher", profile: profile({ botId: WATCHER_OPTIONS_CARD_BOT_ID }) });
   return all;

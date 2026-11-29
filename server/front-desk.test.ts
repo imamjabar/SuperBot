@@ -75,5 +75,7 @@ describe("FRONT_DESK_PROMPT", () => {
     expect(FRONT_DESK_PROMPT).toContain("Tasks");
     expect(FRONT_DESK_PROMPT).toMatch(/Stay in chat.*quick questions/i);
     expect(FRONT_DESK_PROMPT).toMatch(/Make a task.*document or deck/i);
+    expect(FRONT_DESK_PROMPT).toContain("make this a task");
+    expect(FRONT_DESK_PROMPT).toContain("jadikan task");
   });
 });

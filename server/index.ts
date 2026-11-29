@@ -586,7 +586,7 @@ import { createInternalChiefTeamRoutes } from "./routes/internal-chief-team.ts";
 import { createRoomHoldRoutes } from "./routes/room-holds.ts";
 import { checkedGroupResponder, createGroupRoutes } from "./routes/groups.ts";
 import { createChannelRoutes } from "./routes/channels.ts";
-import { createTaskRoutes } from "./routes/tasks.ts"; import { createTaskCreateRoutes } from "./routes/task-create.ts";
+import { createTaskRoutes } from "./routes/tasks.ts"; import { createTaskCreateRoutes } from "./routes/task-create.ts"; import { createInternalTaskBriefRoute } from "./routes/internal-task-brief.ts";
 import { createTeamRoutes } from "./routes/teams.ts";
 import { createThreadModelRoutes } from "./routes/thread-models.ts";
 import { createUndoRoutes } from "./routes/undo.ts";
@@ -1618,7 +1618,7 @@ function agentsIntegration(
   const host = { skillAuthoring: skillAuthoringEnabled(cfg), sharedComputers: lendingEnabled(), escalations: chiefEscalationsEnabled(cfg),
     voiceNotes: tts.voiceReady(cfg, speaking?.voice) && speaking?.voiceNotes !== false, x: Boolean(researchCredential(cfg.treg?.key)), research: researchAvailability.available(),
     webSearch: Boolean(commandCodeSearch(cfg.openaiCompat)) };
-  return { ...agentsProxyLaunch(), env: agentsServerEnv({ threadId, bot: bot ?? { id: botId }, room: Boolean(store.groupByThread(threadId)), teamComputer: Boolean(bot && inheritedTeamComputer(bot)), reportsBack: Boolean(store.taskByThread(botId, threadId)?.openedBy?.reportsBack) && hasLiveReportingAssignment(coordinator, botId, threadId), host },
+  return { ...agentsProxyLaunch(), env: agentsServerEnv({ threadId, bot: bot ?? { id: botId }, room: Boolean(store.groupByThread(threadId)), teamComputer: Boolean(bot && inheritedTeamComputer(bot)), reportsBack: Boolean(store.taskByThread(botId, threadId)?.openedBy?.reportsBack) && hasLiveReportingAssignment(coordinator, botId, threadId), taskThread: isTaskThread(store.taskByThread(botId, threadId)), host },
     { generation, depth, skillAuthoring, roomHandoffId, ...(deliversReports ? { deliversReports } : {}), ...(hostFiles ? { deliversSavedFiles: true } : {}) },
     (turn) => mintInternalCapability({ botId, threadId, kind: "agents", createdBots: 0, openedThreads: 0, ...turn }), `http://127.0.0.1:${PORT}`) };
 }
@@ -12824,7 +12824,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         ownsThread: (botId, threadId) => Boolean(connectorThread(botId, threadId)),
         shown: (id) => !proactive.fence.confines(id) && !botApiThread(id),
         threadBusy, queuedThreadPosition, queuedReason: queuedStatus, readBody: readInternalBody, postProgress: (text) => jobProgress.post(internalSender.id, internalCapability.threadId, text), notes: (body) => jobNotes.handle(internalSender.id, internalCapability.threadId, body), messagePerson: (text) => placeInbox.message(internalSender.id, internalCapability.threadId, text),
-      }), createReadFileRoute({ botId: internalSender.id, threadId: internalCapability.threadId, ownsThread: (botId, threadId) => Boolean(connectorThread(botId, threadId)), roots: () => messageFileRootsForThread(internalSender.id, internalCapability.threadId), vmWorkspace: async () => (await attachmentVmForTurn(internalCapability))?.workspaceDir ?? null, readBody: readInternalBody }), createToolTimingRoute(usageTrace, internalCapability.threadId)], { req, res, url, path, method, auth, json, readBody })) return;
+      }), createInternalTaskBriefRoute({ store, botId: internalSender.id, threadId: internalCapability.threadId, ownsThread: (botId, threadId) => Boolean(connectorThread(botId, threadId)), readBody: readInternalBody }), createReadFileRoute({ botId: internalSender.id, threadId: internalCapability.threadId, ownsThread: (botId, threadId) => Boolean(connectorThread(botId, threadId)), roots: () => messageFileRootsForThread(internalSender.id, internalCapability.threadId), vmWorkspace: async () => (await attachmentVmForTurn(internalCapability))?.workspaceDir ?? null, readBody: readInternalBody }), createToolTimingRoute(usageTrace, internalCapability.threadId)], { req, res, url, path, method, auth, json, readBody })) return;
       if (method === "POST" && path === "/api/internal/attach-file") {
         const from = internalSender;
         const threadId = internalCapability.threadId;

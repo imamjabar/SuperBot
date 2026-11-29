@@ -31,12 +31,13 @@ import type { NotificationLogEntry } from "./notification.ts";
 import type { Routine, RoutineRun } from "./routines.ts";
 import type { WebhookAttempt, WebhookTrigger } from "./webhooks.ts";
 import type { PublishedPageCard } from "./published-page.ts";
-import type { InboxItem, InboxTask } from "./inbox.ts";
+import type { InboxItem, InboxTask } from "./inbox.ts"; import type { TaskBrief } from "./task-brief.ts";
 import type { LiveCallRecord, LiveCallState } from "./live-call-wire.ts";
 /** What a team bot's main chat is called, beside each person's own chats. */
 export const SHARED_CHAT_TITLE = "Shared chat";
 
 export type { LiveCallRecord, LiveCallState, LiveCallStatus, LiveClient, LiveEndReason, LiveKeySource, LiveProvider, LiveSettings } from "./live-call-wire.ts";
+export type { TaskBrief, TaskStep, TaskUpdate } from "./task-brief.ts";
 
 /** Reasoning-effort levels, ascending: a union of what any engine accepts;
  * each driver declares the subset its CLI will take. */
@@ -154,6 +155,8 @@ export interface WireTask extends InboxTask {
   resolvedAt?: number;
   /** Who resolved this task; set alongside resolvedAt and cleared with it. */
   resolvedBy?: "person" | "bot";
+  /** What this task is for and how far it has got, written by its bot. */
+  brief?: TaskBrief;
   /** Set by close_thread; absent while the thread is open. */
   closedBy?: TaskClosedBy;
   archivedAt?: number;

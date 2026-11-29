@@ -13,19 +13,27 @@ const root = node({ id: "root", parentId: undefined, threadId: "chat", status: "
 function world(jobs: HandoffView[]) {
   let at = 0;
   const lines: Array<{ threadId: string; name: string; requestMessageId?: string }> = [];
+  const patches: Array<{ threadId: string; patch: Record<string, unknown> }> = [];
+  let jobBrief: unknown;
   const nodes = [root, ...jobs];
   const progress = createJobProgress(
     { all: () => nodes, node: (id) => nodes.find((one) => one.id === id) },
     {
       appendMessage: (threadId, message) => { lines.push({ threadId, name: message.tool?.name ?? message.text!, requestMessageId: message.requestMessageId }); return message as never; },
-      taskByThread: () => ({ title: "VPS research", openedBy: { botId: "bot", name: "Bot", at: 0, reportsBack: true, threadId: "chat", requestMessageId: "ask-1" } }) as never,
-      patchTask: () => null as never,
+      taskByThread: () => ({ title: "VPS research", openedBy: { botId: "bot", name: "Bot", at: 0, reportsBack: true, threadId: "chat", requestMessageId: "ask-1" }, ...(jobBrief ? { brief: jobBrief } : {}) }) as never,
+      patchTask: (_botId, threadId, patch) => {
+        patches.push({ threadId, patch: patch as Record<string, unknown> });
+        if (threadId === "job-thread" && "brief" in patch) jobBrief = patch.brief;
+        return null as never;
+      },
     },
     () => at,
   );
   progress.stop();
   return {
     lines,
+    patches,
+    brief: () => jobBrief,
     tick: (minutes: number) => { at = minutes * MIN; progress.check(); },
     post: (minutes: number, text: string, threadId = "job-thread") => { at = minutes * MIN; return progress.post("bot", threadId, text).status; },
   };
@@ -58,10 +66,16 @@ describe("progress notes for a bot's own background job", () => {
 });
 
 describe("a job's own progress updates", () => {
-  it("posts to the chat it reports to, quoting the person's request", () => {
+  it("posts to the chat it reports to, quoting the person's request, and prepends the update to the task brief", () => {
     const w = world([node({})]);
     expect(w.post(0, "Found 3 providers")).toBe(200);
     expect(w.lines).toEqual([{ threadId: "chat", name: "Found 3 providers", requestMessageId: "ask-1" }]);
+    expect(w.brief()).toEqual({ updates: [{ text: "Found 3 providers", at: 0 }], updatedAt: 0 });
+    expect(w.post(2, "Ranked by price")).toBe(200);
+    expect(w.brief()).toEqual({
+      updates: [{ text: "Ranked by price", at: 2 * MIN }, { text: "Found 3 providers", at: 0 }],
+      updatedAt: 2 * MIN,
+    });
   });
 
   it("allows one update a minute and six per job", () => {

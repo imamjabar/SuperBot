@@ -418,6 +418,24 @@ export async function callTool(called: string, input: Json, context: ToolCallCon
     if (r.error) return { text: String(r.error), isError: true };
     return { text: JSON.stringify(r) };
   }
+  if (name === "update_task") {
+    const { summary, steps, update } = args;
+    if (summary === undefined && steps === undefined && update === undefined) {
+      return { text: "update_task needs at least one of summary, steps, or update.", isError: true };
+    }
+    const r = await api("/api/internal/threads/brief", {
+      method: "POST",
+      body: JSON.stringify({
+        fromBotId: BOT_ID,
+        fromThreadId: THREAD_ID,
+        ...(summary !== undefined ? { summary } : {}),
+        ...(steps !== undefined ? { steps } : {}),
+        ...(update !== undefined ? { update } : {}),
+      }),
+    });
+    if (r.error) return { text: String(r.error), isError: true };
+    return { text: "Task updated." };
+  }
   if (name === "read_file") {
     const path = typeof args.path === "string" ? args.path.trim() : "";
     if (!path) return { text: "read_file needs path: the file path from an <attached-file> tag or workspace.", isError: true };
