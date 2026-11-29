@@ -26,6 +26,8 @@ export const browserEngineConfigSchema = z.object({
   egress: browserEgressConfigSchema.optional(),
   /** "chrome" runs the bots' browsers on SuperBot's own Chrome driver, an early test; agent-browser is the default. */
   engine: z.enum(["agent-browser", "chrome"]).optional(),
+  /** Reject visible cookie consent banners automatically after navigation settles (default true). */
+  rejectCookies: z.boolean().optional(),
   /** "pane" shows the Chrome engine's browser on the desktop app as a real page the person uses directly, an early test; streamed when unset. */
   surface: z.enum(["stream", "pane"]).optional(),
   /** On a Linux server with Xvnc, the new engine's Chrome runs with its window on a private display that the browser panel
@@ -40,6 +42,7 @@ export interface BrowserEngineConfig {
   idleTimeoutMinutes?: number;
   egress?: BrowserEgressConfig;
   engine?: BrowserEngineKind;
+  rejectCookies?: boolean;
   surface?: "stream" | "pane";
   cloudDisplay?: boolean;
   paneIdentity?: "native" | "cleaned";
@@ -47,6 +50,10 @@ export interface BrowserEngineConfig {
 
 export function browserEngineKind(cfg: { browserEngine?: BrowserEngineConfig }): BrowserEngineKind {
   return cfg.browserEngine?.engine === "chrome" ? "chrome" : "agent-browser";
+}
+
+export function browserRejectCookies(cfg: { browserEngine?: BrowserEngineConfig }): boolean {
+  return cfg.browserEngine?.rejectCookies !== false;
 }
 
 /** The desktop pane needs the Chrome engine too: it is that engine's browser, shown natively. */

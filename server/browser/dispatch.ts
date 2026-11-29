@@ -4,18 +4,24 @@
 // navigate, status) and apps/server/src/mcp/PreviewAutomationBroker.ts, MIT License, Copyright (c) 2026 T3 Tools Inc.
 // (full text in third_party/t3-code/LICENSE); modified: one in-process host instead of a broker, tabs that belong to
 // the profile, the CDP driver instead of Playwright, and SuperBot's page-change and page-health lines.
-import { describePageChange, sanitizeUrl, type PageState } from "../browser-tool-shape.ts";
+import { describePageChange, REFS_GONE, sanitizeUrl, type PageState } from "../browser-tool-shape.ts";
 import type { CdpBrowser } from "./cdp/browser.ts";
+import { COOKIE_BANNER_REJECTED_NOTE, tryRejectCookieBanner } from "./cdp/cookie-banner.ts";
 import type { Download } from "./cdp/downloads.ts";
 import { DriverError, isUnanswered } from "./cdp/errors.ts";
 import { callOnNode, valueInWorld } from "./cdp/evaluate.ts";
 import type { PointerReporter } from "./cdp/actions.ts";
 import { navigable } from "./cdp/page.ts";
+import { collectPageErrors } from "./cdp/page-errors.ts";
+import { probePageWall, waitThroughInterstitial } from "./cdp/page-walls.ts";
+import { inspectPurchaseTarget } from "./cdp/purchase-target.ts";
 import type { Screenshot } from "./cdp/screencast.ts";
 import { resolveElement } from "./cdp/selectors.ts";
 import { MAX_VISIBLE_TEXT_LENGTH } from "./cdp/snapshot.ts";
 import { BROWSER_CONTROL_REFUSAL, type ProfileControl } from "./control.ts";
+import type { PurchaseConfirmFn } from "./purchase-confirm.ts";
 import { BrowserControlInterrupted } from "./session-control.ts";
+import { actionSignature, type BrowserTurnGuard } from "./session-guard.ts";
 import { errorResult, pageLabel, snapshotText, textResult, withParts, type ToolResult } from "./shape.ts";
 import type { Tab, TabRegistry } from "./tabs.ts";
 import { targetOf, type ToolCall, type ToolInput } from "./tools.ts";
@@ -49,6 +55,13 @@ export interface ToolContext {
   readonly tabs: TabRegistry;
   readonly browser: CdpBrowser;
   readonly deadline: number;
+  readonly session?: string;
+  readonly turnKey?: string;
+  readonly guard?: BrowserTurnGuard;
+  readonly rejectCookies?: () => boolean;
+  readonly confirmPurchase?: PurchaseConfirmFn;
+  readonly interstitialLadderMs?: readonly number[];
+  readonly sleep?: (ms: number) => Promise<void>;
   active(): Tab | null;
   openTab(url?: string): Promise<Tab>;
   closeTab(tab: Tab): Promise<void>;
@@ -198,8 +211,75 @@ function heldRead(context: ToolContext, tab: Tab | null): boolean {
   return true;
 }
 
+const GUARD_FREE_TOOLS = new Set(["agent_browser_status", "agent_browser_close", "agent_browser_dialog", "restart_browser"]);
+
+function sessionKey(context: ToolContext): string {
+  return context.session ?? "default";
+}
+
+function turnKeyOf(context: ToolContext): string {
+  return context.turnKey ?? "default";
+}
+
+async function afterNavigationSettled(
+  context: ToolContext,
+  tab: Tab,
+  status: number | null = null,
+): Promise<{ wallNote: string | null; cookieNote: string | null }> {
+  if (tab.page.dialogs.pending) return { wallNote: null, cookieNote: null };
+  const session = sessionKey(context);
+  const turnKey = turnKeyOf(context);
+  const wall = await waitThroughInterstitial(
+    () => probePageWall(tab.page.frames, status),
+    {
+      ...(context.interstitialLadderMs ? { ladderMs: context.interstitialLadderMs } : {}),
+      ...(context.sleep ? { sleep: context.sleep } : {}),
+    },
+  );
+  if (wall) {
+    context.guard?.recordWall(session, turnKey, tab.page.url(), wall);
+    return { wallNote: wall.reason, cookieNote: null };
+  }
+  if (context.rejectCookies?.() !== false) {
+    const loadKey = `${tab.page.url()}\u0000${tab.page.lifecycle.loaderId ?? ""}`;
+    if (!context.guard || context.guard.claimCookieCheck(session, tab.id, loadKey)) {
+      const cookie = await tryRejectCookieBanner(tab.page.frames);
+      if (cookie.closed) return { wallNote: null, cookieNote: COOKIE_BANNER_REJECTED_NOTE };
+    }
+  }
+  return { wallNote: null, cookieNote: null };
+}
+
+function originBlockRefusal(context: ToolContext, call: ToolCall): ToolResult | null {
+  if (!context.guard || GUARD_FREE_TOOLS.has(call.name)) return null;
+  const session = sessionKey(context);
+  const turnKey = turnKeyOf(context);
+  if (call.name === "agent_browser_tabs" && call.input.action !== "new") return null;
+  const targetUrl = call.name === "agent_browser_open" || call.name === "agent_browser_navigate" || call.name === "agent_browser_read" || (call.name === "agent_browser_tabs" && call.input.action === "new")
+    ? call.input.url
+    : undefined;
+  if (typeof targetUrl === "string" && targetUrl.trim()) {
+    try {
+      const wall = context.guard.wallFor(session, turnKey, agentUrl(targetUrl));
+      return wall ? errorResult(wall.reason) : null;
+    } catch {
+      return null;
+    }
+  }
+  const tabId = "tab" in call.input && typeof call.input.tab === "string" ? call.input.tab : undefined;
+  const tab = tabId ? context.tabs.get(tabId) : context.active();
+  if (!tab) return null;
+  const wall = context.guard.wallFor(session, turnKey, tab.page.url());
+  return wall ? errorResult(wall.reason) : null;
+}
+
 /** Runs `run` as bot work on `tab` (or the whole browser), with what the page did and reported after it. */
-async function act(context: ToolContext, tab: Tab | null, run: () => Promise<ToolResult>, { observeChange = false, read = false } = {}): Promise<ToolResult> {
+async function act(
+  context: ToolContext,
+  tab: Tab | null,
+  run: () => Promise<ToolResult>,
+  { observeChange = false, read = false, collectErrors = false, signature = null }: { observeChange?: boolean; read?: boolean; collectErrors?: boolean; signature?: string | null } = {},
+): Promise<ToolResult> {
   return context.control.agent(tab, async () => {
     const known = new Set(context.tabs.list().map((candidate) => candidate.id));
     const before = observeChange && tab ? await observe(tab) : null;
@@ -210,7 +290,27 @@ async function act(context: ToolContext, tab: Tab | null, run: () => Promise<Too
     if (mark && !tab.page.dialogs.pending) await tab.page.navigations.follow(mark, Math.min(NAVIGATION_FOLLOW_MS, remaining(context)));
     const after = before && !tab.page.dialogs.pending ? await observe(tab) : null;
     const opened = observeChange ? await openedNote(context, tab, known) : null;
-    return withParts(result, before && after ? describePageChange(before, after) : null, opened, dialogNote(tab), context.health(tab));
+    const recorded = context.guard && signature && before && after
+      ? context.guard.recordAction(sessionKey(context), turnKeyOf(context), signature, before, after)
+      : null;
+    const stuckWarn = recorded?.stuck
+      ? "You are stuck: this identical action changed nothing 3 times. Try a different approach or ask the person; further identical attempts will be stopped."
+      : null;
+    const pageErrors = collectErrors && !tab.page.dialogs.pending ? await collectPageErrors(tab.page.frames) : null;
+    const settled = before && after && after.url !== before.url && !tab.page.dialogs.pending
+      ? await afterNavigationSettled(context, tab, null)
+      : { wallNote: null, cookieNote: null };
+    return withParts(
+      result,
+      before && after ? describePageChange(before, after) : null,
+      settled.cookieNote,
+      pageErrors,
+      settled.wallNote,
+      stuckWarn,
+      opened,
+      dialogNote(tab),
+      context.health(tab),
+    );
   }, { read });
 }
 
@@ -261,7 +361,23 @@ function element(input: { ref?: string; selector?: string; x?: number; y?: numbe
   return target;
 }
 
+async function requirePurchaseConfirm(context: ToolContext, tab: Tab, call: ToolCall): Promise<ToolResult | null> {
+  const label = await inspectPurchaseTarget(tab.page, call);
+  if (!label) return null;
+  if (!context.confirmPurchase) {
+    return errorResult(`Purchase confirmation is required before activating ${JSON.stringify(label)}, and no confirmation channel is available.`);
+  }
+  const verdict = await context.confirmPurchase({ tool: call.name, label, url: tab.page.url() });
+  return verdict.allowed ? null : errorResult(verdict.reason);
+}
+
 export async function executeTool(context: ToolContext, call: ToolCall): Promise<ToolResult> {
+  const blocked = originBlockRefusal(context, call);
+  if (blocked) return blocked;
+  const sig = actionSignature(call);
+  const stuck = context.guard?.stuckReason(sessionKey(context), turnKeyOf(context), sig);
+  if (stuck) return errorResult(stuck);
+
   switch (call.name) {
     case "agent_browser_status": {
       const tab = call.input.tab ? tabOf(context, call.input.tab) : null;
@@ -283,12 +399,23 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
         await tab.page.bringToFront();
         const dismissed = address ? await leaving(tab) : null;
         const opened = address ? await tab.page.navigate(address, { readiness: "load", timeoutMs: remaining(context) }) : null;
-        if (opened?.signInPrompt) return textResult(signInWait(tab, opened.url, opened.signInPrompt));
+        if (opened?.signInPrompt) {
+          const reason = signInWait(tab, opened.url, opened.signInPrompt);
+          context.guard?.recordWall(sessionKey(context), turnKeyOf(context), opened.url, { kind: "sign-in", reason });
+          return textResult(reason);
+        }
+        const settled = opened ? await afterNavigationSettled(context, tab, opened.status) : { wallNote: null, cookieNote: null };
         const lead = opened
           ? `Opened ${sanitizeUrl(opened.url) || opened.url} in ${tab.id}${opened.status && opened.status >= 400 ? `; the site answered HTTP ${opened.status}` : ""}.`
           : `${tab.id} is open at ${sanitizeUrl(tab.page.url()) || tab.page.url()}.`;
         const snapshot = await snapshotResult(context, tab);
-        return withParts(textResult(dismissed ? `${dismissed} ${lead}` : lead, "Page observed after navigation. Its refs are current, so act on them without another snapshot. Check this result for redirects, sign-in requirements or page errors before reporting task success:"), ...snapshot.content.map((part) => (part.type === "text" ? part.text : null)), dialogNote(tab));
+        return withParts(
+          textResult(dismissed ? `${dismissed} ${lead}` : lead, "Page observed after navigation. Its refs are current, so act on them without another snapshot. Check this result for redirects, sign-in requirements or page errors before reporting task success:"),
+          settled.cookieNote,
+          settled.wallNote,
+          ...snapshot.content.map((part) => (part.type === "text" ? part.text : null)),
+          dialogNote(tab),
+        );
       });
     }
     case "agent_browser_navigate": {
@@ -301,8 +428,13 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
         const result = url !== undefined
           ? await tab.page.navigate(agentUrl(url), options)
           : action === "back" ? await tab.page.back(options) : action === "forward" ? await tab.page.forward(options) : await tab.page.reload(options);
-        if (result.signInPrompt) return textResult(signInWait(tab, result.url, result.signInPrompt));
-        return textResult(`${dismissed ? `${dismissed} ` : ""}${tab.id} is now at ${sanitizeUrl(result.url) || result.url}${result.status && result.status >= 400 ? ` (HTTP ${result.status})` : ""}. Refs from earlier snapshots do not apply to it; take a snapshot before acting on refs.`);
+        if (result.signInPrompt) {
+          const reason = signInWait(tab, result.url, result.signInPrompt);
+          context.guard?.recordWall(sessionKey(context), turnKeyOf(context), result.url, { kind: "sign-in", reason });
+          return textResult(reason);
+        }
+        const settled = await afterNavigationSettled(context, tab, result.status);
+        return textResult(`${dismissed ? `${dismissed} ` : ""}${tab.id} is now at ${sanitizeUrl(result.url) || result.url}${result.status && result.status >= 400 ? ` (HTTP ${result.status})` : ""}. ${REFS_GONE}`, settled.cookieNote, settled.wallNote);
       });
     }
     case "agent_browser_snapshot": {
@@ -320,8 +452,12 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
         if (!read) await tab.page.bringToFront();
         const going = call.input.url !== undefined && call.input.url.trim() !== "";
         const dismissed = going ? await leaving(tab) : null;
-        if (going) await tab.page.navigate(agentUrl(call.input.url!), { readiness: "load", timeoutMs: remaining(context) });
-        return textResult(`${dismissed ? `${dismissed}\n` : ""}${pageLabel(describe(tab))}\n${await readText(tab, call.input)}`);
+        let settled: { wallNote: string | null; cookieNote: string | null } = { wallNote: null, cookieNote: null };
+        if (going) {
+          const nav = await tab.page.navigate(agentUrl(call.input.url!), { readiness: "load", timeoutMs: remaining(context) });
+          settled = await afterNavigationSettled(context, tab, nav.status);
+        }
+        return textResult(`${dismissed ? `${dismissed}\n` : ""}${pageLabel(describe(tab))}\n${await readText(tab, call.input)}`, settled.cookieNote, settled.wallNote);
       }, { read });
     }
     case "agent_browser_screenshot": {
@@ -338,19 +474,25 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
     case "agent_browser_click": {
       const tab = tabOf(context, call.input.tab);
       const target = element(call.input);
+      const denied = await requirePurchaseConfirm(context, tab, call);
+      if (denied) return denied;
       return act(context, tab, async () => {
         const clicked = await tab.page.click(target, { button: call.input.button ?? "left", clickCount: call.input.clickCount ?? 1, timeoutMs: remaining(context), pointer: context.pointer(tab) });
         return textResult(`Clicked ${"ref" in target ? target.ref : "selector" in target ? JSON.stringify(target.selector) : `${Math.round(clicked.x)},${Math.round(clicked.y)}`}${clicked.dialog ? "; it opened a dialog" : ""}.`);
-      }, { observeChange: true });
+      }, { observeChange: true, collectErrors: true, signature: sig });
     }
     case "agent_browser_fill": {
       const tab = tabOf(context, call.input.tab);
       const target = element(call.input, false) as { ref: string } | { selector: string };
+      if (call.input.submit) {
+        const denied = await requirePurchaseConfirm(context, tab, call);
+        if (denied) return denied;
+      }
       return act(context, tab, async () => {
         await tab.page.fill(target, call.input.text);
         if (call.input.submit) await tab.page.press("Enter");
         return textResult(`Filled the field${call.input.submit ? " and pressed Enter" : ""}.`);
-      }, { observeChange: true });
+      }, { observeChange: true, collectErrors: true, signature: sig });
     }
     case "agent_browser_type": {
       const tab = tabOf(context, call.input.tab);
@@ -359,15 +501,17 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
         if (call.input.clear && target) await tab.page.fill(target, "");
         await tab.page.type(target, call.input.text);
         return textResult(`Typed ${[...call.input.text].length} characters.`);
-      }, { observeChange: true });
+      }, { observeChange: true, collectErrors: true, signature: sig });
     }
     case "agent_browser_press": {
       const tab = tabOf(context, call.input.tab);
       const chord = [...(call.input.modifiers ?? []), call.input.key].join("+");
+      const denied = await requirePurchaseConfirm(context, tab, call);
+      if (denied) return denied;
       return act(context, tab, async () => {
         const pressed = await tab.page.press(chord);
         return textResult(`Pressed ${chord}${pressed.dialog ? "; it opened a dialog" : ""}.`);
-      }, { observeChange: true });
+      }, { observeChange: true, collectErrors: true, signature: sig });
     }
     case "agent_browser_select": {
       const tab = tabOf(context, call.input.tab);
@@ -375,7 +519,7 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
       return act(context, tab, async () => {
         const { selected } = await tab.page.select(target, call.input.values);
         return textResult(`Selected ${selected.map((value) => JSON.stringify(value)).join(", ") || "nothing"}.`);
-      }, { observeChange: true });
+      }, { observeChange: true, collectErrors: true, signature: sig });
     }
     case "agent_browser_check": {
       const tab = tabOf(context, call.input.tab);
@@ -384,7 +528,7 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
       return act(context, tab, async () => {
         const result = await tab.page.check(target, checked, { timeoutMs: remaining(context) });
         return textResult(`${result.changed ? (checked ? "Checked" : "Unchecked") : `Already ${checked ? "checked" : "unchecked"}`}.`);
-      }, { observeChange: true });
+      }, { observeChange: true, collectErrors: true, signature: sig });
     }
     case "agent_browser_hover": {
       const tab = tabOf(context, call.input.tab);
@@ -392,7 +536,7 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
       return act(context, tab, async () => {
         const point = await tab.page.hover(target, { timeoutMs: remaining(context), pointer: context.pointer(tab) });
         return textResult(`The mouse is over ${Math.round(point.x)},${Math.round(point.y)}.`);
-      }, { observeChange: true });
+      }, { observeChange: true, signature: sig });
     }
     case "agent_browser_drag": {
       const tab = tabOf(context, call.input.tab);
@@ -401,7 +545,7 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
       return act(context, tab, async () => {
         const dragged = await tab.page.drag(from, to, { timeoutMs: remaining(context), pointer: context.pointer(tab) });
         return textResult(`Dragged from ${Math.round(dragged.from.x)},${Math.round(dragged.from.y)} to ${Math.round(dragged.to.x)},${Math.round(dragged.to.y)}${dragged.dropped === "html5" ? " (a drag-and-drop)" : ""}.`);
-      }, { observeChange: true });
+      }, { observeChange: true, signature: sig });
     }
     case "agent_browser_scroll": {
       const tab = tabOf(context, call.input.tab);
@@ -409,9 +553,24 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
       const dx = call.input.dx ?? 0;
       const dy = call.input.dy ?? (call.input.dx === undefined ? 600 : 0);
       return act(context, tab, async () => {
+        const beforePos = await valueInWorld<[number, number]>(tab.page.frames, tab.page.frames.mainFrameId, "[Math.round(scrollX), Math.round(scrollY)]").catch(() => null);
+        const beforeObs = context.guard ? await observe(tab) : null;
         await tab.page.scroll(target, dx, dy, { timeoutMs: remaining(context) });
         const position = await valueInWorld<[number, number, number]>(tab.page.frames, tab.page.frames.mainFrameId, "[Math.round(scrollX), Math.round(scrollY), Math.round(document.documentElement.scrollHeight)]").catch(() => null);
-        return textResult(`Scrolled by ${dx},${dy}.${position ? ` The page is at ${position[0]},${position[1]} of ${position[2]} pixels high.` : ""}`);
+        const afterObs = context.guard ? await observe(tab) : null;
+        let stuckWarn: string | null = null;
+        if (context.guard && beforeObs && afterObs) {
+          const moved = beforePos && position && (beforePos[0] !== position[0] || beforePos[1] !== position[1]);
+          const recorded = context.guard.recordAction(
+            sessionKey(context),
+            turnKeyOf(context),
+            sig,
+            beforeObs,
+            moved ? { ...afterObs, text: `${afterObs.text}\u0000scroll:${position![0]},${position![1]}` } : afterObs,
+          );
+          if (recorded.stuck) stuckWarn = "You are stuck: this identical scroll changed nothing 3 times. Try a different approach or ask the person.";
+        }
+        return textResult(`Scrolled by ${dx},${dy}.${position ? ` The page is at ${position[0]},${position[1]} of ${position[2]} pixels high.` : ""}`, stuckWarn);
       });
     }
     case "agent_browser_upload": {
@@ -420,7 +579,7 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
       return act(context, tab, async () => {
         await tab.page.upload(call.input.files, target);
         return textResult(`Put ${call.input.files.length} file${call.input.files.length === 1 ? "" : "s"} into the page. Submit its form as usual.`);
-      }, { observeChange: true });
+      }, { observeChange: true, collectErrors: true });
     }
     case "agent_browser_wait": {
       const tab = tabOf(context, call.input.tab);
@@ -462,9 +621,13 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
         const tab = await context.control.agent(null, () => context.openTab());
         return act(context, tab, async () => {
           await tab.page.bringToFront();
-          if (address) await tab.page.navigate(address, { readiness: "load", timeoutMs: remaining(context) });
+          let settled: { wallNote: string | null; cookieNote: string | null } = { wallNote: null, cookieNote: null };
+          if (address) {
+            const nav = await tab.page.navigate(address, { readiness: "load", timeoutMs: remaining(context) });
+            settled = await afterNavigationSettled(context, tab, nav.status);
+          }
           const where = context.personHolds?.() ? "It opened behind the tab the person is using" : "It is in front";
-          return textResult(`Opened ${tab.id} at ${sanitizeUrl(tab.page.url()) || tab.page.url()}. ${where}; take a snapshot to act on it.`);
+          return textResult(`Opened ${tab.id} at ${sanitizeUrl(tab.page.url()) || tab.page.url()}. ${where}; take a snapshot to act on it.`, settled.cookieNote, settled.wallNote);
         });
       }
       if (!which) return errorResult(`Pass tab for ${action}.`);

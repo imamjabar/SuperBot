@@ -27,7 +27,7 @@ export interface BriefWords {
   more: Count;
   waitingMany: string;
   waitingCount: Count;
-  summary: { needs: Count; meetings: Count; emails: Count; routines: Count; ideas: Count; nothing: string };
+  summary: { needs: Count; meetings: Count; commitments: Count; emails: Count; routines: Count; ideas: Count; nothing: string };
   finished: string;
   failed: Name;
   missed: Name;
@@ -54,6 +54,7 @@ export interface BriefWords {
   unpreparedNote: Name;
   isAsking: Name;
   ideas: string;
+  commitments: string;
   noticedAcross: Count;
 }
 
@@ -82,6 +83,7 @@ const en: BriefWords = {
   summary: {
     needs: (n) => `${n} ${n === 1 ? "needs" : "need"} you`,
     meetings: (n) => `${n} meeting${n === 1 ? "" : "s"}`,
+    commitments: (n) => `${n} commitment${n === 1 ? "" : "s"}`,
     emails: (n) => `${n} important email${n === 1 ? "" : "s"}`,
     routines: (n) => `${n} routine result${n === 1 ? "" : "s"}`,
     ideas: (n) => `${n} idea${n === 1 ? "" : "s"}`,
@@ -113,6 +115,7 @@ const en: BriefWords = {
   unpreparedNote: (name) => `That needs a Claude model as ${name}'s AI. Your email is still sorted, and your day, reminders and clashes show here.`,
   isAsking: (bot) => `${bot} is asking you`,
   ideas: "Ideas",
+  commitments: "Commitments",
   noticedAcross: (n) => `Noticed across ${n} chats`,
 };
 
@@ -143,6 +146,7 @@ const ptBr: BriefWords = {
   summary: {
     needs: (n) => `${n} ${n === 1 ? "precisa" : "precisam"} de você`,
     meetings: (n) => `${n} ${n === 1 ? "reunião" : "reuniões"}`,
+    commitments: (n) => `${n} ${n === 1 ? "compromisso" : "compromissos"}`,
     emails: (n) => `${n} ${n === 1 ? "e-mail importante" : "e-mails importantes"}`,
     routines: (n) => `${n} ${n === 1 ? "resultado de rotina" : "resultados de rotina"}`,
     ideas: (n) => `${n} ${n === 1 ? "ideia" : "ideias"}`,
@@ -174,6 +178,7 @@ const ptBr: BriefWords = {
   unpreparedNote: (name) => `Para isso, a IA de ${name} precisa ser um modelo Claude. Seus e-mails continuam organizados, e a agenda do dia, os lembretes e os conflitos de horário aparecem aqui.`,
   isAsking: (bot) => `${bot} está perguntando a você`,
   ideas: "Ideias",
+  commitments: "Compromissos",
   noticedAcross: (n) => `Conversas em que isso foi percebido: ${n}`,
 };
 
@@ -204,6 +209,7 @@ const es: BriefWords = {
   summary: {
     needs: (n) => `${n} ${n === 1 ? "te necesita" : "te necesitan"}`,
     meetings: (n) => `${n} ${n === 1 ? "reunión" : "reuniones"}`,
+    commitments: (n) => `${n} ${n === 1 ? "compromiso" : "compromisos"}`,
     emails: (n) => `${n} ${n === 1 ? "correo importante" : "correos importantes"}`,
     routines: (n) => `${n} ${n === 1 ? "resultado de rutina" : "resultados de rutina"}`,
     ideas: (n) => `${n} ${n === 1 ? "idea" : "ideas"}`,
@@ -235,6 +241,7 @@ const es: BriefWords = {
   unpreparedNote: (name) => `Para eso, la IA de ${name} debe ser un modelo Claude. Tu correo sigue ordenado, y tu día, los recordatorios y los solapamientos se muestran aquí.`,
   isAsking: (bot) => `${bot} te está preguntando algo`,
   ideas: "Ideas",
+  commitments: "Compromisos",
   noticedAcross: (n) => `Visto en ${n} chats`,
 };
 
@@ -265,6 +272,7 @@ const de: BriefWords = {
   summary: {
     needs: (n) => `${n} ${n === 1 ? "Punkt wartet" : "Punkte warten"} auf dich`,
     meetings: (n) => `${n} ${n === 1 ? "Termin" : "Termine"}`,
+    commitments: (n) => `${n} ${n === 1 ? "Zusage" : "Zusagen"}`,
     emails: (n) => `${n} wichtige E-Mail${n === 1 ? "" : "s"}`,
     routines: (n) => `${n} ${n === 1 ? "Routinenergebnis" : "Routinenergebnisse"}`,
     ideas: (n) => `${n} ${n === 1 ? "Idee" : "Ideen"}`,
@@ -296,6 +304,7 @@ const de: BriefWords = {
   unpreparedNote: (name) => `Dafür braucht ${name} ein Claude-Modell als KI. Deine E-Mails werden weiterhin sortiert, und dein Tag, deine Erinnerungen und Terminüberschneidungen werden hier angezeigt.`,
   isAsking: (bot) => `${bot} fragt dich etwas`,
   ideas: "Ideen",
+  commitments: "Zusagen",
   noticedAcross: (n) => `In ${n} Chats bemerkt`,
 };
 
@@ -326,6 +335,7 @@ const fr: BriefWords = {
   summary: {
     needs: (n) => `${n} ${n < 2 ? "demande" : "demandent"} votre attention`,
     meetings: (n) => `${n} réunion${n < 2 ? "" : "s"}`,
+    commitments: (n) => `${n} engagement${n < 2 ? "" : "s"}`,
     emails: (n) => `${n} ${n < 2 ? "e-mail important" : "e-mails importants"}`,
     routines: (n) => `${n} ${n < 2 ? "résultat de routine" : "résultats de routine"}`,
     ideas: (n) => `${n} ${n < 2 ? "idée" : "idées"}`,
@@ -357,6 +367,7 @@ const fr: BriefWords = {
   unpreparedNote: (name) => `${name} doit utiliser un modèle Claude comme IA. Vos e-mails restent triés, et votre journée, vos rappels et les chevauchements s'affichent ici.`,
   isAsking: (bot) => `${bot} vous pose une question`,
   ideas: "Idées",
+  commitments: "Engagements",
   noticedAcross: (n) => `Remarqué dans ${n} discussions`,
 };
 
@@ -385,6 +396,7 @@ const ja: BriefWords = {
   summary: {
     needs: (n) => `対応が必要なもの${n}件`,
     meetings: (n) => `会議${n}件`,
+    commitments: (n) => `約束${n}件`,
     emails: (n) => `重要なメール${n}件`,
     routines: (n) => `ルーティンの結果${n}件`,
     ideas: (n) => `アイデア${n}件`,
@@ -416,6 +428,7 @@ const ja: BriefWords = {
   unpreparedNote: (name) => `${name}のAIにはClaudeモデルが必要です。メールは引き続き整理され、今日の予定、リマインダー、重なりはここに表示されます。`,
   isAsking: (bot) => `${bot}が質問しています`,
   ideas: "アイデア",
+  commitments: "約束",
   noticedAcross: (n) => `${n}件のチャットから気づいたこと`,
 };
 
@@ -444,6 +457,7 @@ const zh: BriefWords = {
   summary: {
     needs: (n) => `${n} 项需要你处理`,
     meetings: (n) => `${n} 个会议`,
+    commitments: (n) => `${n} 项承诺`,
     emails: (n) => `${n} 封重要邮件`,
     routines: (n) => `${n} 个例行任务结果`,
     ideas: (n) => `${n} 个想法`,
@@ -475,6 +489,7 @@ const zh: BriefWords = {
   unpreparedNote: (name) => `需要将 ${name} 的 AI 设为 Claude 模型。你的邮件仍会整理，你的日程、提醒和时间冲突会显示在这里。`,
   isAsking: (bot) => `${bot} 正在向你提问`,
   ideas: "想法",
+  commitments: "承诺",
   noticedAcross: (n) => `从 ${n} 个对话中发现`,
 };
 
@@ -503,6 +518,7 @@ const zhTw: BriefWords = {
   summary: {
     needs: (n) => `${n} 項需要你處理`,
     meetings: (n) => `${n} 場會議`,
+    commitments: (n) => `${n} 項承諾`,
     emails: (n) => `${n} 封重要郵件`,
     routines: (n) => `${n} 個例行工作結果`,
     ideas: (n) => `${n} 個想法`,
@@ -534,6 +550,7 @@ const zhTw: BriefWords = {
   unpreparedNote: (name) => `需要將 ${name} 的 AI 設為 Claude 模型。你的郵件仍會整理，你的行程、提醒和時間重疊會顯示在這裡。`,
   isAsking: (bot) => `${bot} 正在問你問題`,
   ideas: "想法",
+  commitments: "承諾",
   noticedAcross: (n) => `從 ${n} 個對話中發現`,
 };
 
@@ -564,6 +581,7 @@ const hi: BriefWords = {
   summary: {
     needs: (n) => (n === 1 ? `${n} चीज़ को आपकी ज़रूरत है` : `${n} चीज़ों को आपकी ज़रूरत है`),
     meetings: (n) => `${n} मीटिंग`,
+    commitments: (n) => `${n} वादे`,
     emails: (n) => `${n} ज़रूरी ईमेल`,
     routines: (n) => (n === 1 ? `${n} रूटीन का नतीजा` : `${n} रूटीन के नतीजे`),
     ideas: (n) => `${n} सुझाव`,
@@ -595,6 +613,7 @@ const hi: BriefWords = {
   unpreparedNote: (name) => `इसके लिए ${name} के AI के रूप में Claude मॉडल चाहिए। आपके ईमेल अब भी छाँटे जा रहे हैं, और आपका दिन, रिमाइंडर और टकराव यहाँ दिखते हैं।`,
   isAsking: (bot) => `${bot} आपसे कुछ पूछ रहा है`,
   ideas: "सुझाव",
+  commitments: "वादे",
   noticedAcross: (n) => `${n} चैट में देखा गया`,
 };
 
@@ -628,6 +647,7 @@ const uk: BriefWords = {
   summary: {
     needs: (n) => `${ukCount(n, "справа", "справи", "справ")} ${ukRules.select(n) === "one" ? "потребує" : "потребують"} вашої уваги`,
     meetings: (n) => ukCount(n, "зустріч", "зустрічі", "зустрічей"),
+    commitments: (n) => ukCount(n, "обіцянка", "обіцянки", "обіцянок"),
     emails: (n) => ukCount(n, "важливий лист", "важливі листи", "важливих листів"),
     routines: (n) => ukCount(n, "результат рутини", "результати рутин", "результатів рутин"),
     ideas: (n) => ukCount(n, "ідея", "ідеї", "ідей"),
@@ -659,6 +679,7 @@ const uk: BriefWords = {
   unpreparedNote: (name) => `Для цього потрібна модель Claude як ШІ бота «${name}». Пошта й далі розбирається, а ваш день, нагадування та накладання подій показуються тут.`,
   isAsking: (bot) => `${bot} ставить вам запитання`,
   ideas: "Ідеї",
+  commitments: "Обіцянки",
   noticedAcross: (n) => `Помічено в ${n} чатах`,
 };
 
@@ -687,6 +708,7 @@ const vi: BriefWords = {
   summary: {
     needs: (n) => `${n} việc cần bạn xử lý`,
     meetings: (n) => `${n} cuộc họp`,
+    commitments: (n) => `${n} cam kết`,
     emails: (n) => `${n} email quan trọng`,
     routines: (n) => `${n} kết quả tác vụ định kỳ`,
     ideas: (n) => `${n} ý tưởng`,
@@ -718,6 +740,7 @@ const vi: BriefWords = {
   unpreparedNote: (name) => `Để làm việc đó, AI của ${name} phải là mô hình Claude. Email của bạn vẫn được sắp xếp, còn lịch hôm nay, lời nhắc và lịch trùng hiện ở đây.`,
   isAsking: (bot) => `${bot} đang hỏi bạn`,
   ideas: "Ý tưởng",
+  commitments: "Cam kết",
   noticedAcross: (n) => `Nhận thấy qua ${n} cuộc trò chuyện`,
 };
 
@@ -746,6 +769,7 @@ const tr: BriefWords = {
   summary: {
     needs: (n) => `${n} şey seni bekliyor`,
     meetings: (n) => `${n} toplantı`,
+    commitments: (n) => `${n} söz`,
     emails: (n) => `${n} önemli e-posta`,
     routines: (n) => `${n} rutin sonucu`,
     ideas: (n) => `${n} fikir`,
@@ -777,6 +801,7 @@ const tr: BriefWords = {
   unpreparedNote: (name) => `Bunun için ${name} adlı botun yapay zekâsı bir Claude modeli olmalı. E-postaların ayıklanmaya devam ediyor; bugünkü programın, hatırlatıcılar ve çakışmalar burada görünür.`,
   isAsking: (bot) => `${bot} sana bir şey soruyor`,
   ideas: "Fikirler",
+  commitments: "Verilen sözler",
   noticedAcross: (n) => `${n} sohbette fark edildi`,
 };
 
@@ -805,6 +830,7 @@ const ko: BriefWords = {
   summary: {
     needs: (n) => `확인 필요 ${n}개`,
     meetings: (n) => `회의 ${n}개`,
+    commitments: (n) => `약속 ${n}개`,
     emails: (n) => `중요한 이메일 ${n}개`,
     routines: (n) => `루틴 결과 ${n}개`,
     ideas: (n) => `아이디어 ${n}개`,
@@ -836,6 +862,7 @@ const ko: BriefWords = {
   unpreparedNote: (name) => `그러려면 ${name}의 AI가 Claude 모델이어야 해요. 이메일은 계속 정리되고, 오늘 일정, 미리 알림, 일정 충돌은 여기에 표시돼요.`,
   isAsking: (bot) => `${bot}이(가) 묻고 있어요`,
   ideas: "아이디어",
+  commitments: "약속",
   noticedAcross: (n) => `채팅 ${n}개에서 발견`,
 };
 

@@ -3,7 +3,7 @@
 import { z } from "zod";
 
 import type { RoutineRequestOperation } from "../shared/routine-request.ts";
-import { ROUTINE_CHECKS, type RoutineCheck } from "../shared/routines.ts";
+import { ROUTINE_CHECKS, type RoutineCheck, type RoutineProbeConfig } from "../shared/routines.ts";
 import { isEffortLevel, type ModelSelection } from "../shared/wire.ts";
 import { isModelVariant } from "./contracts.ts";
 import { ROUTINE_PARTS, type PartPair, type RoutinePart } from "./package-parts.ts";
@@ -62,13 +62,40 @@ export function loadChecks(value: unknown): RoutineCheck[] | undefined {
   const checks = ROUTINE_CHECKS.filter((check) => value.includes(check));
   return checks.length ? checks : undefined;
 }
+function loadGithub(value: unknown): { repo: string; branch?: string } | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const repo = "repo" in value && typeof value.repo === "string" ? value.repo.trim() : "";
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return undefined;
+  const branch = "branch" in value && typeof value.branch === "string" ? value.branch.trim() : undefined;
+  if (branch !== undefined && !/^[\w./-]{1,100}$/.test(branch)) return undefined;
+  return { repo, ...(branch ? { branch } : {}) };
+}
+
+
+function loadProbe(value: unknown): RoutineProbeConfig | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const rawUrl = "url" in value && typeof value.url === "string" ? value.url.trim() : "";
+  if (!rawUrl || rawUrl.length > 2048) return undefined;
+  try {
+    const parsed = new URL(rawUrl);
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password) return undefined;
+  } catch {
+    return undefined;
+  }
+  const rawSelector = "selector" in value && typeof value.selector === "string" ? value.selector.trim() : undefined;
+  const selector = rawSelector && rawSelector.length <= 256 && !/[\r\n\0]/.test(rawSelector) ? rawSelector : undefined;
+  return { url: rawUrl, ...(selector ? { selector } : {}) };
+}
 
 /** A routine's checks, access and delivery as it may hold them; a field out of range is left out. */
-export function withCheckFields<T extends Pick<Routine, "target" | "checks" | "access" | "deliver">>(routine: T): T {
-  const clean = { ...routine, checks: routine.target === "bot" ? loadChecks(routine.checks) : undefined,
+export function withCheckFields<T extends Pick<Routine, "target" | "checks" | "access" | "deliver"> & { github?: Routine["github"]; probe?: Routine["probe"] }>(routine: T): T {
+  const clean = { ...routine,
+    checks: routine.target === "bot" ? loadChecks(routine.checks) : undefined,
+    github: routine.target === "bot" ? loadGithub(routine.github) : undefined,
+    probe: routine.target === "bot" ? loadProbe(routine.probe) : undefined,
     access: routine.access === "read-and-draft" ? "read-and-draft" as const : undefined,
     deliver: routine.target === "bot" && routine.deliver === "brief" ? "brief" as const : undefined };
-  return withoutUndefined(clean, ["checks", "access", "deliver"]);
+  return withoutUndefined(clean, ["checks", "github", "probe", "access", "deliver"]);
 }
 
 const instant = (value: unknown): number | undefined =>
@@ -114,10 +141,11 @@ export function loadRoutine(routine: Routine, now: number): Routine | null {
     checkTroubleCode: typeof routine.checkTrouble === "string" && routine.checkTrouble && typeof routine.checkTroubleCode === "string" ? routine.checkTroubleCode.slice(0, 80) : undefined,
     wakeAt: instant(routine.wakeAt),
     heldFor: isRoutineHoldCause(routine.heldFor) ? routine.heldFor : undefined,
+    guardResetAt: instant(routine.guardResetAt),
   };
   delete loaded.failureStreak;
   delete loaded.noStartStreak;
-  return withCheckFields(withoutUndefined(loaded, ["timeoutMinutes", "runOnStartup", "modelSelection", "installedPackage", "checkedAt", "checkTrouble", "checkTroubleCode", "wakeAt", "heldFor"]));
+  return withCheckFields(withoutUndefined(loaded, ["timeoutMinutes", "runOnStartup", "modelSelection", "installedPackage", "checkedAt", "checkTrouble", "checkTroubleCode", "wakeAt", "heldFor", "guardResetAt"]));
 }
 
 export function loadRun(run: RoutineRun): RoutineRun {
@@ -140,8 +168,11 @@ export function loadRun(run: RoutineRun): RoutineRun {
     skipped: loadSkips(run.skipped),
     wakeRetries: loadWakeRetries(run.wakeRetries),
     wakeRetryUntil: instant(run.wakeRetryUntil),
+    stopReason: run.stopReason === "cost_cap" ? "cost_cap" : undefined,
+    notYetAttempt: Number.isSafeInteger(run.notYetAttempt) && run.notYetAttempt! > 0 && run.notYetAttempt! <= 10 ? run.notYetAttempt : undefined,
+    testRun: run.testRun === true ? true : undefined,
   };
-  return withoutUndefined(loaded, ["timeoutMinutes", "access", "deliver", "checkKey", "busyMs", "workedMs", "skipped", "wakeRetries", "wakeRetryUntil"]);
+  return withoutUndefined(loaded, ["timeoutMinutes", "access", "deliver", "checkKey", "busyMs", "workedMs", "skipped", "wakeRetries", "wakeRetryUntil", "stopReason", "notYetAttempt", "testRun"]);
 }
 
 const REQUEST_ACTIONS = new Set<RoutineRequestOperation["action"]>(["create", "update", "pause", "resume", "run_now", "delete"]);

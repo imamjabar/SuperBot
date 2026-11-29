@@ -139,6 +139,8 @@ export interface SendTurnInput {
   toolScope?: ToolScope;
   /** A guest turn: no shell or command execution, no reads outside its folder. Sent only to drivers whose guestTurns is "confined". */
   guestConfined?: boolean;
+  /** Routine test run: non-read-only MCP, connector, and built-in email send/draft tools are answered locally with a stub. */
+  testRun?: boolean;
   /** Work from the person's other place while it may not run commands here (server/bot-link/far-side.ts): no shell,
    * command execution or reads outside the working folders, at the level `approvalMode` says (writes in the working
    * folder only). Sent only to drivers whose guestTurns is "confined". */
@@ -223,6 +225,8 @@ export interface SendTurnInput {
   cwd?: string;
   /** Engines with no working folder (the chat drivers): where an MCP result too big for the model is saved whole; a folder attach_file can deliver from. */
   toolResultFolder?: string;
+  /** Engines with no working folder (the chat drivers): where an MCP result too big for the model is saved whole; a folder attach_file can deliver from. */
+  toolResultFolder?: string;
   /** Also load the person's own CLI MCP setup (Claude Code user scope, claude.ai connectors). */
   mcpFromUserConfig?: boolean;
   /** Claude Code loads the person's own `~/.claude/skills` from this folder's `.claude/skills` (`--add-dir`). */
@@ -236,6 +240,8 @@ export interface SendTurnInput {
   mcpCallTimeoutMs?: number;
   /** Times an API-model turn that answers after a failed tool call is sent back to re-run it (`loopGuard.correctiveRounds`); never after a denial. */
   toolErrorCorrectiveRounds?: number;
+  /** Tool calls a bot-opened job's API-model turn may make; once spent, its next answer is written from what it gathered, without tools. */
+  toolCallBudget?: number;
 }
 
 /** An MCP server this machine starts and talks to over stdio. */
