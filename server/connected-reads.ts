@@ -5,9 +5,17 @@
 import { findMeetingLink } from "../shared/meetings.ts";
 import { parseMcpResponse } from "./connector-tools-list.ts";
 
-export const READ_APPS = ["gmail", "outlook", "googlecalendar"] as const;
+export const READ_APPS = ["gmail", "outlook", "googlecalendar", "github"] as const;
 export type ReadApp = (typeof READ_APPS)[number];
 export type MailApp = "gmail" | "outlook";
+
+export interface Commit {
+  sha: string;
+  message: string;
+  author: string;
+  at: number;
+  url: string;
+}
 
 export interface CalendarEvent {
   id: string;
@@ -78,6 +86,7 @@ export const GMAIL_MESSAGE_TOOL = "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID";
 export const GMAIL_THREAD_TOOL = "GMAIL_FETCH_MESSAGE_BY_THREAD_ID";
 export const OUTLOOK_LIST_TOOL = "OUTLOOK_LIST_MESSAGES";
 export const OUTLOOK_MESSAGE_TOOL = "OUTLOOK_GET_MESSAGE";
+export const GITHUB_COMMITS_TOOL = "GITHUB_LIST_COMMITS";
 const CALENDAR_READS_AT_ONCE = 4;
 const CALENDAR_PAGES = 20;
 const CALENDAR_NAME_MAX = 80;
@@ -411,6 +420,37 @@ export function calendarsFromData(data: unknown): Array<{ id: string; name: stri
   return calendars;
 }
 
+function parseCommit(raw: unknown): Commit | null {
+  const item = record(raw);
+  if (!item || typeof item.sha !== "string" || !item.sha) return null;
+  const commitObj = record(item.commit);
+  const authorObj = record(commitObj?.author);
+  const topAuthor = record(item.author);
+  const rawMessage = commitObj?.message;
+  const firstLine = typeof rawMessage === "string" ? rawMessage.split(/\r?\n/)[0] ?? "" : "";
+  const author = flat(authorObj?.name) || flat(topAuthor?.login) || "";
+  const dateStr = authorObj?.date;
+  const at = typeof dateStr === "string" ? Date.parse(dateStr) : Number.NaN;
+  return {
+    sha: item.sha,
+    message: oneLine(firstLine, 200),
+    author,
+    at: Number.isFinite(at) ? at : 0,
+    url: typeof item.html_url === "string" ? item.html_url.trim() : "",
+  };
+}
+
+export function commitsFromData(data: unknown): Commit[] {
+  const list = listIn(data, ["details", "commits", "items", "data"]);
+  if (!list) throw new Error("the GitHub answer had no commit list");
+  const commits = list.flatMap((raw) => {
+    const commit = parseCommit(raw);
+    return commit ? [commit] : [];
+  });
+  if (list.length > 0 && commits.length === 0) throw new Error("none of the GitHub commits could be read");
+  return commits;
+}
+
 export const READ_TIMEOUT_MS = 60_000;
 
 /** `promise`, or a rejection with the signal's reason once `signal` aborts first (after `onAbort`). */
@@ -455,6 +495,9 @@ export interface ReadSession {
   outlookEmails?(sinceMs: number, limit: number): Promise<EmailHeader[]>;
   /** Null only when Outlook says the message is gone. */
   outlookMessage?(messageId: string): Promise<EmailHeader | null>;
+  commits(repo: string, branch: string): Promise<Commit[]>;
+  /** Releases any underlying connection held by this session (e.g. IMAP). */
+  close?(): Promise<void>;
 }
 
 /** The reads for a one-time code: a message's body, never kept or passed to a bot. */
@@ -483,7 +526,12 @@ const GMAIL_PAGES = 6;
 /** The account lookup one multi-request read keeps for all its requests. */
 type AccountPin = { accounts?: Promise<AppAccounts> };
 
-const appOf = (slug: string): ReadApp => (slug.startsWith("GMAIL_") ? "gmail" : slug.startsWith("OUTLOOK_") ? "outlook" : "googlecalendar");
+const appOf = (slug: string): ReadApp => (
+  slug.startsWith("GMAIL_") ? "gmail"
+    : slug.startsWith("OUTLOOK_") ? "outlook"
+    : slug.startsWith("GITHUB_") ? "github"
+    : "googlecalendar"
+);
 
 export function createConnectedReads(deps: ConnectedReadDeps): Omit<ConnectedReads, "session"> & { session(botId?: string): MailBodySession } {
   const readTimeoutMs = deps.readTimeoutMs ?? READ_TIMEOUT_MS;
@@ -658,6 +706,12 @@ export function createConnectedReads(deps: ConnectedReadDeps): Omit<ConnectedRea
       async outlookBody(id) {
         const data = await call(OUTLOOK_MESSAGE_TOOL, { user_id: "me", message_id: id, select: ["id", "body"] });
         return parsed("outlook", () => outlookBodyFromData(data));
+      },
+      async commits(repoSpec, branch) {
+        const [owner, repo] = repoSpec.split("/");
+        if (!owner || !repo) throw new SourceError("github", "the repository must be owner/name");
+        const data = await call(GITHUB_COMMITS_TOOL, { owner, repo, sha: branch, per_page: 20 });
+        return parsed("github", () => commitsFromData(data));
       },
     };
   }

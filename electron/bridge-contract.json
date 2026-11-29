@@ -4,6 +4,9 @@
   "0.1.136"
  ],
  "paths": [
+  "alwaysOnHome",
+  "alwaysOnHome.set",
+  "alwaysOnHome.state",
   "androidDevice",
   "androidDevice.frame",
   "androidDevice.input",
@@ -62,6 +65,7 @@
   "desktopLanguage.choice",
   "desktopLanguage.onChange",
   "desktopLanguage.set",
+  "desktopLanguage.shown",
   "desktopNotices",
   "desktopNotices.seen",
   "desktopNotices.shown",
@@ -84,6 +88,7 @@
   "environments.create",
   "environments.forget",
   "environments.onOpenSettings",
+  "environments.onStatus",
   "environments.pickDir",
   "environments.saveFromLink",
   "environments.state",
@@ -106,6 +111,7 @@
   "openAtLogin.set",
   "openAtLogin.state",
   "openExternal",
+  "openFolder",
   "openHtmlInBrowser",
   "openInstallTerminal",
   "openLogsFolder",

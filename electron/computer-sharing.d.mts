@@ -25,7 +25,8 @@ export class SharingNotSignedInError extends Error {
 }
 export function isHomeFolder(target: string): Promise<boolean>;
 export function existingFolders<T>(folders: unknown[], validate: (folders: unknown[]) => Promise<T[]>): Promise<T[]>;
-export function validateSharedFolders(folders: unknown): Promise<SharedFolder[]>;
+export function validateSharedFolders(folders: unknown, options?: { homeEdits?: boolean; platform?: NodeJS.Platform }): Promise<SharedFolder[]>;
+export function ownServerSession(auth: unknown): boolean;
 export function validSharedOperation(operation: unknown, computerId: string): boolean;
 export function createComputerSharing(options: {
   file: string;
@@ -51,7 +52,13 @@ export function createComputerSharing(options: {
   identity(env: Workspace): Promise<Identity>;
   observe(env: Workspace): Promise<Identity | null>;
   decline(env: Workspace, identity: Identity): void;
-  save(env: Workspace, input: Pick<SharingState, "folders" | "terminal" | "computer">, identity: Identity): Promise<SharingState>;
+  save(env: Workspace, input: Pick<SharingState, "folders" | "terminal" | "computer">, identity: Identity, options?: { homeEdits?: boolean }): Promise<SharingState>;
+  ownServer(env: Workspace): Promise<Identity | null>;
+  ownRefusal(env: Workspace): Promise<"team" | "cloud" | "not-owner" | "shared" | "old" | "unreachable" | null>;
+  ownOffer(env: Workspace): Promise<Identity | null | false>;
+  lendOwn(env: Workspace, input: Partial<Pick<SharingState, "folders" | "terminal" | "computer">>, options?: { homeEdits?: boolean }): Promise<SharingState>;
+  declineOwn(env: Workspace, identity: Identity): void;
+  lendingSomewhere(): boolean;
   revoke(env: Workspace): SharingState;
   forget(env: Workspace): void;
   /** A server is using this computer now: a job is running on it. */

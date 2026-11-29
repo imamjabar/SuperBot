@@ -154,6 +154,8 @@ export interface BriefFacts {
   routines: BriefRow[];
   /** From the nightly dream: suggestions, never news, so they are left out of what notifies. */
   ideas?: BriefRow[];
+  /** Open, due-today and overdue commitments from bots' memory/commitments.md. */
+  commitments?: BriefRow[];
   /** The morning brief's first line: what was done while the person was away, already in their words. */
   overnight?: string;
 }
@@ -229,12 +231,14 @@ export function briefCard(facts: BriefFacts): BuiltCard {
   const importantRows = important.map((email, index) => emailRow(email, w, place(replies.length + index)));
   const waitingNotice = waiting ? [caption(waiting, facts.waiting === true ? words("brief.card.waitingMany") : words(facts.waiting === 1 ? "brief.card.waitingOne" : "brief.card.waitingOther", { count: facts.waiting || 0 }))] : [];
   const routineRows = facts.routines.map((row) => rowBeside(row.text, row.note, [...pageButton(row.page, w), ...openButton(row.open, w)], row.said));
+  const commitmentRows = (facts.commitments ?? []).map((row) => rowBeside(row.text, row.note, openButton(row.open, w), row.said));
   const ideaRows = (facts.ideas ?? []).map((row) => rowBeside(row.text, row.note, [], row.said));
   const children: Node[] = [
     ...(facts.overnight ? [{ type: "Text", value: clip(facts.overnight, BRIEF_TEXT.note * 2), weight: "medium" }] : []),
     ...(facts.intro ? [caption(w.intro, words("brief.card.intro"))] : []),
     ...section([w.needsYou, "brief.card.needsYou"], needRows, w, [w.nothingNeedsYou, "brief.card.nothingNeedsYou"]),
     ...(facts.meetings === null ? [] : section([w.yourDay, "brief.card.yourDay"], meetingRows, w, [w.noMoreMeetings, "brief.card.noMeetings"])),
+    ...(commitmentRows.length ? section([w.commitments, "brief.card.commitments"], commitmentRows, w) : []),
     ...(importantRows.length || waitingNotice.length ? section([w.importantEmails, "brief.card.importantEmails"], importantRows, w, undefined, waitingNotice) : []),
     ...(routineRows.length ? section([w.routines, "brief.card.routines"], routineRows, w) : []),
     ...(ideaRows.length ? section([w.ideas, "brief.card.ideas"], ideaRows, w) : []),
@@ -242,6 +246,7 @@ export function briefCard(facts: BriefFacts): BuiltCard {
   const parts = [
     needRows.length && w.summary.needs(needRows.length),
     facts.meetings && facts.meetings.length && w.summary.meetings(facts.meetings.length),
+    commitmentRows.length && w.summary.commitments(commitmentRows.length),
     important.length && w.summary.emails(important.length),
     facts.routines.length && w.summary.routines(facts.routines.length),
     ideaRows.length && w.summary.ideas(ideaRows.length),

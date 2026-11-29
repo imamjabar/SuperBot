@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHistogram, type IntervalHistogram } from "node:perf_hooks";
+import { createHistogram, type monitorEventLoopDelay } from "node:perf_hooks";
+type IntervalHistogram = ReturnType<typeof monitorEventLoopDelay>;
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 

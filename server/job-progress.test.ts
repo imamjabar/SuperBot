@@ -6,7 +6,7 @@ import { createJobProgress } from "./job-progress.ts";
 const MIN = 60_000;
 const node = (patch: Partial<HandoffView>): HandoffView => ({
   id: "job", rootId: "root", parentId: "root", threadId: "job-thread", botId: "bot", key: "bot", text: "", createdAt: 0, status: "running",
-  result: "", reported: false, executions: 1, startedAt: 0, approvalGranted: false, kind: "work", restarts: 0, mode: "work", reply: "resume", ...patch,
+  result: "", reported: false, executions: 1, startedAt: 0, kind: "work", restarts: 0, mode: "work", reply: "resume", ...patch,
 });
 const root = node({ id: "root", parentId: undefined, threadId: "chat", status: "source" as HandoffView["status"] });
 

@@ -221,7 +221,7 @@ describe("a turn's Email tools", () => {
   it("saves drafts via EMAIL_SAVE_DRAFT and enforces the read-and-draft fence on confined threads", async () => {
     const drafts: Array<Record<string, unknown>> = [];
     const dataDir = mkdtempSync(join(tmpdir(), "omb-mail-host-fence-")); dirs.push(dataDir);
-    const service = createEmailService({ dataDir, publicOnly: false, guard: openGuard, discover: { fetchText: async () => null, mx: async () => [], srv: async () => [] }, test: { mailbox: (async () => ({ messages: 1 })) as never, sending: (async () => {}) as never } });
+    const service = createEmailService({ dataDir, publicOnly: false, guard: openGuard, discover: { fetchText: async () => null, mx: async () => [], srv: async () => [], cname: async () => [], reverse: async () => [] }, test: { mailbox: (async () => ({ messages: 1 })) as never, sending: (async () => {}) as never } });
     await service.connect({ address: "me@shop.example", password: PASSWORD });
     const bot: EmailBot = { id: "b1", name: "Ada", color: "blue" };
     const { createReadAndDraft, READ_AND_DRAFT_REFUSAL } = await import("../read-and-draft.ts");

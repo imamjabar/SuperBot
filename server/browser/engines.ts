@@ -24,7 +24,9 @@ import type { PaneBackend } from "./pane/backend.ts";
 import type { CookieSink } from "./cookies/importer.ts";
 import { cdpSink } from "./cookies/sinks.ts";
 import type { Download } from "./cdp/downloads.ts";
+import type { PurchaseConfirmFn } from "./purchase-confirm.ts";
 import { BrowserService, type BrowserTarget } from "./service.ts";
+import { NewElementMarks, runSteps, STEPS_TOOL, STEPS_TOOL_SPEC, toolNameOf } from "./steps.ts";
 import { LiveV1 } from "./viewers/live-v1.ts";
 import { StreamV2, type StreamRequest } from "./viewers/stream-v2.ts";
 
@@ -63,6 +65,7 @@ export interface ChromeEngineOptions {
   cloudDisplay?(): boolean;
   /** Finds a usable bubblewrap; tests pass their own. */
   probeBwrap?: (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => string | null;
+  rejectCookies?: () => boolean;
   log?: (line: string) => void;
 }
 
@@ -136,6 +139,7 @@ export class ChromeEngine {
       idleMs: options.idleMs,
       held: options.held,
       egressNotice: options.egressNotice,
+      ...(options.rejectCookies ? { rejectCookies: options.rejectCookies } : {}),
       ...(options.log ? { log: options.log } : {}),
     });
     this.live = new LiveV1({ service: this.service, target: (session) => this.target(session) });
@@ -263,6 +267,14 @@ export interface RuntimeRouterOptions {
   inputLog?: BrowserInputLog;
   /** A tool call that failed or threw, awaited before its answer: the session's host may check where its browser runs. */
   failedCall?(session: string, spec: BrowserSpawnSpec): Promise<void>;
+  /** Purchase confirmation callback for a browser turn; required at every access level including Full access. */
+  confirmPurchase?(ctx: StepContext | undefined): PurchaseConfirmFn | undefined;
+}
+
+function withStepsTool(list: unknown): unknown {
+  const tools = (list as { tools?: unknown } | null)?.tools;
+  if (!Array.isArray(tools)) return list;
+  return { ...list as object, tools: [...tools.filter((entry) => toolNameOf(entry) !== STEPS_TOOL), STEPS_TOOL_SPEC] };
 }
 
 const resultText = (result: unknown): string => {
@@ -285,6 +297,8 @@ export class RuntimeRouter {
   readonly #afterCall: RuntimeRouterOptions["afterCall"];
   readonly #log: BrowserInputLog;
   readonly #failedCall: RuntimeRouterOptions["failedCall"];
+  readonly #confirmPurchase: RuntimeRouterOptions["confirmPurchase"];
+  readonly #marks = new NewElementMarks();
 
   constructor(old: BrowserRuntime, chrome: ChromeEngine, options: RuntimeRouterOptions = {}) {
     this.#failedCall = options.failedCall;
@@ -297,6 +311,7 @@ export class RuntimeRouter {
     this.#afterClaim = options.afterClaim;
     this.#annotate = options.annotate;
     this.#afterCall = options.afterCall;
+    this.#confirmPurchase = options.confirmPurchase;
   }
 
   async agentRpc(session: string, spec: BrowserSpawnSpec, method: "tools/list" | "tools/call", params: unknown, beforeDispatch?: () => void, ctx?: StepContext): Promise<unknown> {
@@ -309,6 +324,10 @@ export class RuntimeRouter {
       failed(reason);
       return { isError: true, content: [{ type: "text", text }] };
     };
+    const tool = method === "tools/call" ? toolNameOf(params) : undefined;
+    if (tool === STEPS_TOOL) {
+      return runSteps(params, (name, args) => this.agentRpc(session, spec, "tools/call", { name, arguments: args }, beforeDispatch, ctx));
+    }
     const refusal = method === "tools/call" ? this.#refusal?.(session, spec, params) : null;
     if (refusal) return refuse(refusal);
     const vetting = method === "tools/call" ? this.#vet?.(session, spec, params) ?? null : null;
@@ -322,9 +341,18 @@ export class RuntimeRouter {
       const text = afterClaim(session, spec);
       if (text) throw new ClaimRefused(text);
     } : beforeDispatch;
+    const confirmPurchase = target ? this.#confirmPurchase?.(ctx) : undefined;
+    const callOptions = target && (ctx || confirmPurchase) ? {
+      ...(ctx ? { turnKey: `${ctx.threadId}:${ctx.generation}` } : {}),
+      ...(confirmPurchase ? { confirmPurchase } : {}),
+    } : undefined;
     let result: unknown;
     try {
-      result = await (target ? this.#chrome.service.agentRpc(target, method, params, dispatch) : this.#old.agentRpc(session, spec, method, params, dispatch, ctx));
+      result = await (target
+        ? (callOptions
+          ? this.#chrome.service.agentRpc(target, method, params, dispatch, callOptions)
+          : this.#chrome.service.agentRpc(target, method, params, dispatch))
+        : this.#old.agentRpc(session, spec, method, params, dispatch, ctx));
     } catch (error) {
       if (error instanceof ClaimRefused) return refuse(error.message);
       const reason = botReason(error instanceof Error ? error.message : "");
@@ -332,13 +360,13 @@ export class RuntimeRouter {
       if (method === "tools/call") await this.#failedCall?.(session, spec).catch(() => undefined);
       throw error;
     }
-    if (method !== "tools/call") return result;
+    if (method !== "tools/call") return withStepsTool(result);
     if ((result as { isError?: unknown } | null)?.isError === true) {
       failed(botReason(resultText(result)));
       await this.#failedCall?.(session, spec).catch(() => undefined);
     }
     const annotated = this.#annotate ? this.#annotate(spec, result) : result;
-    return this.#afterCall ? this.#afterCall(session, spec, annotated) : annotated;
+    return this.#marks.after(session, tool, this.#afterCall ? this.#afterCall(session, spec, annotated) : annotated);
   }
 
   previewFrame<T>(session: string, capture: () => Promise<T>, spec: { command: string; args?: readonly string[] }): Promise<T | { png: string; format: "jpeg" }> {

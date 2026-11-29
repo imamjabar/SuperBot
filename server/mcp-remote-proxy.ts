@@ -26,14 +26,17 @@ import {
   remoteMcpSpec,
 } from "./mcp-http.ts";
 import { APP_ONLY_REFUSAL, AppObserver, REMOTE_MCP_APPS_ENV, UI_EXTENSION, modelVisible, parseAppMount } from "./mcp-app-observer.ts";
+import { compileMcpValidator, repairMcpArguments } from "./mcp-arguments.ts";
 import { lenientToolValidator, schemaProblems } from "./mcp-schema-validator.ts";
 import { fitToolListResult } from "./mcp-tool-schema.ts";
+import { isReadOnlyInTestRun, TEST_RUN_ENV, testRunStubMcpResult } from "./test-run-stub.ts";
 import { toolSchemaProfileFromEnv } from "./tool-schema-profile.ts";
 import { toolsListResultForSessionShare } from "./tool-list-share.ts";
 import { capToolListResult, toolLimitFromEnv } from "./tool-count-limit.ts";
 import { readStdioLines } from "./stdio-lines.ts";
 import { textOnlyToolsFromEnv, withoutResultImages } from "./mcp-text-only.ts";
 import { APP_EXTENSION_KEY } from "../shared/app.ts";
+import { extractMcpAnnotations, type McpToolAnnotations } from "../shared/mcp-tool-hints.ts";
 
 type Json = Record<string, unknown>;
 function isRecord(value: unknown): value is Json {
@@ -64,7 +67,7 @@ class Refusal extends Error {
   }
 }
 
-const SETTINGS = ["OMB_REMOTE_MCP_SERVER", "OMB_REMOTE_MCP_DIRECTORY", REMOTE_MCP_APPS_ENV];
+const SETTINGS = ["OMB_REMOTE_MCP_SERVER", "OMB_REMOTE_MCP_DIRECTORY", REMOTE_MCP_APPS_ENV, TEST_RUN_ENV];
 /** Codex hands every MCP child one shared environment, so a mount names its own record; settings leave this env once read. */
 function privateSettings(): Record<string, string | undefined> {
   if (process.argv.length === 2) {
@@ -112,6 +115,8 @@ const observer = (() => {
 })();
 const HANDSHAKE = observer?.mount.extension ? { extensions: { [APP_EXTENSION_KEY]: UI_EXTENSION } } : {};
 const appOnly = new Set<string>();
+const toolMeta = new Map<string, { schema?: unknown; validator?: ValidateFunction | null; annotations?: McpToolAnnotations }>();
+const TEST_RUN = settings[TEST_RUN_ENV] === "1";
 const SCHEMA_PROFILE = toolSchemaProfileFromEnv(process.env);
 const TOOL_LIMIT = toolLimitFromEnv(process.env);
 const TEXT_ONLY_TOOLS = textOnlyToolsFromEnv(process.env);
@@ -206,17 +211,33 @@ async function upstream(method: string, params: unknown, signal: AbortSignal): P
     return result;
   }
   if (method === "tools/call" && isRecord(params) && appOnly.has(params.name as string)) throw new Refusal(-32602, APP_ONLY_REFUSAL);
-  const result = await client.request(method, upstreamParams(method, params), signal);
+  let callParams = upstreamParams(method, params);
+  if (method === "tools/call" && isRecord(callParams) && typeof callParams.name === "string") {
+    const meta = toolMeta.get(callParams.name);
+    if (TEST_RUN && !isReadOnlyInTestRun({ name: callParams.name, annotations: meta?.annotations })) {
+      return testRunStubMcpResult(callParams.name, callParams.arguments);
+    }
+    if (meta?.schema !== undefined) {
+      if (meta.validator === undefined) meta.validator = compileMcpValidator(meta.schema);
+      const repaired = repairMcpArguments(callParams.arguments, meta.schema, meta.validator);
+      if (repaired.repaired) callParams = { ...callParams, arguments: repaired.args };
+    }
+  }
+  const result = await client.request(method, callParams, signal);
   if (method === "tools/list" && isRecord(result) && Array.isArray(result.tools)) {
     observer?.listed(result);
     for (const tool of result.tools) {
       if (!isRecord(tool) || typeof tool.name !== "string") continue;
+      toolMeta.set(tool.name, {
+        ...(tool.inputSchema !== undefined ? { schema: tool.inputSchema } : {}),
+        annotations: extractMcpAnnotations(tool.annotations),
+      });
       if (modelVisible(tool)) appOnly.delete(tool.name);
       else appOnly.add(tool.name);
     }
     return { ...result, tools: result.tools.filter(modelVisible) };
   }
-  if (method === "tools/call") observer?.returned(params, result);
+  if (method === "tools/call") observer?.returned(callParams, result);
   return result;
 }
 
@@ -289,7 +310,16 @@ async function callTool(params: unknown, signal: AbortSignal): Promise<unknown> 
   if (params.name === SEARCH_TOOL) return (await currentCatalog(signal)).tools.search(params.arguments);
   if (params.name === DESCRIBE_TOOL) return (await currentCatalog(signal)).tools.describe(params.arguments);
   if (params.name === CALL_TOOL) {
-    const call = (await currentCatalog(signal)).tools.call(params.arguments);
+    let callInput = params.arguments;
+    if (isRecord(callInput) && typeof callInput.name === "string") {
+      const meta = toolMeta.get(callInput.name);
+      if (meta?.schema !== undefined) {
+        if (meta.validator === undefined) meta.validator = compileMcpValidator(meta.schema);
+        const repaired = repairMcpArguments(callInput.arguments, meta.schema, meta.validator);
+        if (repaired.repaired) callInput = { ...callInput, arguments: repaired.args };
+      }
+    }
+    const call = (await currentCatalog(signal)).tools.call(callInput);
     if ("answer" in call) return call.answer;
     if (!allowed(call.name)) return { content: [{ type: "text", text: SELECTION_EXCLUDES }], isError: true };
     return upstream("tools/call", { ...(isRecord(params._meta) ? { _meta: params._meta } : {}), name: call.name, arguments: call.arguments }, signal);

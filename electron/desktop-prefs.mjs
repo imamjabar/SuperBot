@@ -2,14 +2,27 @@
 // closed, its usage-analytics switch, the app's language, whether the person hid the window's rail of places and whether
 // they turned the window's frame off.
 import fs from "node:fs";
+import path from "node:path";
+import nativeText from "./native-text.cjs";
 import { onboardingHints } from "./onboarding-record.mjs";
 import { DEFAULT_TALK_KEY, isTalkKey } from "./talk-keys.mjs";
 import { accountFullName } from "./system-name.mjs";
 
 export { DESKTOP_PORTS } from "./desktop-ports.mjs";
 /** The only notices a page may record, so no page can write anything else into the file. */
-export const DESKTOP_NOTICES = Object.freeze(["whats-new-2026-11", "boat-credit-2026-11", "grok-move-2026-11"]);
+export const DESKTOP_NOTICES = Object.freeze(["whats-new-2026-11", "boat-credit-2026-11", "grok-move-2026-11", "modelgo-offer-2026-11", "teams-2026-11b", "whats-new-2026-11b", "whats-new-2026-11c"]);
 const WHATS_NEW = DESKTOP_NOTICES[0];
+const ANNOUNCEMENT_SEEN = /^announcement:[a-z0-9][a-z0-9-]{2,39}$/;
+const ANNOUNCEMENT_SPONSOR_DAY = /^announcement-sponsor:\d{4}-\d{2}-\d{2}$/;
+const ANNOUNCEMENTS_READ = /^announcements-read-(\d{1,16})$/;
+const MAX_ANNOUNCEMENTS_SEEN = 40;
+const readAt = id => Number(ANNOUNCEMENTS_READ.exec(id)[1]);
+const keptAnnouncements = list => {
+  const marks = list.filter(id => typeof id === "string" && ANNOUNCEMENT_SEEN.test(id));
+  const days = list.filter(id => typeof id === "string" && ANNOUNCEMENT_SPONSOR_DAY.test(id)).sort();
+  const read = list.filter(id => typeof id === "string" && ANNOUNCEMENTS_READ.test(id)).sort((a, b) => readAt(a) - readAt(b));
+  return [...new Set(marks)].slice(-MAX_ANNOUNCEMENTS_SEEN).concat(days.slice(-1), read.slice(-1));
+};
 /** A locale code such as "de" or "pt-br", or "" for following the system. */
 const LANGUAGE = /^(?:[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2})?$/i;
 const isLanguage = value => typeof value === "string" && value.length <= 24 && LANGUAGE.test(value);
@@ -36,7 +49,7 @@ export function jsonFile(file, files = fs) {
 
 function parse(raw) {
   const record = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  const seen = Array.isArray(record.seen) ? DESKTOP_NOTICES.filter(id => record.seen.includes(id)) : [];
+  const seen = Array.isArray(record.seen) ? [...DESKTOP_NOTICES.filter(id => record.seen.includes(id)), ...keptAnnouncements(record.seen)] : [];
   return { seen, ...(typeof record.analytics === "boolean" ? { analytics: record.analytics } : {}),
     ...(isLanguage(record.language) ? { language: record.language } : {}),
     ...(typeof record.talkShortcut === "boolean" ? { talkShortcut: record.talkShortcut } : {}),
@@ -44,6 +57,19 @@ function parse(raw) {
     ...(typeof record.railHidden === "boolean" ? { railHidden: record.railHidden } : {}),
     ...(typeof record.windowFrame === "boolean" ? { windowFrame: record.windowFrame } : {}),
     ...(isBotHome(record.botHome) ? { botHome: record.botHome } : {}) };
+}
+
+/** Main's own words in the language this desktop's record keeps, with that record as `prefs`. Electron knows the
+ * system's language only once the app is ready. */
+export function createDesktopText(app, prefs = createDesktopPrefs(jsonFile(path.join(app.getPath("userData"), "desktop-prefs.json")))) {
+  return Object.assign(nativeText.createNativeText({ saved: prefs.language(), system: () => (app.isReady() ? app.getLocale() : "") }), { prefs });
+}
+
+export function relabelDesktop({ menu, trays, window, title, badge }) {
+  menu();
+  for (const tray of trays) tray?.relabel();
+  if (window && !window.isDestroyed()) window.setTitle(title());
+  badge();
 }
 
 /** A record that cannot be written is still kept for this launch. */
@@ -60,7 +86,12 @@ export function createDesktopPrefs({ read, write }) {
     seen: () => [...current().seen],
     markSeen(id) {
       const saved = current();
-      if (DESKTOP_NOTICES.includes(id) && !saved.seen.includes(id)) save({ ...saved, seen: [...saved.seen, id] });
+      if (saved.seen.includes(id)) return;
+      if (DESKTOP_NOTICES.includes(id)) save({ ...saved, seen: [...saved.seen, id] });
+      else if (typeof id === "string" && (ANNOUNCEMENT_SEEN.test(id) || ANNOUNCEMENT_SPONSOR_DAY.test(id) || ANNOUNCEMENTS_READ.test(id))) {
+        const fixed = saved.seen.filter(seen => DESKTOP_NOTICES.includes(seen));
+        save({ ...saved, seen: [...fixed, ...keptAnnouncements([...saved.seen, id])] });
+      }
     },
     /** null until a choice is saved. */
     analytics: () => current().analytics ?? null,
@@ -107,7 +138,7 @@ export function createDesktopPrefs({ read, write }) {
  * null for anything else. `localConfig()`: This computer's own workspace's config.json.
  * `languageChanged(language, sender)`: tells this desktop's other pages the language picked on one of them.
  */
-export function registerDesktopPrefs({ prefs: given, ipcMain, read, write, page, localConfig = () => null, languageChanged = () => {}, frame = null, systemName = accountFullName }) {
+export function registerDesktopPrefs({ prefs: given, ipcMain, read, write, page, localConfig = () => null, languageChanged = () => {}, onLanguage = () => {}, onShown = () => {}, frame = null, systemName = accountFullName }) {
   let prefs = given ?? null;
   const store = () => prefs ??= createDesktopPrefs({ read, write });
   const from = (channel, pages, handler) => (event, ...args) => {
@@ -145,8 +176,12 @@ export function registerDesktopPrefs({ prefs: given, ipcMain, read, write, page,
   ipcMain.handle("desktop-language:set", (event, language) => {
     if (setLanguage(event, language)) {
       try { languageChanged(language, event.sender); } catch {}
+      try { onLanguage(language); } catch {}
     }
     return store().language() === language;
+  });
+  ipcMain.on("desktop-language:shown", (event, language) => {
+    try { if (page(event) && isLanguage(language) && language) onShown(language, event.sender); } catch {}
   });
   // Every page of this desktop's window reads and sets the frame; a server's page sets it only from the person's click,
   // which the preload checks.
