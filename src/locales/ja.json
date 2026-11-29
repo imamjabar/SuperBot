@@ -6013,5 +6013,7 @@
   "onboarding.compat.error.unexpected": "そのアドレスからモデル一覧を取得できませんでした。URL を確認してやり直してください。",
   "onboarding.compat.error.keyRequired": "このアドレスには API キーを入力してください。",
   "onboarding.compat.error.modelRequired": "モデル名を入力または選択してください。",
-  "onboarding.compat.error.saveFailed": "接続を保存できませんでした。もう一度お試しください。"
+  "onboarding.compat.error.saveFailed": "接続を保存できませんでした。もう一度お試しください。",
+  "composer.dictation.cancel": "音声入力をキャンセル",
+  "composer.dictation.finish": "音声入力を完了"
 }

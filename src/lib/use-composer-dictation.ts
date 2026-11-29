@@ -34,6 +34,8 @@ export function useComposerDictation({ draftId, text, onText }: {
   const [recording, setRecording] = useState(false);
   const [starting, setStarting] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  const [liveTranscript, setLiveTranscript] = useState("");
+  const [levelSource, setLevelSource] = useState<{ read: () => number } | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const [speechError, setSpeechError] = useState<ReactNode>(null);
   const [speechNotice, setSpeechNotice] = useState<ReactNode>(null);
@@ -42,15 +44,29 @@ export function useComposerDictation({ draftId, text, onText }: {
   const draft = useRef({ id: draftId, text });
   draft.current = { id: draftId, text };
   const session = useRef({ draftId: "", base: "" });
-  const cancel = useRef<(() => void) | null>(null);
-  // Upload bridges (Fish Audio and Whisper) hear the clip only at its end, so stopping the mic must finish it.
-  const finish = useRef<(() => void) | null>(null);
+  const cancelSessionRef = useRef<(() => void) | null>(null);
+  // Upload bridges (Fish Audio and Whisper) hear the clip only at its end, so finishing must upload it.
+  const finishSessionRef = useRef<(() => void) | null>(null);
   const stop = useCallback(() => {
-    cancel.current?.();
+    cancelSessionRef.current?.();
     setRecording(false);
     setStarting(false);
     setTranscribing(false);
+    setLiveTranscript("");
+    setLevelSource(null);
   }, []);
+  const cancel = useCallback(() => {
+    cancelSessionRef.current?.();
+    if (session.current.draftId === draft.current.id && draft.current.text !== session.current.base) {
+      draft.current.text = session.current.base;
+      onText(session.current.base);
+    }
+    setRecording(false);
+    setStarting(false);
+    setTranscribing(false);
+    setLiveTranscript("");
+    setLevelSource(null);
+  }, [onText]);
 
   useEffect(() => {
     if (!recording) return;
@@ -59,9 +75,14 @@ export function useComposerDictation({ draftId, text, onText }: {
       setRecording(false);
       setStarting(false);
       setTranscribing(false);
+      setLiveTranscript("");
+      setLevelSource(null);
       return;
     }
     setSpeechError(null);
+    setLiveTranscript("");
+    const hasLevel = "getLevel" in bridge && typeof bridge.getLevel === "function";
+    setLevelSource(hasLevel ? { read: () => bridge.getLevel() } : null);
     const base = session.current.base;
     let lastText = base;
     let active = true;
@@ -72,10 +93,12 @@ export function useComposerDictation({ draftId, text, onText }: {
       setRecording(false);
       setStarting(false);
       setTranscribing(false);
+      setLiveTranscript("");
+      setLevelSource(null);
     };
-    cancel.current = cancelSession;
+    cancelSessionRef.current = cancelSession;
     const isUploadBridge = bridge === fishSpeech || bridge === whisperSpeech;
-    finish.current = isUploadBridge ? () => void bridge.speechFinish?.() : null;
+    finishSessionRef.current = isUploadBridge ? () => void bridge.speechFinish?.() : null;
     const offPhase =
       "onSpeechPhase" in bridge && typeof bridge.onSpeechPhase === "function"
         ? bridge.onSpeechPhase((phase: SpeechPhase) => {
@@ -91,6 +114,7 @@ export function useComposerDictation({ draftId, text, onText }: {
         return;
       }
       if (typeof line.text !== "string" || !line.text.trim()) return;
+      setLiveTranscript(line.text.trim());
       lastText = base ? `${base}${/\s$/.test(base) ? "" : " "}${line.text}` : line.text;
       draft.current.text = lastText;
       onText(lastText);
@@ -114,6 +138,8 @@ export function useComposerDictation({ draftId, text, onText }: {
       setRecording(false);
       setStarting(false);
       setTranscribing(false);
+      setLiveTranscript("");
+      setLevelSource(null);
       if (code === 2) {
         setSpeechError(t("composer.dictation.macOnly"));
       } else if (code === 1) {
@@ -128,8 +154,9 @@ export function useComposerDictation({ draftId, text, onText }: {
       setSpeechError(t("composer.dictation.failed"));
     });
     return () => {
-      if (cancel.current === cancelSession) cancel.current = null;
-      finish.current = null;
+      if (cancelSessionRef.current === cancelSession) cancelSessionRef.current = null;
+      finishSessionRef.current = null;
+      setLevelSource(null);
       offPhase?.();
       offTranscript();
       offEnd();
@@ -140,15 +167,20 @@ export function useComposerDictation({ draftId, text, onText }: {
     };
   }, [recording, retryNonce, draftId, onText]);
 
+  const finish = useCallback(() => {
+    if (!recording || starting || transcribing) return;
+    if (finishSessionRef.current) finishSessionRef.current();
+    else stop();
+  }, [recording, starting, transcribing, stop]);
+
   const toggle = () => {
     if (!ready || !speechBridge(config)) {
       setSpeechError(t("composer.dictation.unavailable"));
     } else if (recording) {
-      if (starting || transcribing) return;
-      if (finish.current) finish.current();
-      else stop();
+      finish();
     } else {
       setSpeechNotice(null);
+      setLiveTranscript("");
       session.current = { draftId, base: text };
       setRecording(true);
     }
@@ -157,6 +189,8 @@ export function useComposerDictation({ draftId, text, onText }: {
     recording,
     starting,
     transcribing,
+    liveTranscript,
+    readLevel: levelSource?.read,
     ready,
     showMicMenu,
     usingServerWhisper: engine === "server-whisper",
@@ -166,5 +200,7 @@ export function useComposerDictation({ draftId, text, onText }: {
     speechNotice,
     toggle,
     stop,
+    cancel,
+    finish,
   };
 }

@@ -81,16 +81,51 @@ describe("native dictation in the real composer", () => {
     vi.unstubAllGlobals();
   });
 
+  it("shows the dictation bar with Listening… and hides normal mic/send buttons while recording", () => {
+    expect(container.querySelector("[data-dictation-bar]")).not.toBeNull();
+    expect(container.textContent).toContain(t("composer.placeholder.listening"));
+    expect(button(t("composer.dictation.start"))).toBeNull();
+    expect(button(t("composer.send.message"))).toBeNull();
+    expect(button(t("composer.dictation.cancel"))).not.toBeNull();
+    expect(button(t("composer.dictation.finish"))).not.toBeNull();
+  });
+
+  it("cancels on × and Escape and restores the exact draft from before dictation", () => {
+    click(t("composer.dictation.cancel"));
+    flushSync(() => restoreComposerDraft(draftId, { text: "typed before", attachments: [] }));
+    click(t("composer.dictation.start"));
+    hear("extra spoken words");
+    expect(container.textContent).toContain("extra spoken words");
+
+    click(t("composer.dictation.cancel"));
+    expect(speechStop).toHaveBeenCalled();
+    expect(input().value).toBe("typed before");
+
+    click(t("composer.dictation.start"));
+    hear("discarded via escape");
+    flushSync(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(input().value).toBe("typed before");
+  });
+
+  it("finishes on Enter while recording and merges the dictated text into the draft", () => {
+    hear("Enterで確定。");
+    flushSync(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(speechStop).toHaveBeenCalled();
+    expect(container.querySelector("[data-dictation-bar]")).toBeNull();
+    expect(input().value).toBe("Enterで確定。");
+  });
+
   it("does not erase dictated text on empty partial/final callbacks", () => {
     hear("ここまで入力した文章。");
     hear("");
-    expect(input().value).toBe("ここまで入力した文章。");
     flushSync(() => transcript({ text: "", partial: false }));
+    click(t("composer.dictation.finish"));
     expect(input().value).toBe("ここまで入力した文章。");
   });
 
-  it("stops synchronously on Send and rejects both late speech and end events", () => {
+  it("rejects late speech and end events after finishing and sending", () => {
     hear("送信する文章。");
+    click(t("composer.dictation.finish"));
     click(t("composer.send.message"));
     expect(speechStop).toHaveBeenCalled();
     expect(fixture.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "send", text: "送信する文章。" }));
@@ -103,32 +138,25 @@ describe("native dictation in the real composer", () => {
     expect(container.textContent).not.toContain(t("composer.dictation.failed"));
   });
 
-  it("also stops on keyboard Send", () => {
-    hear("Enterで送信。");
-    flushSync(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-    expect(speechStop).toHaveBeenCalled();
-    hear("遅れた結果。");
-    expect(input().value).toBe("");
-  });
-
   it("accepts multiple recognition results before React paints", () => {
     flushSync(() => {
       transcript({ text: "一", partial: true });
       transcript({ text: "一度に届いた文章。", partial: true });
     });
-    expect(input().value).toBe("一度に届いた文章。");
     expect(speechStop).not.toHaveBeenCalled();
+    click(t("composer.dictation.finish"));
+    expect(input().value).toBe("一度に届いた文章。");
   });
 
-  it("keeps the Stop button available after the first transcript and can resume", () => {
+  it("keeps the Finish button available after the first transcript and can resume", () => {
     hear("最初の文章。");
-    expect(button(t("composer.dictation.stop"))).not.toBeNull();
-    click(t("composer.dictation.stop"));
+    expect(button(t("composer.dictation.finish"))).not.toBeNull();
+    click(t("composer.dictation.finish"));
     const late = transcript;
     click(t("composer.dictation.start"));
     flushSync(() => late({ text: "古いセッション", partial: true }));
-    expect(input().value).toBe("最初の文章。");
     hear("追加の文章。");
+    click(t("composer.dictation.finish"));
     expect(input().value).toBe("最初の文章。 追加の文章。");
   });
 

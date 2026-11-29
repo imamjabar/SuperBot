@@ -6920,5 +6920,7 @@
   "onboarding.compat.error.unexpected": "Alamat tersebut tidak mengembalikan daftar model. Periksa URL dan coba lagi.",
   "onboarding.compat.error.keyRequired": "Masukkan kunci API untuk alamat ini.",
   "onboarding.compat.error.modelRequired": "Masukkan atau pilih nama model.",
-  "onboarding.compat.error.saveFailed": "Tidak dapat menyimpan koneksi. Coba lagi."
+  "onboarding.compat.error.saveFailed": "Tidak dapat menyimpan koneksi. Coba lagi.",
+  "composer.dictation.cancel": "Batalkan dikte",
+  "composer.dictation.finish": "Selesaikan dikte"
 }

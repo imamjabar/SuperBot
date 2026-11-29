@@ -5181,5 +5181,7 @@
   "onboarding.compat.error.unexpected": "Esa dirección no devolvió una lista de modelos. Comprueba la URL e inténtalo de nuevo.",
   "onboarding.compat.error.keyRequired": "Introduce una clave de API para esta dirección.",
   "onboarding.compat.error.modelRequired": "Escribe o elige un nombre de modelo.",
-  "onboarding.compat.error.saveFailed": "No se pudo guardar la conexión. Inténtalo de nuevo."
+  "onboarding.compat.error.saveFailed": "No se pudo guardar la conexión. Inténtalo de nuevo.",
+  "composer.dictation.cancel": "Cancelar el dictado",
+  "composer.dictation.finish": "Finalizar el dictado"
 }

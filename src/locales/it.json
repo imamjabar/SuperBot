@@ -5809,5 +5809,7 @@
   "onboarding.compat.error.unexpected": "Questo indirizzo non ha restituito un elenco di modelli. Controlla l’URL e riprova.",
   "onboarding.compat.error.keyRequired": "Inserisci una chiave API per questo indirizzo.",
   "onboarding.compat.error.modelRequired": "Inserisci o scegli un nome di modello.",
-  "onboarding.compat.error.saveFailed": "Impossibile salvare la connessione. Riprova."
+  "onboarding.compat.error.saveFailed": "Impossibile salvare la connessione. Riprova.",
+  "composer.dictation.cancel": "Annulla la dettatura",
+  "composer.dictation.finish": "Termina la dettatura"
 }

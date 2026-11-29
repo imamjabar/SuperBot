@@ -4235,5 +4235,7 @@
   "onboarding.compat.error.unexpected": "該位址未傳回模型清單。請檢查 URL 後再試一次。",
   "onboarding.compat.error.keyRequired": "請為此位址輸入 API 金鑰。",
   "onboarding.compat.error.modelRequired": "請輸入或選擇模型名稱。",
-  "onboarding.compat.error.saveFailed": "無法儲存連線。請再試一次。"
+  "onboarding.compat.error.saveFailed": "無法儲存連線。請再試一次。",
+  "composer.dictation.cancel": "取消語音輸入",
+  "composer.dictation.finish": "完成語音輸入"
 }

@@ -5944,5 +5944,7 @@
   "onboarding.compat.error.unexpected": "Ten adres nie zwrócił listy modeli. Sprawdź URL i spróbuj ponownie.",
   "onboarding.compat.error.keyRequired": "Wpisz klucz API dla tego adresu.",
   "onboarding.compat.error.modelRequired": "Wpisz lub wybierz nazwę modelu.",
-  "onboarding.compat.error.saveFailed": "Nie udało się zapisać połączenia. Spróbuj ponownie."
+  "onboarding.compat.error.saveFailed": "Nie udało się zapisać połączenia. Spróbuj ponownie.",
+  "composer.dictation.cancel": "Anuluj dyktowanie",
+  "composer.dictation.finish": "Zakończ dyktowanie"
 }

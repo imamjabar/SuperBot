@@ -2611,5 +2611,7 @@
   "onboarding.compat.error.unexpected": "Cette adresse n’a pas renvoyé de liste de modèles. Vérifiez l’URL et réessayez.",
   "onboarding.compat.error.keyRequired": "Saisissez une clé API pour cette adresse.",
   "onboarding.compat.error.modelRequired": "Saisissez ou choisissez un nom de modèle.",
-  "onboarding.compat.error.saveFailed": "Impossible d’enregistrer la connexion. Réessayez."
+  "onboarding.compat.error.saveFailed": "Impossible d’enregistrer la connexion. Réessayez.",
+  "composer.dictation.cancel": "Annuler la dictée",
+  "composer.dictation.finish": "Terminer la dictée"
 }

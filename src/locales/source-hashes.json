@@ -2663,7 +2663,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "es": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -7805,7 +7807,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "fr": {
       "highlevel.unavailable": "87b8ac7f7610e6dd69f520bc59058fd92f307b9f4bcf804075f25d08bcaa7533",
@@ -10377,7 +10381,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "hi": {
       "highlevel.unavailable": "87b8ac7f7610e6dd69f520bc59058fd92f307b9f4bcf804075f25d08bcaa7533",
@@ -12802,7 +12808,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "ja": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -18776,7 +18784,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "pt-br": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -24593,7 +24603,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "zh": {
       "highlevel.unavailable": "87b8ac7f7610e6dd69f520bc59058fd92f307b9f4bcf804075f25d08bcaa7533",
@@ -31190,7 +31202,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "zh-tw": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -35386,7 +35400,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "uk": {
       "highlevel.unavailable": "87b8ac7f7610e6dd69f520bc59058fd92f307b9f4bcf804075f25d08bcaa7533",
@@ -38247,7 +38263,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "vi": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -43028,7 +43046,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "tr": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -47809,7 +47829,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "pl": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -53714,7 +53736,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "ru": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -59666,7 +59690,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "it": {
       "whop.description": "1a07cf04ef17029448d3781415cbac16d54e66b821907a40d94e0e6349710e70",
@@ -65436,7 +65462,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "ko": {
       "connectedWorkspaces.localTitle": "7d6deafeab011d734c3fdd1bfd6f69544fbb746a004019269bdb48544b01164b",
@@ -71895,7 +71923,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     },
     "id": {
       "connectedWorkspaces.localTitle": "7d6deafeab011d734c3fdd1bfd6f69544fbb746a004019269bdb48544b01164b",
@@ -78705,7 +78735,9 @@
       "onboarding.compat.error.unexpected": "19d51f64ce261db36e93441eace5fd1bd21b2eeac6a5a271a458713b9aba4910",
       "onboarding.compat.error.keyRequired": "ed657f3e4b055ab9fecbc0ebef87acf48644df93052056f3a701a2d3aa51f4ac",
       "onboarding.compat.error.modelRequired": "fb86239dffddd1c72f2d3c10d3b59fbf1e0e245de5310d29876d2de600c0234e",
-      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3"
+      "onboarding.compat.error.saveFailed": "1bb475c7028c09eaaef237038723ed0038b69ebd22177d63896548a5fc7469e3",
+      "composer.dictation.cancel": "d31d065a762cf110dda4054182093658aa28042c8abc08e7e1df643b4dc2644d",
+      "composer.dictation.finish": "d7eab99b73b1c37f262568196047836e0cbb110d8a179d1019b3432c6787dd43"
     }
   }
 }

@@ -3,6 +3,7 @@ import { useComposerDictation } from "@/lib/use-composer-dictation";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { Paperclip, Square } from "lucide-react";
 import { ComposerMicControl } from "./ComposerMicControl";
+import { DictationBar } from "./DictationBar";
 import { useStore, visibleMessages, currentTaskBot, type Bot, type Group, type InstanceInfo, type Message } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
@@ -235,7 +236,8 @@ export function Composer({
     },
     [text, editText, editAttachments],
   );
-  const { recording, starting: dictationStarting, transcribing, ready: micReady, showMicMenu, usingServerWhisper, hasWebSpeech, hasWhisper, speechError, speechNotice, toggle: toggleMic, stop: stopDictation } = useComposerDictation({ draftId, text, onText: editText });
+  const { recording, starting: dictationStarting, transcribing, liveTranscript, readLevel, ready: micReady, showMicMenu, usingServerWhisper, hasWebSpeech, hasWhisper, speechError, speechNotice, toggle: toggleMic, stop: stopDictation, cancel: cancelDictation, finish: finishDictation } = useComposerDictation({ draftId, text, onText: editText });
+  const dictating = recording || dictationStarting || transcribing;
   const [caret, setCaret] = useState(0);
   const shellRef = useRef<HTMLDivElement>(null);
   const tall = useTallPill(shellRef, simpleDock);
@@ -726,11 +728,6 @@ export function Composer({
           {speechNotice}
         </div>
       )}
-      {(dictationStarting || transcribing) && (
-        <div role="status" className="pointer-events-auto mb-2 w-full rounded-lg border border-hairline/40 bg-raised px-3 py-1.5 text-caption text-ink-secondary">
-          {dictationStarting ? t("composer.dictation.starting") : t("composer.dictation.transcribing")}
-        </div>
-      )}
       <div className="pointer-events-auto relative w-full">
         <OutboxFailedStrip draftId={draftId} onRetry={retryFailedSend} onEdit={editFailedSend} />
         <SlashCommandMenu listRef={commandListRef} motion={commandMotion} commands={commandCandidates} highlight={highlight}
@@ -810,6 +807,7 @@ export function Composer({
         {replyTo && <ComposerReplyStrip message={replyTo} quote={replyQuote} fallbackName={bot?.name} onClear={onClearReply} />}
         <div data-composer-row className={cn("flex items-end", simpleDock ? "gap-1.5" : "gap-1", !singleRow && !simpleDock && "@max-[30rem]/composer:flex-wrap", stacked && "flex-wrap")}>
           <ComposerFileInputs fileInput={fileInput} photosInput={photosInput} cameraInput={cameraInput} onPickFiles={(files) => { void pickFiles(files); }} />
+          {dictating ? <DictationBar recording={recording} starting={dictationStarting} transcribing={transcribing} liveTranscript={liveTranscript} readLevel={readLevel} compact={singleRow || simpleDock} onCancel={cancelDictation} onFinish={finishDictation} /> : (<>
           {!locked && !singleRow && (
             <div className={cn("flex items-center gap-1", simpleDock ? "shrink-0" : "flex-wrap")}>
               {simpleDock && <ComposerPlusMenu onAttach={() => fileInput.current?.click()} onAttachPhotos={() => photosInput.current?.click()} onAttachCamera={() => cameraInput.current?.click()} goal={goal} teach={canLearn ? teachTask : undefined} />}
@@ -966,6 +964,7 @@ export function Composer({
             disabled={attachmentPending} onSend={() => send()} />
           )}
           </div>
+          </>)}
         </div>
         </div>
         </div>

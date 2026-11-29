@@ -4820,5 +4820,7 @@
   "onboarding.compat.error.unexpected": "Bu adres bir model listesi döndürmedi. URL’yi kontrol edip tekrar deneyin.",
   "onboarding.compat.error.keyRequired": "Bu adres için bir API anahtarı girin.",
   "onboarding.compat.error.modelRequired": "Bir model adı girin veya seçin.",
-  "onboarding.compat.error.saveFailed": "Bağlantı kaydedilemedi. Tekrar deneyin."
+  "onboarding.compat.error.saveFailed": "Bağlantı kaydedilemedi. Tekrar deneyin.",
+  "composer.dictation.cancel": "Dikteyi iptal et",
+  "composer.dictation.finish": "Dikteyi bitir"
 }

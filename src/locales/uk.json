@@ -2900,5 +2900,7 @@
   "onboarding.compat.error.unexpected": "Ця адреса не повернула список моделей. Перевірте URL і спробуйте ще раз.",
   "onboarding.compat.error.keyRequired": "Введіть API-ключ для цієї адреси.",
   "onboarding.compat.error.modelRequired": "Введіть або виберіть назву моделі.",
-  "onboarding.compat.error.saveFailed": "Не вдалося зберегти підключення. Спробуйте ще раз."
+  "onboarding.compat.error.saveFailed": "Не вдалося зберегти підключення. Спробуйте ще раз.",
+  "composer.dictation.cancel": "Скасувати диктування",
+  "composer.dictation.finish": "Завершити диктування"
 }

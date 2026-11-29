@@ -4820,5 +4820,7 @@
   "onboarding.compat.error.unexpected": "Địa chỉ đó không trả về danh sách mô hình. Hãy kiểm tra URL và thử lại.",
   "onboarding.compat.error.keyRequired": "Nhập khóa API cho địa chỉ này.",
   "onboarding.compat.error.modelRequired": "Nhập hoặc chọn tên mô hình.",
-  "onboarding.compat.error.saveFailed": "Không thể lưu kết nối. Hãy thử lại."
+  "onboarding.compat.error.saveFailed": "Không thể lưu kết nối. Hãy thử lại.",
+  "composer.dictation.cancel": "Hủy đọc chính tả",
+  "composer.dictation.finish": "Hoàn tất đọc chính tả"
 }
