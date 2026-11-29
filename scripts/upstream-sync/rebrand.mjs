@@ -65,7 +65,7 @@ function visibleMausBotFile(rel) {
 }
 
 function sourceFile(rel) {
-  return /^(src|server|shared|electron)\//.test(rel) && /\.(ts|tsx|mts|mjs|cjs|js)$/.test(rel);
+  return /^(src|server|shared|electron|packages|companion|apps)\//.test(rel) && /\.(ts|tsx|mts|mjs|cjs|js)$/.test(rel);
 }
 
 function rewrite(rel, text) {
