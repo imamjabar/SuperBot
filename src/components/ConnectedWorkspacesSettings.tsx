@@ -3,17 +3,15 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Laptop, Loader2, Server, Trash2 } from "lucide-react";
 import { Card } from "./SettingsPrimitives";
 import { ComputerSharingSettings } from "./ComputerSharingSettings";
-import { useStore } from "@/state/store";
-import { sharedComputersEnabled } from "@/lib/feature-flags";
+import { WhereBotsLive } from "./onboarding/WhereBotsLive";
 import { productName } from "@/lib/brand";
 
 type SavedWorkspaces = Awaited<ReturnType<NonNullable<NonNullable<Window["ogb"]>["environments"]>["state"]>>;
 
 export function ConnectedWorkspacesSettings() {
   const bridge = window.ogb?.environments;
-  // Security: the desktop bridge alone is not enough; never offer access the server refuses.
-  const { state } = useStore();
-  const sharingOffered = sharedComputersEnabled(state.config) && Boolean(window.ogb?.computerSharing);
+  const sharingOffered = Boolean(window.ogb?.computerSharing);
+  const [chooserOpen, setChooserOpen] = useState(false);
   const [saved, setSaved] = useState<SavedWorkspaces | null>(null);
   const [address, setAddress] = useState("");
   const [name, setName] = useState("");
@@ -68,6 +66,17 @@ export function ConnectedWorkspacesSettings() {
   const locals = saved?.environments.filter(entry => entry.kind === "local") ?? [];
   const forgetEntry = locals.find(entry => entry.id === envForget);
   return <>
+    <p className="text-small leading-relaxed text-ink-secondary">
+      {t("connectedWorkspaces.botHomePrompt")}{" "}
+      <button
+        type="button"
+        onClick={() => setChooserOpen(true)}
+        className="font-medium text-ink underline decoration-hairline underline-offset-2 transition-colors hover:decoration-ink"
+      >
+        {t("connectedWorkspaces.changeBotHome")}
+      </button>
+    </p>
+    {chooserOpen && <WhereBotsLive onLocal={() => setChooserOpen(false)} onCancel={() => setChooserOpen(false)} />}
     <p className="text-small leading-relaxed text-ink-secondary">One desktop app, wherever your bots live. Switching servers does not move or replace your bots, conversations, or provider accounts.</p>
     {saved?.packaged && <Card title={t("connectedWorkspaces.localTitle")} subtitle={t("connectedWorkspaces.localSubtitle")}>
       {envError && <p role="alert" className="text-caption text-danger">{envError}</p>}

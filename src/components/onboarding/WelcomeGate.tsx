@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { emailGateDone } from "@/lib/analytics";
+import { readBotHomeChoice } from "@/lib/bot-home";
 import { clearWelcomeDraft } from "@/lib/welcome-draft";
 import { LOCAL_VIEWER, welcomeDue, welcomeViewer, type WelcomeViewer } from "@/lib/onboarding";
 import { api, useStore } from "@/state/store";
 import { lazyComponent } from "@/components/lazy-component";
 
 const WelcomeFlow = lazyComponent(async () => (await import("./WelcomeFlow")).WelcomeFlow);
+const WhereBotsLive = lazyComponent(async () => (await import("./WhereBotsLive")).WhereBotsLive);
 
 /**
  * Security: a remote page the desktop app loads gets a reduced but truthy window.ogb without remoteClient, and is no
@@ -38,6 +40,7 @@ export function useWelcomeViewer(): WelcomeViewer | null {
 export function WelcomeGate({ viewer }: { viewer: WelcomeViewer | null }) {
   const { state, dispatch } = useStore();
   const [dismissed, setDismissed] = useState(false);
+  const [botHomePicked, setBotHomePicked] = useState(() => readBotHomeChoice() !== null);
   const remoteClient = window.ogb?.remoteClient?.active === true;
   // A welcome finished elsewhere (another window, an older version's record) leaves no draft behind to resume later.
   const finished = Boolean(viewer && state.config) && !welcomeDue(state.config, { remoteClient, legacyDone: emailGateDone(), canSave: viewer?.canSave });
@@ -56,6 +59,9 @@ export function WelcomeGate({ viewer }: { viewer: WelcomeViewer | null }) {
   if (!state.welcomeOpen && !due) return null;
   const fallback = state.bots.find((b) => !b.hidden && b.chiefOfStaff) ?? state.bots.find((b) => !b.hidden) ?? null;
   const replay = state.welcomeOpen && !due;
+  if (!replay && due && localDesktopPage() && Boolean(window.ogb?.environments) && !botHomePicked && readBotHomeChoice() === null) {
+    return <WhereBotsLive onLocal={() => setBotHomePicked(true)} />;
+  }
   return (
     <WelcomeFlow
       replay={replay}

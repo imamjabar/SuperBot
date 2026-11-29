@@ -24,8 +24,10 @@ vi.mock("@/state/store", () => ({ api: store.api, useStore: () => ({ state: stor
 vi.mock("@/lib/analytics", () => ({ emailGateDone: () => false }));
 // The gate's job is choosing; the flow itself has its own recipe.
 vi.mock("./WelcomeFlow", () => ({ WelcomeFlow: () => null }));
+vi.mock("./WhereBotsLive", () => ({ WhereBotsLive: () => null }));
 import { useWelcomeViewer, WelcomeGate } from "./WelcomeGate";
 import { WelcomeFlow } from "./WelcomeFlow";
+import { WhereBotsLive } from "./WhereBotsLive";
 
 type Node = ReactElement<Record<string, unknown> & { onClick?: () => void; onClose?: () => void; onDone?: (botId: string | null) => void; children?: ReactNode }>;
 function render(component: () => ReactNode) {
@@ -176,6 +178,24 @@ describe("who gets the welcome flow", () => {
       expect(gate(LOCAL_VIEWER).tree, section).toBeNull();
     }
     store.state = { ...store.state, appSettingsOpen: false, appSettingsSection: "connections" };
+    expect(gate(LOCAL_VIEWER).tree?.type).toBe(WelcomeFlow);
+  });
+
+  it("shows WhereBotsLive first on the local desktop page when environments bridge exists and choice was not made yet", () => {
+    let saved: "local" | "remote" | null = null;
+    vi.stubGlobal("window", {
+      ogb: {
+        platform: "darwin",
+        remoteClient: { active: false },
+        environments: { state: vi.fn() },
+        desktopBotHome: { choice: () => saved, set: vi.fn() },
+      },
+    });
+    const first = gate(LOCAL_VIEWER);
+    expect(first.tree?.type).toBe(WhereBotsLive);
+
+    (first.tree!.props as { onLocal?: () => void }).onLocal!();
+    saved = "local";
     expect(gate(LOCAL_VIEWER).tree?.type).toBe(WelcomeFlow);
   });
 });

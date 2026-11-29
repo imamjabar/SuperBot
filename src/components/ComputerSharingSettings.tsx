@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderPlus, X } from "lucide-react";
 import { Card } from "./SettingsPrimitives";
-import { useStore } from "@/state/store";
-import { sharedComputersEnabled } from "@/lib/feature-flags";
+import { formatLendingError } from "@/lib/bot-home";
 import { LendingActivityList } from "./LendingActivity";
 
 /** Security: grants are edited locally and confirmed by a native dialog, never by the hosted page. */
 export function ComputerSharingSettings({ workspace, onClose }: { workspace: { id: string; name: string; origin: string }; onClose: () => void }) {
-  const { state: appState } = useStore();
-  const offered = sharedComputersEnabled(appState.config);
-  const bridge = offered ? window.ogb?.computerSharing : undefined;
+  const bridge = window.ogb?.computerSharing;
   const [state, setState] = useState<DesktopComputerSharing | null>(null);
   const [folders, setFolders] = useState<DesktopSharedFolder[]>([]);
   const [terminal, setTerminal] = useState(false);
@@ -40,7 +37,7 @@ export function ComputerSharingSettings({ workspace, onClose }: { workspace: { i
     if (pending.current) return;
     pending.current = true; setBusy(true); setError("");
     try { await action(); }
-    catch (failure) { if (mounted.current) setError(String((failure as Error)?.message ?? failure).replace(/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/, "")); }
+    catch (failure) { if (mounted.current) setError(formatLendingError(failure)); }
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   };
   if (!bridge) return null;
@@ -70,7 +67,7 @@ export function ComputerSharingSettings({ workspace, onClose }: { workspace: { i
         <label className="flex items-start gap-2"><input className="mt-1" type="checkbox" checked={terminal} onChange={event => setTerminal(event.target.checked)} /><span className="text-ink">Unrestricted terminal<span className="mt-1 block text-caption text-ink-secondary">Run commands as you. This can access or delete files anywhere you can, including credentials—not just the folders above.</span></span></label>
         <label className="flex items-start gap-2"><input className="mt-1" type="checkbox" checked={computer} onChange={event => setComputer(event.target.checked)} /><span className="text-ink">Computer control<span className="mt-1 block text-caption text-ink-secondary">View your screen and operate your signed-in apps, outside the shared folders. Requires local computer control and OS permissions.</span></span></label>
       </fieldset>
-      {(error || state?.error) && <p role="alert" className="text-caption text-danger">{error || state?.error}</p>}
+      {(error || state?.error) && <p role="alert" className="text-caption text-danger">{error || (state?.error ? formatLendingError(state.error) : "")}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || !state || (!folders.length && !terminal && !computer)} onClick={() => void perform(async () => {
           const next = await bridge.save(workspace.id, { folders, terminal, computer });

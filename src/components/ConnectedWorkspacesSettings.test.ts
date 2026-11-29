@@ -172,12 +172,29 @@ it("offers no Forget for the environment this app is on", async () => {
   expect(html).toContain('aria-label="Forget Old"');
 });
 
-it("offers Computer access for a saved server", async () => {
-  config.value = { features: { sharedComputers: true } };
+it("offers Computer access for a saved server whenever the desktop sharing bridge exists, without gating on local features.sharedComputers", async () => {
+  config.value = { features: { sharedComputers: false } };
   stub({ computerSharing: { state: vi.fn() } });
   await mount();
   const labels = render().nodes.filter(node => node.type === "button").map(node => node.props["aria-label"] ?? Children.toArray(node.props.children).join(""));
   expect(labels).toContain("Computer access for VPS");
+
+  f.values = []; f.index = 0; f.effects = [];
+  stub();
+  await mount();
+  const withoutBridge = render().nodes.filter(node => node.type === "button").map(node => node.props["aria-label"] ?? Children.toArray(node.props.children).join(""));
+  expect(withoutBridge).not.toContain("Computer access for VPS");
+});
+
+it("offers a way to reopen the 'Where do your bots live?' chooser from the top of Servers settings", async () => {
+  stubEnvironments();
+  await mount();
+  const before = render();
+  expect(before.html).toContain("Bots on this Mac or on your server?");
+  const trigger = textButton("Change where your bots live");
+  expect(trigger).toBeDefined();
+  trigger!.props.onClick!();
+  expect(render().html).toContain("Where do your bots live?");
 });
 
 it("shows local environment controls in Simplified Chinese", async () => {

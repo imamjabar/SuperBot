@@ -4,6 +4,36 @@ import environmentsModule from "./environments.cjs";
 
 const { LOCAL_ID, parseEnvironments, serializeEnvironments } = environmentsModule;
 
+function writeAtomic({ target, state, fs, path, log }) {
+  const temporary = `${target}.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(temporary, serializeEnvironments(state), { mode: 0o600 });
+    fs.renameSync(temporary, target);
+  } catch (error) {
+    try { fs.rmSync(temporary, { force: true }); } catch {}
+    log(`environments save failed: ${error?.message ?? error}`);
+    throw new Error("Could not save server connections on this computer. Please try again.");
+  }
+}
+
+/**
+ * @param {{ targetFile: string, legacyFile: string, fs: typeof import("node:fs"), path: typeof import("node:path"), log?(line: string): void }} deps
+ */
+export function migrateLegacyRemoteEnvironments({ targetFile, legacyFile, fs, path, log = () => {} }) {
+  try {
+    if (fs.existsSync(targetFile) || !fs.existsSync(legacyFile)) return false;
+    const parsed = parseEnvironments(fs.readFileSync(legacyFile, "utf8"));
+    const remotes = parsed.environments.filter((entry) => entry.kind === "remote");
+    if (remotes.length === 0) return false;
+    writeAtomic({ target: targetFile, state: { environments: remotes, activeId: LOCAL_ID }, fs, path, log });
+    return true;
+  } catch (error) {
+    log(`legacy environments migration skipped: ${error?.message ?? error}`);
+    return false;
+  }
+}
+
 /**
  * @param {{ file(): string, fs: typeof import("node:fs"), path: typeof import("node:path"), log?(line: string): void }} deps
  */
@@ -22,17 +52,7 @@ export function createEnvironmentsFile({ file, fs, path, log = () => {} }) {
       }
     },
     write(state) {
-      const target = file();
-      const temporary = `${target}.${process.pid}.tmp`;
-      try {
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(temporary, serializeEnvironments(state), { mode: 0o600 });
-        fs.renameSync(temporary, target);
-      } catch (error) {
-        try { fs.rmSync(temporary, { force: true }); } catch {}
-        log(`environments save failed: ${error?.message ?? error}`);
-        throw new Error("Could not save server connections on this computer. Please try again.");
-      }
+      writeAtomic({ target: file(), state, fs, path, log });
     },
   };
 }

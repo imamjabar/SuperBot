@@ -92,6 +92,10 @@ ipcRenderer.on("desktop-language:changed", (_event, language) => {
   languageChoice = language;
   for (const listener of languageListeners) listener(language);
 });
+function savedBotHomeChoice() {
+  try { const saved = ipcRenderer.sendSync("desktop-bot-home:read"); return saved === "local" || saved === "remote" ? saved : null; } catch { return null; }
+}
+let botHomeChoice;
 const remoteKeys = isLocalPage ? REMOTE_SAFE : new Set([...REMOTE_SAFE, ...(updaterOffered() ? ["updater"] : [])]);
 
 // Keep in parity with shared/workspace-backup-client.ts (a sandboxed preload cannot import it).
@@ -391,8 +395,9 @@ const bridge = {
   /** A remote page may read the list but never change where this window goes. */
   environments: {
     state: () => ipcRenderer.invoke("environments:state"),
-    switch: (id) => ipcRenderer.invoke("environments:switch", id),
+    switch: (id, url) => (typeof url === "string" ? ipcRenderer.invoke("environments:switch", id, url) : ipcRenderer.invoke("environments:switch", id)),
     addFromLink: (link, name) => ipcRenderer.invoke("environments:add-from-link", link, name),
+    saveFromLink: (link, name) => ipcRenderer.invoke("environments:save-from-link", link, name),
     create: (name, dataDir) => ipcRenderer.invoke("environments:create", name, dataDir),
     pickDir: () => ipcRenderer.invoke("environments:pick-dir"),
     forget: (id, purge) => ipcRenderer.invoke("environments:forget", id, purge === true),
@@ -435,6 +440,7 @@ const bridge = {
     state: id => ipcRenderer.invoke("sharing:state", id),
     chooseFolder: () => ipcRenderer.invoke("sharing:folder"),
     save: (id, grant) => ipcRenderer.invoke("sharing:save", id, grant),
+    queue: (id, grant) => ipcRenderer.invoke("sharing:queue", id, grant),
     revoke: id => ipcRenderer.invoke("sharing:revoke", id),
     activity: id => ipcRenderer.invoke("sharing:activity", id),
   },
@@ -481,6 +487,17 @@ const bridge = {
     onChange: listener => {
       languageListeners.add(listener);
       return () => { languageListeners.delete(listener); };
+    },
+  },
+  desktopBotHome: {
+    choice: () => {
+      if (botHomeChoice === undefined) botHomeChoice = savedBotHomeChoice();
+      return botHomeChoice;
+    },
+    set: choice => {
+      if (choice !== "local" && choice !== "remote") return Promise.resolve(false);
+      botHomeChoice = choice;
+      return ipcRenderer.invoke("desktop-bot-home:set", choice);
     },
   },
 };

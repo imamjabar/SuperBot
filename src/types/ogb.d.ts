@@ -127,6 +127,7 @@ const __APP_VERSION__: string;
       desktopProfile?: { systemName(): Promise<string | null> };
       desktopAnalytics?: import("../../electron/desktop-prefs.mjs").DesktopAnalyticsBridge;
       desktopLanguage?: import("../../electron/desktop-prefs.mjs").DesktopLanguageBridge;
+      desktopBotHome?: import("../../electron/desktop-prefs.mjs").DesktopBotHomeBridge;
       companyBackups?: {
         state(): Promise<CompanyBackupState>;
         list(): Promise<{ backups: CompanyBackupEntry[]; usedBytes: number; limits: { ownerQuotaBytes: number; retainedSnapshots: number } }>;
@@ -198,8 +199,10 @@ const __APP_VERSION__: string;
           }>;
         }>;
         /** Local targets answer {ok, error?} (error strings are an open set); remote ones answer nothing. */
-        switch: (id: string) => Promise<{ ok: boolean; error?: string } | void>;
+        switch: (id: string, url?: string) => Promise<{ ok: boolean; error?: string } | void>;
         addFromLink: (link: string, name?: string) => Promise<boolean | void>;
+        /** Save a server from its address or pairing link without switching yet; null when cancelled. */
+        saveFromLink?: (link: string, name?: string) => Promise<{ id: string; origin: string; name: string; url: string } | null>;
         /** Register a named local environment; an omitted dataDir lands beside the app's own. */
         create: (name: string, dataDir?: string) => Promise<{ ok: boolean; error?: string; state: unknown }>;
         /** Native folder chooser for the create form; { ok: false } on cancel. */
@@ -215,6 +218,8 @@ const __APP_VERSION__: string;
         state(id: string): Promise<DesktopComputerSharing>;
         chooseFolder(): Promise<DesktopSharedFolder | null>;
         save(id: string, grant: Pick<DesktopComputerSharing, "folders" | "terminal" | "computer">): Promise<DesktopComputerSharing | null>;
+        /** Queue a sharing grant to be applied once the person signs in to the remote server. */
+        queue?(id: string, grant: Pick<DesktopComputerSharing, "folders" | "terminal" | "computer">): Promise<Pick<DesktopComputerSharing, "folders" | "terminal" | "computer">>;
         revoke(id: string): Promise<DesktopComputerSharing>;
         /** This computer's own record of what that server's bots did here, newest first. */
         activity(id: string): Promise<DesktopLendingActivity[]>;

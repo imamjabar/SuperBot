@@ -86,6 +86,7 @@ import environmentsModule from "./environments.cjs";
 import localOriginModule from "./local-origin.cjs";
 import { buildApplicationMenu } from "./menu.mjs";
 import { createComputerSharing, isHomeFolder, validateSharedFolders } from "./computer-sharing.mjs";
+import { createPendingComputerSharing } from "./pending-computer-sharing.mjs";
 import { createHostScreenLease } from "./host-screen-lease.mjs";
 import { acquireDataDirLease } from "./data-dir-lease.mjs";
 import { switchLocalEnvironment } from "./environment-switch.mjs";
@@ -93,14 +94,14 @@ import { createManagedDesktopClient, createManagedDesktopRelay, createManagedDes
 import { createDesktopPrefs, DESKTOP_PORTS, jsonFile, registerDesktopPrefs } from "./desktop-prefs.mjs";
 import { createOpenAtLogin, installOpenAtLogin } from "./open-at-login.mjs";
 import { createCleanWorkspace } from "./clean-workspace.mjs";
-import { serverOpens } from "./saved-server.mjs";
+import { serverAnswers, serverOpens } from "./saved-server.mjs";
 import { askForMicrophone, openPrivacySettings } from "./privacy-settings.mjs";
 import { installRail, railPlaces } from "./rail-places.mjs";
 import { createPlaceInboxWatch } from "./place-inbox-watch.mjs";
 import { installPlaceLook } from "./place-look.mjs";
 import { CHROME_RAIL_PATH, createChromeRail } from "./chrome-rail.mjs";
 import { createWindowStateFile } from "./window-state-file.mjs"; import { installQuitGuard } from "./quit-guard.mjs"; import { installWindowPlacement, restoreWindowPlacement } from "./window-placement.mjs";
-import { createEnvironmentsFile } from "./environments-file.mjs";
+import { createEnvironmentsFile, migrateLegacyRemoteEnvironments } from "./environments-file.mjs";
 import { createOrgLibrary } from "./org-library.mjs";
 import { createCompanyBackups } from "./company-backups.mjs";
 import { createCompanyBackupSchedule } from "./company-backup-schedule.mjs";
@@ -1332,21 +1333,15 @@ ipcMain.on("desktop:unread-count", (event, value) => {
 const { LOCAL_ID, activeEnvironment, activeRemote, allowedOrigins, bootEnvironmentDir, parseHostedWorkspaceLink, savedPlace, startupEnvironmentDir, withActive, withEnvironment, withLocalEnvironment, withMicrophone, withPlaceColor, withoutEnvironment, workspaceMenuTemplate, workspaceNavigationAllowed, workspaceSenderAllowed, workspaceSummary, workspaceWindowTitle } = environmentsModule;
 let environmentsState = { environments: [], activeId: LOCAL_ID };
 let computerSharing;
+let pendingComputerSharing;
 const sharingPrompts = new Set();
 
-let sharedComputersAllowed = false;
-
-async function refreshSharedComputersAllowed() {
-  sharedComputersAllowed = await fetch(`http://127.0.0.1:${SERVER_PORT}/api/config`, { signal: AbortSignal.timeout(3_000) })
-    .then((res) => (res.ok ? res.json() : null))
-    .then((status) => status?.features?.sharedComputers === true)
-    .catch(() => false);
-  return sharedComputersAllowed;
-}
-
-async function requireSharedComputers() {
-  if (await refreshSharedComputersAllowed()) return;
-  throw new Error("Computer sharing is turned off on this server.");
+function pendingSharing() {
+  pendingComputerSharing ??= createPendingComputerSharing({
+    file: path.join(app.getPath("userData"), "computer-sharing-pending.json"),
+    validate: validateSharedFolders,
+  });
+  return pendingComputerSharing;
 }
 
 function sharingController() {
@@ -1356,7 +1351,7 @@ function sharingController() {
     protectedPaths: [desktopDataDir()],
     fetch: (...args) => session.defaultSession.fetch(...args),
     environments: () => environmentsState.environments,
-    enabled: refreshSharedComputersAllowed,
+    enabled: async () => true,
     cuaConnection: () => cuaReady, screenLocked: () => powerMonitor.getSystemIdleState(1) === "locked", idleSeconds: () => powerMonitor.getSystemIdleState(1) === "unknown" ? null : powerMonitor.getSystemIdleTime(),
     hostControl: createHostScreenLease({ url: () => `http://127.0.0.1:${SERVER_PORT}/api/desktop/shared-computer-control`, headers: () => desktopServerHeaders({}, { packaged: app.isPackaged, token: desktopMutationToken }) }),
   });
@@ -1372,11 +1367,14 @@ async function offerComputerSharing(win) {
   const env = activeEnvironment(environmentsState);
   if (!env || sharingPrompts.has(env.id) || win.isDestroyed()) return;
   if (env.origin === rendererOrigin()) return;
-  if (!(await refreshSharedComputersAllowed()) || win.isDestroyed()) return;
   sharingPrompts.add(env.id);
   try {
     const info = await sharingController().observe(env);
     if (!info || win.isDestroyed() || activeEnvironment(environmentsState)?.id !== env.id || new URL(win.webContents.getURL()).origin !== env.origin) return;
+    if (pendingSharing().has(env.id)) {
+      await pendingSharing().apply(env, { sharing: sharingController(), log: slog });
+      return;
+    }
     const choice = await dialog.showMessageBox(win, {
       type: "question", message: `Share this computer with ${env.name}?`,
       detail: "Let this server’s bots use folders and capabilities you choose while this desktop app is running. Nothing is shared unless you enable it. You can change this later in Settings → Servers.",
@@ -1536,7 +1534,7 @@ async function switchLocalEnvironmentTo(targetDir, targetId, quiet = false) {
   }
 }
 
-async function switchEnvironment(id) {
+async function switchEnvironment(id, targetUrl) {
   if (id === environmentsState.activeId || (id !== LOCAL_ID && !environmentsState.environments.some((entry) => entry.id === id))) return;
   const entry = environmentsState.environments.find((candidate) => candidate.id === id);
   if (entry?.kind === "local") return await switchLocalEnvironmentTo(entry.dataDir, entry.id);
@@ -1544,7 +1542,9 @@ async function switchEnvironment(id) {
     return await switchLocalEnvironmentTo(desktopDataDir(), LOCAL_ID);
   }
   if (entry && !(await serverOpens(entry, { fetch: (...args) => session.defaultSession.fetch(...args), dialog, forget: (gone) => forgetEnvironment(gone, false, true) }))) return;
-  persistEnvironments(withActive(environmentsState, id)); navigateMainWindow(activeOrigin());
+  const target = targetUrl ? parseHostedWorkspaceLink(targetUrl) : null;
+  const destination = entry && target && target.origin === entry.origin ? target.url : activeOrigin();
+  persistEnvironments(withActive(environmentsState, id)); navigateMainWindow(destination);
 }
 
 function createLocalEnvironment(name, dataDir) {
@@ -1650,6 +1650,33 @@ async function addServerFromClipboard() {
   }
 }
 
+async function saveHostedWorkspace(input, name) {
+  const link = parseHostedWorkspaceLink(input);
+  if (!link) {
+    throw new Error("Enter an HTTPS server address or a full pairing link. Keep the pairing code after #, not in the URL query.");
+  }
+  const reachable = await serverAnswers(link.origin, (...args) => session.defaultSession.fetch(...args));
+  if (!reachable) {
+    throw new Error("Could not reach that server. Check the address and try again.");
+  }
+  const host = new URL(link.origin).host;
+  const { response } = await dialog.showMessageBox({
+    type: "question",
+    buttons: ["Connect", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+    message: `Connect to ${host}?`,
+    detail: link.code
+      ? "The pairing code in the link is used once, then this app stays signed in to that server."
+      : "The link has no pairing code; the server will ask for one.",
+  });
+  if (response !== 0) return null;
+  const next = withEnvironment(environmentsState, { origin: link.origin, name }, () => randomUUID());
+  const added = next.environments.find((e) => e.origin === link.origin);
+  persistEnvironments(next);
+  return { id: added.id, origin: added.origin, name: added.name, url: link.url };
+}
+
 async function connectHostedWorkspace(input, name) {
   const link = parseHostedWorkspaceLink(input);
   if (!link) {
@@ -1717,6 +1744,7 @@ async function forgetEnvironment(id, purge = false, confirmed = false) {
     if (response !== 0) return;
   }
   sharingController().forget(env);
+  pendingSharing().delete(env.id);
   remoteMicrophoneRefused.delete(env.origin);
   const wasActive = environmentsState.activeId === id;
   if (purge === true && env.kind === "local") {
@@ -2406,25 +2434,26 @@ installPlaceLook({ ipcMain, guard: workspaceOnly, place: () => savedPlace(enviro
   save: (id, color) => persistEnvironments(withPlaceColor(environmentsState, id, color)),
   rail: { owns: event => chromeRail.owns(event), places: railList, saved: id => savedPlace(environmentsState, id) } });
 ipcMain.handle("sharing:state", localWorkspaceOnly("sharing:state", async (_event, id) => {
-  await requireSharedComputers();
   return sharingController().state(savedWorkspace(id).id);
+}));
+ipcMain.handle("sharing:queue", localWorkspaceOnly("sharing:queue", async (_event, id, input) => {
+  const env = savedWorkspace(id);
+  return pendingSharing().queue(env.id, { folders: input?.folders, terminal: input?.terminal === true, computer: false });
 }));
 const lendingDialogs = createLendingDialogs({ dialog, window: () => mainWindow, validate: validateSharedFolders, isHome: isHomeFolder });
 ipcMain.handle("sharing:folder", localWorkspaceOnly("sharing:folder", async () => {
-  await requireSharedComputers();
   return lendingDialogs.chooseFolder("Choose a folder or drive to share");
 }));
 ipcMain.handle("sharing:revoke", localWorkspaceOnly("sharing:revoke", async (_event, id) => {
-  await requireSharedComputers();
-  return sharingController().revoke(savedWorkspace(id));
+  const env = savedWorkspace(id);
+  pendingSharing().delete(env.id);
+  return sharingController().revoke(env);
 }));
 // What that server's bots did here: the local log, never a server's claim.
 ipcMain.handle("sharing:activity", localWorkspaceOnly("sharing:activity", async (_event, id) => {
-  await requireSharedComputers();
   return sharingController().activity(savedWorkspace(id).id, 50);
 }));
 ipcMain.handle("sharing:save", localWorkspaceOnly("sharing:save", async (_event, id, input) => {
-  await requireSharedComputers();
   const env = savedWorkspace(id);
   const info = await sharingController().identity(env);
   const grant = { folders: await validateSharedFolders(input?.folders), terminal: input?.terminal === true, computer: input?.computer === true };
@@ -2454,7 +2483,7 @@ ipcMain.handle("environments:state", localWorkspaceOnly("environments:state", (e
   activeId: environmentsState.activeId,
   environments: environmentsState.environments,
 })));
-ipcMain.handle("environments:switch", localWorkspaceOnly("environments:switch", (_event, id) => switchEnvironment(typeof id === "string" ? id : LOCAL_ID)));
+ipcMain.handle("environments:switch", localWorkspaceOnly("environments:switch", (_event, id, url) => switchEnvironment(typeof id === "string" ? id : LOCAL_ID, typeof url === "string" ? url : undefined)));
 ipcMain.handle("environments:create", localWorkspaceOnly("environments:create", (_event, name, dataDir) => createLocalEnvironment(
   typeof name === "string" ? name : "",
   typeof dataDir === "string" ? dataDir : undefined,
@@ -2467,6 +2496,9 @@ ipcMain.handle("environments:pick-dir", localWorkspaceOnly("environments:pick-di
 }));
 ipcMain.handle("environments:add-from-link", localWorkspaceOnly("environments:add-from-link", (_event, link, name) => {
   return connectHostedWorkspace(link, typeof name === "string" ? name : undefined);
+}));
+ipcMain.handle("environments:save-from-link", localWorkspaceOnly("environments:save-from-link", (_event, link, name) => {
+  return saveHostedWorkspace(link, typeof name === "string" ? name : undefined);
 }));
 ipcMain.handle("environments:forget", localWorkspaceOnly("environments:forget", (_event, id, purge) => forgetEnvironment(typeof id === "string" ? id : "", purge === true)));
 
@@ -2608,6 +2640,13 @@ app.whenReady().then(async () => {
     revealDownloadWhenDone(item, (filePath) => shell.showItemInFolder(filePath));
   });
   // Registry before lease: the lease and the child's OMB_DATA_DIR both follow a named environment.
+  migrateLegacyRemoteEnvironments({
+    targetFile: environmentsFile(),
+    legacyFile: path.join(app.getPath("appData"), "openmausbot", "environments.json"),
+    fs,
+    path,
+    log: slog,
+  });
   environmentsState = environmentsStore.read();
   let bootDataDir = desktopDataDir();
   if (app.isPackaged) {
@@ -2802,9 +2841,7 @@ app.whenReady().then(async () => {
   });
   session.defaultSession.setPermissionRequestHandler(appPermissions.request);
   session.defaultSession.setPermissionCheckHandler(appPermissions.check);
-  void refreshSharedComputersAllowed().then((allowed) => {
-    sharingController().start({ maintainer: allowed });
-  });
+  sharingController().start({ maintainer: true });
   let restoredOrganizationEntry = false;
   await workspaceMenuAction(async () => { restoredOrganizationEntry = await organizationEntry.restore(); });
   organizationEntryReady = true;
