@@ -95,8 +95,9 @@ describe("connecting an AI on the first screen", () => {
     expect([...host.querySelectorAll("[data-engine-setup]")].map((node) => node.getAttribute("data-engine-setup"))).toEqual(["claude"]);
     expect(host.querySelector("[data-ai-recommended]")?.getAttribute("data-ai-recommended")).toBe("claude");
     const rows = [...host.querySelectorAll("button[aria-expanded]")].map((node) => node.textContent);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows).toContain("Codex");
+    expect(rows).toContain("Any OpenAI-compatible service");
     expect(text()).not.toContain("Other ways");
     for (const word of [/\bengines?\b/i, /\bReady\b/, /Needs setup/i, /to set up/i, /provider/i]) expect(text()).not.toMatch(word);
   });

@@ -9,6 +9,7 @@ import { aiChoices, aiWorks, organisationSignIn, plainSignIn } from "@/lib/onboa
 import { api, useStore, type InstanceInfo } from "@/state/store";
 import { freeFallback } from "../../../shared/ai-ranking";
 import { OrganisationRow } from "./beats/OrganisationRow";
+import { ConnectAiCompatRow } from "./ConnectAiCompat";
 import type { WelcomeAiNow } from "./welcome-ai";
 
 /** A local-model setup and a step finished in Terminal keep their own words; every other sign-in says the same plain line
@@ -43,7 +44,7 @@ function OtherWay({ instance, open, onToggle }: { instance: InstanceInfo; open: 
 /** Every way to connect an AI, until one has answered a test message (`tested`, from useWelcomeAi): the recommended
  * one's own setup first, then the organization and every other AI. One that didn't answer says why, with Check again;
  * OpenCode's free model is only ever a backup. */
-export function ConnectAi({ tested }: { tested: WelcomeAiNow | null }) {
+export function ConnectAi({ tested, onConnected }: { tested: WelcomeAiNow | null; onConnected?: () => void }) {
   const { state, dispatch } = useStore();
   const organisation = organisationSignIn(window.ogb);
   const [failed, setFailed] = useState(false);
@@ -123,30 +124,33 @@ export function ConnectAi({ tested }: { tested: WelcomeAiNow | null }) {
       )}
       {failed && <p role="alert" className="mt-2 text-small text-danger">{t("onboarding.engines.error")}</p>}
 
-      {(organisation || others.length > 0) && (
-        <div className="mt-3 w-full divide-y divide-hairline/40 overflow-hidden rounded-2xl bg-card text-left">
-          {organisation && (
-            <OrganisationRow
-              bridge={organisation}
-              onOpenSettings={() => dispatch({ type: "toggleAppSettings", open: true, section: "organization" })}
-              onConnected={() => void refresh()}
-            />
-          )}
-          {others.map((instance) => (
-            <OtherWay key={instance.instanceId} instance={instance} open={open === instance.instanceId}
-              onToggle={() => setOpen(open === instance.instanceId ? null : instance.instanceId)} />
-          ))}
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            disabled={checking}
-            className="flex w-full items-center gap-1.5 px-4 py-2.5 text-left text-caption text-ink-secondary transition-colors hover:bg-ink/[0.04] hover:text-ink focus-visible:outline-offset-[-2px] disabled:opacity-50"
-          >
-            <RefreshCw size={12} className={checking ? "animate-spin" : ""} />
-            {checking ? t("common.checking") : t("common.checkAgain")}
-          </button>
-        </div>
-      )}
+      <div className="mt-3 w-full divide-y divide-hairline/40 overflow-hidden rounded-2xl bg-card text-left">
+        {organisation && (
+          <OrganisationRow
+            bridge={organisation}
+            onOpenSettings={() => dispatch({ type: "toggleAppSettings", open: true, section: "organization" })}
+            onConnected={() => void refresh()}
+          />
+        )}
+        {others.map((instance) => (
+          <OtherWay key={instance.instanceId} instance={instance} open={open === instance.instanceId}
+            onToggle={() => setOpen(open === instance.instanceId ? null : instance.instanceId)} />
+        ))}
+        <ConnectAiCompatRow
+          open={open === "openai-compat"}
+          onToggle={() => setOpen(open === "openai-compat" ? null : "openai-compat")}
+          onConnected={onConnected}
+        />
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          disabled={checking}
+          className="flex w-full items-center gap-1.5 px-4 py-2.5 text-left text-caption text-ink-secondary transition-colors hover:bg-ink/[0.04] hover:text-ink focus-visible:outline-offset-[-2px] disabled:opacity-50"
+        >
+          <RefreshCw size={12} className={checking ? "animate-spin" : ""} />
+          {checking ? t("common.checking") : t("common.checkAgain")}
+        </button>
+      </div>
     </div>
   );
 }
@@ -180,7 +184,7 @@ export function ConnectAiDialog({ tested, onClose }: { tested: WelcomeAiNow | nu
         </div>
         <div className="ui-modal-divider shrink-0" />
         <div className="min-h-0 overflow-y-auto p-4 [scrollbar-width:thin]">
-          <ConnectAi tested={tested} />
+          <ConnectAi tested={tested} onConnected={onClose} />
         </div>
       </div>
     </div>
