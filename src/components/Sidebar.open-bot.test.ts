@@ -1,9 +1,9 @@
-import { Children, isValidElement, type ComponentProps, type EffectCallback, type ReactElement, type ReactNode } from "react";
+import { Children, isValidElement, type EffectCallback, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppState, Bot } from "@/state/store";
 
 const fixture = vi.hoisted(() => ({
-  values: [] as unknown[], index: 0, effects: [] as EffectCallback[], showThreads: false,
+  values: [] as unknown[], index: 0, effects: [] as EffectCallback[],
   state: {} as AppState, dispatch: vi.fn(), api: vi.fn(),
 }));
 vi.mock("react", async (original) => ({
@@ -34,9 +34,7 @@ vi.mock("./DesktopCapabilities", async () => {
   const { initialDesktopCapabilities } = await import("@/lib/desktop");
   return { useDesktopCapabilities: () => ({ capabilities: initialDesktopCapabilities() }), windowFramed: () => false };
 });
-vi.mock("@/lib/thread-preferences", () => ({ useShowThreads: () => fixture.showThreads }));
 vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => true, setAdvancedMode: () => {} }));
-vi.mock("@/state/store-select", async (importOriginal) => (await import("@/testing/plain-store-select")).plainStoreSelect(await importOriginal()));
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
   return { ...original, api: fixture.api, useStore: () => ({ state: fixture.state, dispatch: fixture.dispatch }) };
@@ -44,8 +42,9 @@ vi.mock("@/state/store", async (importOriginal) => {
 
 import { initialState } from "@/state/store";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { ArchivedBotsPanel, BotContextMenu, Sidebar } from "./Sidebar";
-const drawSidebar = (Sidebar as unknown as { type: (props: ComponentProps<typeof Sidebar>) => ReactNode }).type;
+import { ArchivedBotsPanel } from "./ArchivedBotsPanel";
+import { BotContextMenu } from "./SidebarBotMenu";
+import { BotListItem, Sidebar } from "./Sidebar";
 
 const left = (id: string, extra: Partial<Bot> = {}): Bot => ({
   id, threadId: `${id}-left`, mainThreadId: `${id}-main`, name: id, title: "", description: "", notifications: true,
@@ -58,7 +57,10 @@ type Props = { children?: ReactNode; onClick?: () => void; onRestore?: () => voi
 function nodes(value: ReactNode): ReactElement<Props>[] {
   return Children.toArray(value).flatMap((child) => {
     if (!isValidElement<Props>(child)) return [];
-    return [child, ...nodes(child.props.children)];
+    const type = typeof child.type === "function" && "resolved" in child.type
+      ? ((child.type as { resolved: () => ReactElement<Props>["type"] | undefined }).resolved() ?? child.type)
+      : child.type;
+    return [type === child.type ? child : { ...child, type }, ...nodes(child.props.children)];
   });
 }
 function render(component: () => ReactNode) {
@@ -68,7 +70,7 @@ function render(component: () => ReactNode) {
 }
 const label = (node: ReactElement<Props>) => Children.toArray(node.props.children).filter((child) => typeof child === "string").join("");
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
-const opened = (id: string) => fixture.showThreads ? { type: "select", id } : { type: "switchTask", botId: id, threadId: `${id}-main` };
+const opened = (id: string) => ({ type: "switchTask", botId: id, threadId: `${id}-main` });
 const actions = () => fixture.dispatch.mock.calls.map(([action]) => action).filter((action) => action.type !== "botPatched");
 
 beforeEach(() => {
@@ -81,13 +83,12 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
-describe.each([false, true])("with threads shown: %s", (shown) => {
-  beforeEach(() => { fixture.showThreads = shown; });
+describe("opening a bot", () => {
 
   it("opens another bot behind Edit profile as its row does, and keeps the bot on screen where it is", () => {
     fixture.state = { ...initialState, bots: [left("scout"), left("atlas")], selectedId: "scout", activeView: "chat" };
     const menu = (botId: string) => render(() => BotContextMenu({
-      menu: { botId, x: 0, y: 0 }, onClose: vi.fn(), onArchive: vi.fn(), onDelete: vi.fn(), onMoveToSection: vi.fn(), onNewFolder: vi.fn(), onNewTaskFolder: vi.fn(),
+      menu: { botId, x: 0, y: 0 }, onClose: vi.fn(), onArchive: vi.fn(), onDelete: vi.fn(), onMoveToSection: vi.fn(), 
     })).find((node) => node.props.role === "menuitem" && label(node) === "Edit Profile")!;
     menu("atlas").props.onClick!();
     expect(actions()).toEqual([opened("atlas"), { type: "toggleSettings", open: true }]);
@@ -103,7 +104,8 @@ describe.each([false, true])("with threads shown: %s", (shown) => {
   it("opens the next bot after archiving the one on screen, and the archived one again on Undo", async () => {
     fixture.state = { ...initialState, bots: [left("scout"), left("atlas")], selectedId: "scout", activeView: "chat" };
     fixture.api.mockImplementation(async (_path: string, init: RequestInit) => ({ bot: { ...left("scout"), ...JSON.parse(String(init.body)) } }));
-    const sidebar = () => render(() => drawSidebar({ open: false, onClose: () => {} }));
+    const sidebar = () => render(() => Sidebar({ open: false, onClose: () => {} }));
+    (sidebar().find((node) => node.type === BotListItem && (node.props.bot as Bot).id === "scout")!.props.onMenu as (menu: { botId: string; x: number; y: number }) => void)({ botId: "scout", x: 0, y: 0 });
     sidebar().find((node) => node.type === BotContextMenu)!.props.onArchive!(fixture.state.bots[0]!);
     sidebar().find((node) => node.type === ConfirmDialog && node.props.open)!.props.onConfirm!();
     await flush();
