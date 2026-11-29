@@ -1,22 +1,53 @@
+import { useState } from "react";
 import { X } from "lucide-react";
+import { lazyComponent } from "@/components/lazy-component";
+import { useWelcomeAi } from "@/components/onboarding/welcome-ai";
 import { t } from "@/lib/i18n";
 import { plainErrorLine } from "@/lib/plain-error";
-import type { AppState } from "@/state/store";
+import { useStore, type AppState } from "@/state/store";
+
+const ConnectAiDialog = lazyComponent(async () => (await import("@/components/onboarding/ConnectAi")).ConnectAiDialog);
+
+function NoAiConnectDialog({ onClose }: { onClose: () => void }) {
+  const { state } = useStore();
+  return <ConnectAiDialog tested={useWelcomeAi(state.instances)} onClose={onClose} />;
+}
 
 export function ChatNotice({ notice }: { notice: AppState["notice"] }) {
-  if (!notice) return null;
+  const [connectOpen, setConnectOpen] = useState(false);
+  if (!notice && !connectOpen) return null;
+  const prefetch = () => { void ConnectAiDialog.preload().catch(() => {}); };
   return (
-    <div className="w-full px-5">
-      <div role="status" className="mb-2 rounded-lg border border-hairline/40 bg-panel px-3 py-2 text-small text-ink-secondary">
-        {notice.kind === "note"
-          ? notice.text
-          : notice.kind === "steer-images"
-            ? t("composer.queued.steerImagesHeld")
-            : notice.kind === "bot-gone"
-              ? t("thread.botGone")
-              : notice.botName ? t("thread.goneShowing", { name: notice.botName }) : t("thread.gone")}
-      </div>
-    </div>
+    <>
+      {notice && (
+        <div className="w-full px-5">
+          <div role="status" className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline/40 bg-panel px-3 py-2 text-small text-ink-secondary">
+            <span className="min-w-0 flex-1 break-words">
+              {notice.kind === "note" || notice.kind === "no-ai"
+                ? notice.text
+                : notice.kind === "steer-images"
+                  ? t("composer.queued.steerImagesHeld")
+                  : notice.kind === "bot-gone"
+                    ? t("thread.botGone")
+                    : notice.botName ? t("thread.goneShowing", { name: notice.botName }) : t("thread.gone")}
+            </span>
+            {notice.kind === "no-ai" && (
+              <button
+                type="button"
+                data-no-ai-connect=""
+                onPointerEnter={prefetch}
+                onFocus={prefetch}
+                onClick={() => setConnectOpen(true)}
+                className="ui-button ui-button-primary shrink-0"
+              >
+                {t("onboarding.meet.connectAi")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {connectOpen && <NoAiConnectDialog onClose={() => setConnectOpen(false)} />}
+    </>
   );
 }
 

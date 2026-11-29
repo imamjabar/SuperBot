@@ -35,7 +35,7 @@ it("reads a Send with no AI as news that stays a while, not a failure, and hands
   const onError = vi.fn();
   store.dispatch({ type: "send", botId: "maus", threadId: "t", text: "Hello", onError });
   await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce());
-  await vi.waitFor(() => expect(store.state.notice).toEqual({ kind: "note", botName: null, text: line }));
+  await vi.waitFor(() => expect(store.state.notice).toEqual({ kind: "no-ai", botName: null, text: line }));
   expect(store.state.error).toBeNull();
 });
 
