@@ -53,7 +53,7 @@ import { productName } from "../lib/brand";
 import { cloudColor } from "@/lib/cloud-look";
 import { cn } from "@/lib/cn";
 import { meterPercent, resetLine } from "@/lib/usage-meter";
-import type { CloudPlanSnapshot } from "../../electron/cloud-account.mjs";
+import type { CloudAccountBridge, CloudAccountState, CloudPlanSnapshot } from "../../electron/cloud-account.mjs";
 import { activeLocale, t } from "@/lib/i18n";
 import { FEEDBACK_URL, HELP_CENTER_URL, RELEASES_URL, appVersion, openExternalLink } from "@/lib/app-links";
 import { pageIsThisComputer } from "@/lib/companion-bridge";
@@ -62,7 +62,7 @@ import { shortcutLabel } from "./ShortcutHint";
 import { useAnnouncements } from "./announcements/use-announcements";
 import { useOtherServerName } from "@/lib/other-server"; import { useFeature } from "@/lib/use-feature";
 import { isOwnerOrAdmin, profileForSession, readSessionState, type SessionState } from "@/lib/session";
-import { phonePairingSettingsAction } from "@/lib/phone-pairing";
+import { cloudPhoneDestination, phonePairingSettingsAction, type CloudPhoneDestination } from "@/lib/phone-pairing";
 
 export function profileInitials(profile?: { name?: string; email?: string }): string {
   const name = profile?.name?.trim();
@@ -258,6 +258,19 @@ export function useServerUpdateItem(enabled: boolean): UpdateEntry | null {
       },
     },
   };
+}
+
+export function useCloudPhoneDestination(enabled: boolean): { cloud: CloudPhoneDestination; bridge?: CloudAccountBridge } {
+  const bridge = enabled && !window.ogb?.remoteClient?.active ? window.ogb?.cloudAccount : undefined;
+  const [account, setAccount] = useState<CloudAccountState | null>(null);
+  useEffect(() => {
+    if (!bridge) return;
+    let active = true, updated = false;
+    const unsubscribe = bridge.onState((next) => { updated = true; if (active) setAccount(next); });
+    void bridge.state().then((next) => { if (active && !updated) setAccount(next); }).catch(() => {});
+    return () => { active = false; unsubscribe(); };
+  }, [bridge]);
+  return bridge ? { cloud: cloudPhoneDestination(account), bridge } : { cloud: null };
 }
 
 /** The menu row's line under Devices: where a phone goes and how it is doing there, in a few words. */

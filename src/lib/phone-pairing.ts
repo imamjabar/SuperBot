@@ -4,6 +4,9 @@ import { readMembership } from "./membership";
 import { isOwnerOrAdmin, readSessionState, type SessionState } from "./session";
 import { scrollWithin } from "./scroll-within";
 import { serverFetch } from "./relay-server";
+import type { CloudAccountState } from "../../electron/cloud-account.mjs";
+import { teamPlan } from "../../electron/cloud-team-plan.mjs";
+import { cloudPlanView } from "./cloud-plan";
 
 export type PhonePairingTarget = "computer" | "server";
 
@@ -41,6 +44,13 @@ const SUBTITLE: Record<PhonePairingTarget, LocaleKey> = {
 export function connectPhoneEntry(target: PhonePairingTarget, access: PhonePairingAccess | null): ConnectPhoneEntry | null {
   if (target !== "computer" && !(access && access.pairingCodes && isOwnerOrAdmin(access.session))) return null;
   return { target, subtitleKey: SUBTITLE[target] };
+}
+
+export type CloudPhoneDestination = "ready" | "not-ready" | null;
+
+export function cloudPhoneDestination(account: CloudAccountState | null | undefined): CloudPhoneDestination {
+  if (cloudPlanView(account).kind !== "paid" || teamPlan(account)) return null;
+  return account?.status === "connected" && account.machine?.status === "ready" ? "ready" : "not-ready";
 }
 
 export interface PhoneDestination extends ConnectPhoneEntry {
