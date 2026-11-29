@@ -18,7 +18,7 @@ import { preloadConnectedApps } from "@/lib/connected-apps";
 
 /** How long after the part before each part arrives, when a first run has just landed here: the three lines, the typing
  * row, the follow-up and its chips. With no AI there is no typing row, and the follow-up comes `noAi` after the last line. */
-export const INTRO_TIMING = { first: 300, line: 700, typing: 600, followup: 2_400, chips: 150, noAi: 600 } as const;
+export const INTRO_TIMING = { first: 300, line: 450, typing: 400, followup: 1_200, chips: 150, noAi: 400 } as const;
 const LOOK_MS = 3_000;
 /** Parts in order: none, L1, L2, L3, typing, follow-up, chips. */
 const ALL = 6;
