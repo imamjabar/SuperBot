@@ -4724,5 +4724,19 @@
   "tasks.helperStatus.failed": "Başarısız",
   "tasks.helperStatus.cancelled": "İptal edildi",
   "tasks.helperStatus.resume": "Devam ediyor",
-  "tasks.badge.needsInput": "{count} yanıt bekliyor"
+  "tasks.badge.needsInput": "{count} yanıt bekliyor",
+  "settings.simple.computer.whereBotsLive": "Botlarınızın çalıştığı yer",
+  "computer.mac.permission.simpleTitle": "Botların bu Mac'in ekranını kullanmasına izin ver",
+  "vm.simple.privateDesktop.title": "Bu {host} üzerinde özel masaüstü (gelişmiş)",
+  "vm.simple.privateDesktop.subtitle": "Botların dosyalarınızdan yalıtılmış biçimde çalışması için Docker içinde ayrı bir Linux masaüstü.",
+  "vm.simple.summary.line": "Botların kullanabilecekleri: {places}",
+  "vm.simple.summary.browser": "Tarayıcı",
+  "vm.simple.summary.browserOff": "Tarayıcı (kapalı)",
+  "vm.simple.summary.macScreen": "Bu Mac'in ekranı",
+  "vm.simple.summary.macScreenNeedsPermission": "Bu Mac'in ekranı (izin gerekli)",
+  "vm.simple.summary.computerScreen": "Bu bilgisayarın ekranı",
+  "vm.simple.summary.privateDesktop": "Özel masaüstü",
+  "vm.simple.summary.privateDesktopOff": "Özel masaüstü (kapalı)",
+  "vm.simple.summary.cloud": "Bulut masaüstleri",
+  "vm.simple.summary.vps": "VPS masaüstleri"
 }

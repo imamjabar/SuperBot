@@ -5895,5 +5895,19 @@
   "tasks.helperStatus.failed": "Ошибка",
   "tasks.helperStatus.cancelled": "Отменена",
   "tasks.helperStatus.resume": "Возобновление",
-  "tasks.badge.needsInput": "Нужен ответ: {count}"
+  "tasks.badge.needsInput": "Нужен ответ: {count}",
+  "settings.simple.computer.whereBotsLive": "Где работают ваши боты",
+  "computer.mac.permission.simpleTitle": "Разрешить ботам использовать экран этого Mac",
+  "vm.simple.privateDesktop.title": "Личный рабочий стол на этом {host} (дополнительно)",
+  "vm.simple.privateDesktop.subtitle": "Отдельный рабочий стол Linux в Docker, где боты работают изолированно от ваших файлов.",
+  "vm.simple.summary.line": "Боты могут использовать: {places}",
+  "vm.simple.summary.browser": "Браузер",
+  "vm.simple.summary.browserOff": "Браузер (выкл.)",
+  "vm.simple.summary.macScreen": "Экран этого Mac",
+  "vm.simple.summary.macScreenNeedsPermission": "Экран этого Mac (нужно разрешение)",
+  "vm.simple.summary.computerScreen": "Экран этого компьютера",
+  "vm.simple.summary.privateDesktop": "Личный рабочий стол",
+  "vm.simple.summary.privateDesktopOff": "Личный рабочий стол (выкл.)",
+  "vm.simple.summary.cloud": "Облачные рабочие столы",
+  "vm.simple.summary.vps": "Рабочие столы VPS"
 }

@@ -6540,5 +6540,19 @@
   "tasks.helperStatus.failed": "失败",
   "tasks.helperStatus.cancelled": "已取消",
   "tasks.helperStatus.resume": "恢复中",
-  "tasks.badge.needsInput": "{count} 项需要回复"
+  "tasks.badge.needsInput": "{count} 项需要回复",
+  "settings.simple.computer.whereBotsLive": "机器人的运行位置",
+  "computer.mac.permission.simpleTitle": "允许机器人使用此 Mac 的屏幕",
+  "vm.simple.privateDesktop.title": "此 {host} 上的私密桌面（高级）",
+  "vm.simple.privateDesktop.subtitle": "Docker 中独立的 Linux 桌面，供机器人在与你的文件隔离的环境中工作。",
+  "vm.simple.summary.line": "机器人可使用：{places}",
+  "vm.simple.summary.browser": "浏览器",
+  "vm.simple.summary.browserOff": "浏览器（已关闭）",
+  "vm.simple.summary.macScreen": "此 Mac 的屏幕",
+  "vm.simple.summary.macScreenNeedsPermission": "此 Mac 的屏幕（需要权限）",
+  "vm.simple.summary.computerScreen": "此电脑的屏幕",
+  "vm.simple.summary.privateDesktop": "私密桌面",
+  "vm.simple.summary.privateDesktopOff": "私密桌面（已关闭）",
+  "vm.simple.summary.cloud": "云桌面",
+  "vm.simple.summary.vps": "VPS 桌面"
 }

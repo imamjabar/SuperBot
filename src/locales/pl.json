@@ -5848,5 +5848,19 @@
   "tasks.helperStatus.failed": "Niepowodzenie",
   "tasks.helperStatus.cancelled": "Anulowano",
   "tasks.helperStatus.resume": "Wznawianie",
-  "tasks.badge.needsInput": "{count} wymaga odpowiedzi"
+  "tasks.badge.needsInput": "{count} wymaga odpowiedzi",
+  "settings.simple.computer.whereBotsLive": "Gdzie działają Twoje boty",
+  "computer.mac.permission.simpleTitle": "Pozwól botom korzystać z ekranu tego Maca",
+  "vm.simple.privateDesktop.title": "Prywatny pulpit na tym {host} (zaawansowane)",
+  "vm.simple.privateDesktop.subtitle": "Oddzielny pulpit Linux w Dockerze, w którym boty pracują w izolacji od Twoich plików.",
+  "vm.simple.summary.line": "Boty mogą używać: {places}",
+  "vm.simple.summary.browser": "Przeglądarka",
+  "vm.simple.summary.browserOff": "Przeglądarka (wył.)",
+  "vm.simple.summary.macScreen": "Ekran tego Maca",
+  "vm.simple.summary.macScreenNeedsPermission": "Ekran tego Maca (wymaga uprawnień)",
+  "vm.simple.summary.computerScreen": "Ekran tego komputera",
+  "vm.simple.summary.privateDesktop": "Prywatny pulpit",
+  "vm.simple.summary.privateDesktopOff": "Prywatny pulpit (wył.)",
+  "vm.simple.summary.cloud": "Pulpity w chmurze",
+  "vm.simple.summary.vps": "Pulpity VPS"
 }

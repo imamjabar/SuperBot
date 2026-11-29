@@ -6402,5 +6402,19 @@
   "tasks.helperStatus.failed": "실패",
   "tasks.helperStatus.cancelled": "취소됨",
   "tasks.helperStatus.resume": "재개 중",
-  "tasks.badge.needsInput": "입력 필요 {count}건"
+  "tasks.badge.needsInput": "입력 필요 {count}건",
+  "settings.simple.computer.whereBotsLive": "봇이 실행되는 위치",
+  "computer.mac.permission.simpleTitle": "봇이 이 Mac의 화면을 사용하도록 허용",
+  "vm.simple.privateDesktop.title": "이 {host}의 전용 데스크톱(고급)",
+  "vm.simple.privateDesktop.subtitle": "파일과 격리된 Docker 내 별도 Linux 데스크톱에서 봇이 작업합니다.",
+  "vm.simple.summary.line": "봇이 사용할 수 있는 환경: {places}",
+  "vm.simple.summary.browser": "브라우저",
+  "vm.simple.summary.browserOff": "브라우저(꺼짐)",
+  "vm.simple.summary.macScreen": "이 Mac의 화면",
+  "vm.simple.summary.macScreenNeedsPermission": "이 Mac의 화면(권한 필요)",
+  "vm.simple.summary.computerScreen": "이 컴퓨터의 화면",
+  "vm.simple.summary.privateDesktop": "전용 데스크톱",
+  "vm.simple.summary.privateDesktopOff": "전용 데스크톱(꺼짐)",
+  "vm.simple.summary.cloud": "클라우드 데스크톱",
+  "vm.simple.summary.vps": "VPS 데스크톱"
 }

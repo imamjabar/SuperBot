@@ -4724,5 +4724,19 @@
   "tasks.helperStatus.failed": "Thất bại",
   "tasks.helperStatus.cancelled": "Đã hủy",
   "tasks.helperStatus.resume": "Đang tiếp tục",
-  "tasks.badge.needsInput": "{count} cần phản hồi"
+  "tasks.badge.needsInput": "{count} cần phản hồi",
+  "settings.simple.computer.whereBotsLive": "Nơi các bot của bạn chạy",
+  "computer.mac.permission.simpleTitle": "Cho phép bot dùng màn hình máy Mac này",
+  "vm.simple.privateDesktop.title": "Máy tính riêng trên {host} này (nâng cao)",
+  "vm.simple.privateDesktop.subtitle": "Một máy tính Linux riêng trong Docker để bot làm việc tách biệt khỏi tệp của bạn.",
+  "vm.simple.summary.line": "Bot có thể dùng: {places}",
+  "vm.simple.summary.browser": "Trình duyệt",
+  "vm.simple.summary.browserOff": "Trình duyệt (tắt)",
+  "vm.simple.summary.macScreen": "Màn hình máy Mac này",
+  "vm.simple.summary.macScreenNeedsPermission": "Màn hình máy Mac này (cần quyền)",
+  "vm.simple.summary.computerScreen": "Màn hình máy tính này",
+  "vm.simple.summary.privateDesktop": "Máy tính riêng",
+  "vm.simple.summary.privateDesktopOff": "Máy tính riêng (tắt)",
+  "vm.simple.summary.cloud": "Máy tính đám mây",
+  "vm.simple.summary.vps": "Máy tính VPS"
 }

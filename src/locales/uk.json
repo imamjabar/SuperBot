@@ -2804,5 +2804,19 @@
   "tasks.helperStatus.failed": "Помилка",
   "tasks.helperStatus.cancelled": "Скасовано",
   "tasks.helperStatus.resume": "Відновлення",
-  "tasks.badge.needsInput": "Потрібна відповідь: {count}"
+  "tasks.badge.needsInput": "Потрібна відповідь: {count}",
+  "settings.simple.computer.whereBotsLive": "Де працюють ваші боти",
+  "computer.mac.permission.simpleTitle": "Дозволити ботам використовувати екран цього Mac",
+  "vm.simple.privateDesktop.title": "Приватний робочий стіл на цьому {host} (додатково)",
+  "vm.simple.privateDesktop.subtitle": "Окремий робочий стіл Linux у Docker, де боти працюють ізольовано від ваших файлів.",
+  "vm.simple.summary.line": "Боти можуть використовувати: {places}",
+  "vm.simple.summary.browser": "Браузер",
+  "vm.simple.summary.browserOff": "Браузер (вимк.)",
+  "vm.simple.summary.macScreen": "Екран цього Mac",
+  "vm.simple.summary.macScreenNeedsPermission": "Екран цього Mac (потрібен дозвіл)",
+  "vm.simple.summary.computerScreen": "Екран цього комп'ютера",
+  "vm.simple.summary.privateDesktop": "Приватний робочий стіл",
+  "vm.simple.summary.privateDesktopOff": "Приватний робочий стіл (вимк.)",
+  "vm.simple.summary.cloud": "Хмарні робочі столи",
+  "vm.simple.summary.vps": "Робочі столи VPS"
 }
