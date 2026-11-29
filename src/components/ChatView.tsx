@@ -1154,7 +1154,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
           ref={transcriptRef}
           // Simple mode spaces groups 16px apart, Advanced 12px.
           data-simple-rows={advanced ? undefined : ""}
-          className={cn("glass-scroller-content chat-column relative flex w-full flex-col gap-3 data-[simple-rows]:gap-4 max-sm:data-[simple-rows]:gap-3 transition-opacity", switching && "opacity-60")}
+          className="glass-scroller-content chat-column relative flex w-full flex-col gap-3 data-[simple-rows]:gap-4 max-sm:data-[simple-rows]:gap-3 transition-opacity aria-busy:opacity-60"
           style={{ paddingBottom: composerDock.pad }}
           role="log"
           // off: a polite log re-reads every tick and chip while the bot works; TranscriptAnnouncer speaks once when
