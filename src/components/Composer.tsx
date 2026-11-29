@@ -134,8 +134,10 @@ export function Composer({
   onRestoreReply?: (message: Message, threadId: string, quote?: string) => void;
   locked?: boolean;
 }) {
-  const bot = profile ? currentTaskBot(profile) : undefined;
-  const locked = setupLocked || Boolean(bot?.awaitingThreadSnapshot);
+  const switching = Boolean(profile?.switchingTo && profile.switchingTo !== profile.threadId);
+  const bot = profile ? currentTaskBot(profile, profile.switchingTo ?? profile.threadId) : undefined;
+  const pendingThread = Boolean(bot?.awaitingThreadSnapshot || switching);
+  const locked = setupLocked || pendingThread;
   const { state, dispatch } = useStore();
   const { threads, currentBotId } = useThreadRefs();
   const advanced = useAdvancedMode();
@@ -146,7 +148,7 @@ export function Composer({
   const sendKey = useSendKey();
   const sendLabel = sendKeyLabel(sendKey);
   const remoteClient = window.ogb?.remoteClient?.active === true;
-  const threadId = group?.threadId ?? bot?.threadId ?? "";
+  const threadId = group?.threadId ?? (switching ? profile?.switchingTo : undefined) ?? bot?.threadId ?? "";
   const currentGroupTask = group?.tasks?.find((task) => task.threadId === threadId);
   const groupBusyBotId = currentGroupTask?.busyBotId ?? (currentGroupTask?.working ? group?.busyBotId : (group?.threadId === threadId ? group?.busyBotId : null));
   const groupWorking = group ? openTaskWorking(group) : false;
@@ -158,7 +160,7 @@ export function Composer({
     state.instances.find((i) => i.instanceId === steerInstanceId)?.capabilities?.queueing === true;
   const composerTask = profile?.tasks?.find((task) => task.threadId === threadId);
   // Visible branch only: an approval left on an abandoned branch must not block the composer.
-  const approvals = pendingApprovals(group ? group.messages : bot ? visibleMessages(bot) : []);
+  const approvals = switching ? [] : pendingApprovals(group ? group.messages : bot ? visibleMessages(bot) : []);
   const approval = approvals[0];
   // A Turn on card can wait while the person walks to their computer: they can still write meanwhile.
   const blocking = Boolean(approval && !approval.message.card?.computerAsk);
@@ -172,7 +174,7 @@ export function Composer({
     : (bot?.name ?? t("composer.busy.theBot"));
   const draftId = group
     ? `group:${group.id}:${group.threadId}`
-    : `bot:${bot?.id ?? ""}:${bot?.threadId ?? ""}`;
+    : `bot:${bot?.id ?? ""}:${threadId}`;
   const [text, setText, attachments, setAttachments] = useComposerDraft(
     draftId,
     !group && bot ? `bot:${bot.id}` : undefined,
@@ -913,7 +915,7 @@ export function Composer({
           // Not disabled during an upload: a disabled element drops keyboard focus for good. send() refuses while one
           // is pending.
           disabled={blocking || locked}
-          aria-busy={bot?.awaitingThreadSnapshot || undefined}
+          aria-busy={pendingThread || undefined}
           placeholder={composerPlaceholder({
             simple: !advanced, locked: setupLocked, approval: blocking, attaching: attachmentPending, listening: recording,
             replying: Boolean(replyTo), busy, canSteer: steersNow, queued: pendingCount > 0, busyName, sendLabel, group, members: members ?? [],

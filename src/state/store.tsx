@@ -25,6 +25,7 @@ import { optimisticMessageId, optimisticUserMessage, sendArrived, sendReconciled
 import { patchedGroups, roomAnswers, snapshotPatch } from "./room-frames";
 import { savedStateAction, type SavedOwner, type SavedSnapshot } from "./saved-state";
 import { keepBotNavigation, keepGroupNavigation, navigatedSince, visibleMessages } from "./snapshot-navigation";
+import { applyOptimisticSwitch, clearThreadSwitchCache, forgetThread, recallThread, rememberThread, revertFailedSwitch, type SwitchedFromSnapshot, type ThreadSnapshot } from "./thread-switch-cache";
 export { visibleMessages } from "./snapshot-navigation";
 export { awayFromMainThread, botOpensTo, markedThread, openBot, openBotRow, openBotThread, openRoomThread, openThread, visibleNotificationThread, type ThreadTarget } from "./thread-navigation";
 import type { TurnDigest } from "../../shared/digest";
@@ -340,6 +341,7 @@ export interface Bot extends DefaultBotFields, Pick<WireBot, "mascotFaceColor" |
   awaitingThreadSnapshot?: boolean;
   /** The server announces a switch before its snapshot lands; until then this, not threadId, is on screen. */
   switchingTo?: string;
+  switchedFrom?: SwitchedFromSnapshot;
   activeLeafId?: string | null;
 }
 
@@ -700,7 +702,7 @@ export type Action =
       onError?: (message: string) => void;
     }
   | { type: "newTask"; botId: string; projectId?: string; cwd?: string; onCreated?: () => void; onError?: (message: string) => void }
-  | { type: "switchTask"; botId: string; threadId: string; whole?: true }
+  | { type: "switchTask"; botId: string; threadId: string; whole?: true; optimistic?: ThreadSnapshot }
   | { type: "switchTaskFailed"; botId: string; threadId: string }
   | { type: "taskSwitched"; bot: Bot }
   | { type: "renameTask"; botId: string; threadId: string; title: string }
@@ -1153,7 +1155,7 @@ export function reducer(state: AppState, action: Action): AppState {
         const { [action.bot.threadId]: _stale, ...otherThreadEvents } = next.backgroundThreadEvents;
         switching = { ...next, backgroundThreadEvents: otherThreadEvents };
       }
-      if ((switchedThread || (before.awaitingThreadSnapshot && action.bot.threadId === before.threadId)) &&
+      if ((switchedThread || (before.awaitingThreadSnapshot && !before.switchingTo && action.bot.threadId === before.threadId)) &&
           Array.isArray(action.bot.messages)) {
         // The slim deletion broadcast can beat the full snapshot; later duplicate snapshots must not overwrite newer messages.
         return reducer(switching, { type: "taskSwitched", bot: { ...before, ...action.bot, computer: action.bot.computer, section: action.bot.section, toolScope: action.bot.toolScope, managedSections: action.bot.managedSections, messages: action.bot.messages, browserProfile: action.bot.browserProfile, vpsAlias: action.bot.vpsAlias, phoneApps: action.bot.phoneApps, onlyPeopleAdded: action.bot.onlyPeopleAdded } });
@@ -1164,6 +1166,8 @@ export function reducer(state: AppState, action: Action): AppState {
         threadId: switchedThread ? action.bot.threadId : b.threadId,
         activeLeafId: switchedThread ? null : b.activeLeafId,
         awaitingThreadSnapshot: switchedThread || b.awaitingThreadSnapshot,
+        switchingTo: switchedThread ? undefined : b.switchingTo,
+        switchedFrom: switchedThread ? undefined : b.switchedFrom,
         // Complete frames omit cleared optional fields; copy them so the spread cannot keep stale values.
         browserProfile: action.bot.browserProfile,
         computer: action.bot.computer,
@@ -1689,10 +1693,19 @@ export function reducer(state: AppState, action: Action): AppState {
     case "switchTask": {
       const { [action.threadId]: _old, ...backgroundThreadEvents } = state.backgroundThreadEvents;
       return updateBot({ ...state, backgroundThreadEvents, selectedId: action.botId, activeView: "chat", revealThread: { threadId: action.threadId, nonce: (state.revealThread?.nonce ?? 0) + 1 } }, action.botId,
-        (bot) => ({ ...bot, switchingTo: action.threadId }));
+        (bot) => applyOptimisticSwitch(bot, action.threadId, action.optimistic));
     }
-    case "switchTaskFailed":
-      return updateBot(state, action.botId, (bot) => bot.switchingTo === action.threadId ? { ...bot, switchingTo: undefined } : bot);
+    case "switchTaskFailed": {
+      const before = state.bots.find((bot) => bot.id === action.botId);
+      const restored = before?.switchingTo === action.threadId ? before.switchedFrom?.threadId : undefined;
+      let next = updateBot(state, action.botId, (bot) => revertFailedSwitch(bot, action.threadId));
+      if (restored && next.backgroundThreadEvents[restored]?.length) {
+        const { [restored]: buffered, ...rest } = next.backgroundThreadEvents;
+        next = { ...next, backgroundThreadEvents: rest };
+        for (const frame of buffered ?? []) next = reducer(next, frame);
+      }
+      return next;
+    }
     case "renameTask":
       return updateBot(state, action.botId, (bot) => ({
         ...bot,
@@ -1720,6 +1733,7 @@ export function reducer(state: AppState, action: Action): AppState {
         hasMore: action.bot.hasMore,
         awaitingThreadSnapshot: false,
         switchingTo: undefined,
+        switchedFrom: undefined,
       }));
       for (const frame of state.backgroundThreadEvents[action.bot.threadId] ?? []) switched = reducer(switched, frame);
       const { [action.bot.threadId]: _settled, ...backgroundThreadEvents } = switched.backgroundThreadEvents;
@@ -2218,7 +2232,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       // Pin before any await or optimistic state change.
       action = pinBotThreadAction(action, stateRef.current.bots);
-      if (action.type === "taskSwitched") action = { ...action, bot: withTaskWrites(action.bot) as Bot };
+      if (action.type === "switchTask" && !action.whole) {
+        const currentBot = stateRef.current.bots.find((candidate) => candidate.id === action.botId);
+        if (currentBot && currentBot.threadId !== action.threadId) {
+          rememberThread(currentBot);
+          const optimistic = action.optimistic ?? recallThread(action.threadId);
+          if (optimistic) action = { ...action, optimistic };
+        }
+      }
+      if (action.type === "taskSwitched") {
+        const currentBot = stateRef.current.bots.find((candidate) => candidate.id === action.bot.id);
+        if (currentBot && currentBot.threadId !== action.bot.threadId) rememberThread(currentBot);
+        action = { ...action, bot: withTaskWrites(action.bot) as Bot };
+      }
       if (action.type === "botPatched") action = { ...action, bot: withTaskWrites(action.bot) };
       if ((action.type === "send" || action.type === "sendGroup" || action.type === "editMessage") && !action.sendId) action = { ...action, sendId: randomUuid() };
       const botBeforeUpdate =
@@ -2823,6 +2849,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .catch((error) => { showError(error); action.onSettled?.(false); });
           break;
         case "deleteTask":
+          forgetThread(action.threadId);
           api<{ bot?: BotAnnouncement }>(`/api/bots/${action.botId}/tasks/${action.threadId}`, { method: "DELETE" })
             .then((r) => r?.bot && dispatch({ type: "botPatched", bot: r.bot }))
             .catch(showError);
@@ -2882,6 +2909,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
     return wrapped;
   }, [botPatchQueue]);
+
+  useEffect(() => () => clearThreadSwitchCache(), []);
 
   const launched = useRef(false);
   useEffect(() => {

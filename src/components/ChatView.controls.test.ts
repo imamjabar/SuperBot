@@ -669,6 +669,23 @@ describe("job thread view", () => {
     expect(markup).not.toContain("<textarea");
     expect(markup).not.toContain('data-testid="citation-toolbar"');
   });
+
+  it("hides JobViewFooter, dims the transcript, and locks the composer during a cache-miss switch", () => {
+    const switchingBot: Bot = {
+      ...bot,
+      threadId: "job-1",
+      switchingTo: "main",
+      tasks: [
+        { threadId: "main", title: "Chief", createdAt: 1 },
+        { threadId: "job-1", title: "Subtask", createdAt: 2, openedBy: { botId: bot.id, name: bot.name, at: 2, reportsBack: true } },
+      ],
+    };
+    const markup = renderToStaticMarkup(createElement(ChatView, { bot: switchingBot }));
+    expect(markup).not.toContain('data-testid="job-view-footer"');
+    expect(markup).toMatch(/class="glass-scroller-content[^"]*transition-opacity[^"]*opacity-60[^"]*"[^>]*role="log"[^>]*aria-busy="true"/);
+    expect(markup).toMatch(/<textarea[^>]*disabled=""[^>]*aria-busy="true"/);
+    expect(markup).not.toContain("Finish group setup");
+  });
 });
 
 const { awayFromMainThread, openBot } = await import("@/state/store");

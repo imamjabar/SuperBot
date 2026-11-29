@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { readSessionState } from "./session";
 import { clearTranscriptCache } from "./transcript-cache";
 import { clearOutbox } from "./outbox";
+import { clearThreadSwitchCache } from "@/state/thread-switch-cache";
 
 export const SESSION_ENDED_REASON = "Your session ended. Pair this device again to keep using it.";
 const ENDED_KEY = "omb.session-ended";
@@ -17,6 +18,7 @@ export function noteRefusedRequest(): void {
     if (state.kind !== "unauthenticated") return;
     ended = true;
     void clearTranscriptCache();
+    clearThreadSwitchCache();
     void clearOutbox();
     try { sessionStorage.setItem(ENDED_KEY, "1"); } catch { }
     for (const listener of listeners) listener();

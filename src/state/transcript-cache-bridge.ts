@@ -8,6 +8,7 @@ import {
 } from "@/lib/transcript-cache";
 import { readLastConversation } from "@/lib/last-conversation";
 import { clearOutbox } from "@/lib/outbox";
+import { clearThreadSwitchCache } from "./thread-switch-cache";
 import type { Action, AppState, Bot, Group, Message } from "./store";
 
 export function applyCachedTranscript(
@@ -63,7 +64,10 @@ export function useTranscriptCacheBridge(
       const info = bridge?.state ? await bridge.state().catch(() => null) : null;
       if (!alive) return;
       const cleared = await syncTranscriptCacheWorkspace(workspaceCacheKey(info));
-      if (cleared) await clearOutbox();
+      if (cleared) {
+        clearThreadSwitchCache();
+        await clearOutbox();
+      }
     };
     void syncWorkspace();
     const off = window.ogb?.workspaces?.onChanged?.(() => {
@@ -146,7 +150,7 @@ export function useTranscriptCacheBridge(
         sections: state.sections ?? [],
       });
       for (const bot of state.bots) {
-        if (!bot.threadId || bot.messages.length === 0) continue;
+        if (!bot.threadId || bot.awaitingThreadSnapshot || bot.messages.length === 0) continue;
         if (lastSavedRef.current.get(bot.threadId) === bot.messages) continue;
         lastSavedRef.current.set(bot.threadId, bot.messages);
         void transcriptCache.writeThread({

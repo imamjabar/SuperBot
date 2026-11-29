@@ -17,4 +17,11 @@ describe("JobViewFooter", () => {
     element.props.children.find((child) => child.type === "button")!.props.onClick!();
     expect(onBack).toHaveBeenCalledOnce();
   });
+
+  it("disables and marks busy while a thread switch is pending", () => {
+    const markup = renderToStaticMarkup(createElement(JobViewFooter, { onBackToMain: vi.fn(), pending: true }));
+    expect(markup).toMatch(/<button[^>]*disabled=""[^>]*aria-busy="true"/);
+    expect(markup).toContain("active:scale-[0.97]");
+    expect(markup).toContain("transition-transform");
+  });
 });

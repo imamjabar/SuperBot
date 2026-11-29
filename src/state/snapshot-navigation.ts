@@ -45,6 +45,7 @@ export function keepBotNavigation(previous: Bot | undefined, incoming: Bot, pres
     threadId: previous.threadId,
     tasks: keepNewTasks(previous.tasks, incoming.tasks, taskIdsAtStart),
     switchingTo: previous.switchingTo,
+    switchedFrom: previous.switchedFrom,
     awaitingThreadSnapshot: previous.awaitingThreadSnapshot,
     messages: previous.messages,
     hasMore: previous.hasMore,
