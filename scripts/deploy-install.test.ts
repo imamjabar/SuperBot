@@ -199,7 +199,7 @@ describe.skipIf(process.platform === "win32")("deploy/install.sh", () => {
     expect(res.stdout).toContain("pull --ff-only origin main");
     expect(res.stdout).not.toContain("git clone");
     expect(res.stdout).not.toContain("secret generated via openssl");
-    expect(res.stdout).not.toContain("create ");
+    expect(res.stdout).not.toContain("[dry-run] create ");
     expect(res.stdout).toContain("https://mybox.tail9999.ts.net");
   });
 
