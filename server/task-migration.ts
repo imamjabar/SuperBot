@@ -35,7 +35,7 @@ export function planTaskMigration(input: TaskMigrationInput): TaskMigrationChang
   for (const bot of input.bots) {
     const tasks = bot.tasks ?? [];
     const nonTasks = tasks.filter((task) => !isTaskThread(task));
-    const mainId = mainThread(nonTasks.length ? nonTasks : tasks, bot.threadId, bot.mainThreadChoice);
+    const mainId = mainThread(nonTasks.length ? nonTasks : tasks, bot.mainThreadChoice ?? bot.threadId);
 
     for (const task of tasks) {
       if (task.openedBy?.reportsBack) {

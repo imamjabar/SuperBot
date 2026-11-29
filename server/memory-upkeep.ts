@@ -15,6 +15,10 @@ import { recordMemoryChange } from "./memory-journal.ts";
 import { applyTidy, contradictionCandidates, contradictionPrompt, parseContradictions, planChanges, planTidy, type Contradiction } from "./memory-tidy.ts";
 import type { SideJobTextOptions } from "./side-jobs.ts";
 import { appendMemoryArchive, ARCHIVE_TOPIC, ensureWorkspace, listMemoryTopics, memoryDate, memoryEntry, memoryTopicIndex, readMemoryText, updateMemory, workspaceDir, writeMemoryFile, writeMemoryTopic } from "./workspace.ts";
+import { detectMemoryInjection, evaluateMemoryTrust, LOW_TRUST_TOPIC, recordBlockedMemoryDecision } from "./memory-trust.ts";
+import { runNearDuplicatePass } from "./memory-dedupe.ts";
+import { backgroundVectorIndexer, defaultMemoryEmbedder } from "./memory-embedder.ts";
+import type { TextEmbedder } from "./memory-vectors.ts";
 
 export { dreamConversations } from "./memory-dream.ts";
 

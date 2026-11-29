@@ -105,9 +105,9 @@ describe("the store side of waits", () => {
   it("hands the follow-up whose turn set the wait, and nothing when no record says", () => {
     host.followUp({ ...wait, followUp: "Deploy it.", setBy: "owner" });
     expect(enqueue.mock.lastCall![0]).toMatchObject({ eventSource: "wait", waitSetBy: "owner" });
-    cloudHost.followUp({ ...wait, followUp: "Deploy it.", setBy: "person" });
+    host.followUp({ ...wait, followUp: "Deploy it.", setBy: "person" });
     expect(enqueue.mock.lastCall![0]).toMatchObject({ eventSource: "wait", waitSetBy: "person" });
-    cloudHost.followUp({ ...wait, followUp: "Deploy it." });
+    host.followUp({ ...wait, followUp: "Deploy it." });
     expect(enqueue.mock.lastCall![0]).not.toHaveProperty("waitSetBy");
   });
 

@@ -3,7 +3,9 @@
 // one timer once a minute, so it missed 2–3 s stalls a probe saw; this does not. Numbers only, no names or content. A
 // minute whose longest delay the loop only waited through (loop-pause.ts) holds a sleep or a pause, counted apart.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { monitorEventLoopDelay, performance, type IntervalHistogram } from "node:perf_hooks";
+import { monitorEventLoopDelay, performance } from "node:perf_hooks";
+
+type IntervalHistogram = ReturnType<typeof monitorEventLoopDelay>;
 
 import { loopIdleMs, pausedNotStalled } from "./loop-pause.ts";
 

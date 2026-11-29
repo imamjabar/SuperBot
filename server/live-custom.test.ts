@@ -78,7 +78,7 @@ describe("createLiveSession on a custom endpoint", () => {
   it("sends the key as a bearer token, the model, and the client's tool list like OpenAI", async () => {
     const fetchImpl = okFetch();
     const endpoint = customLiveEndpoint(GATEWAY, "my-live")!;
-    const result = await createLiveSession({ key: " gw-secret ", endpoint, sdp: OFFER, bot: BOT, history: [], cloudHome: false, fetchImpl });
+    const result = await createLiveSession({ key: " gw-secret ", endpoint, sdp: OFFER, bot: BOT, history: [], fetchImpl });
     expect(result).toEqual({ sessionId: "live_9", sdp: "v=0 answer" });
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe("https://gateway.example.com/v1/live/sessions");
@@ -93,10 +93,10 @@ describe("createLiveSession on a custom endpoint", () => {
   it("names the custom endpoint in its errors", async () => {
     const endpoint = customLiveEndpoint(GATEWAY, undefined)!;
     const refuse = vi.fn(async () => new Response("{}", { status: 404 }));
-    await expect(createLiveSession({ key: "k", endpoint, sdp: OFFER, bot: BOT, history: [], cloudHome: false, fetchImpl: refuse }))
+    await expect(createLiveSession({ key: "k", endpoint, sdp: OFFER, bot: BOT, history: [], fetchImpl: refuse }))
       .rejects.toMatchObject({ status: 502, message: expect.stringContaining("custom endpoint") });
     expect(liveErrorMessage(401, undefined, "custom")).toMatch(/^The custom endpoint rejected the key/);
-    await expect(createLiveSession({ key: "", endpoint, sdp: OFFER, bot: BOT, history: [], cloudHome: false, fetchImpl: refuse }))
+    await expect(createLiveSession({ key: "", endpoint, sdp: OFFER, bot: BOT, history: [], fetchImpl: refuse }))
       .rejects.toMatchObject({ status: 409, message: LIVE_NEEDS_CUSTOM });
   });
 
@@ -118,7 +118,7 @@ describe("createLiveSession on a custom endpoint", () => {
     const other = await listen((req, res) => { reached.push(req); res.end("{}"); });
     const first = await listen((_req, res) => { res.writeHead(307, { location: `http://127.0.0.1:${other}/elsewhere` }).end(); });
     const endpoint = customLiveEndpoint(`http://127.0.0.1:${first}/v1`, "m")!;
-    await expect(createLiveSession({ key: "made-up-key", endpoint, sdp: OFFER, bot: BOT, history: [], cloudHome: false })).rejects.toMatchObject({ status: 502 });
+    await expect(createLiveSession({ key: "made-up-key", endpoint, sdp: OFFER, bot: BOT, history: [] })).rejects.toMatchObject({ status: 502 });
     expect(reached).toEqual([]);
   });
 });
