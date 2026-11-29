@@ -44,9 +44,9 @@ function OtherWay({ instance, open, onToggle }: { instance: InstanceInfo; open: 
 /** Every way to connect an AI, until one has answered a test message (`tested`, from useWelcomeAi): the recommended
  * one's own setup first, then the organization and every other AI. One that didn't answer says why, with Check again;
  * OpenCode's free model is only ever a backup. */
-export function ConnectAi({ tested, onConnected }: { tested: WelcomeAiNow | null; onConnected?: () => void }) {
+export function ConnectAi({ hosted = false, tested, onConnected }: { hosted?: boolean; tested: WelcomeAiNow | null; onConnected?: () => void }) {
   const { state, dispatch } = useStore();
-  const organisation = organisationSignIn(window.ogb);
+  const organisation = organisationSignIn(window.ogb, { hosted });
   const [failed, setFailed] = useState(false);
   const [checking, setChecking] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -156,7 +156,9 @@ export function ConnectAi({ tested, onConnected }: { tested: WelcomeAiNow | null
 }
 
 /** "Connect an AI": every way to connect one, over the first screen or the chat, until it is closed. */
-export function ConnectAiDialog({ tested, onClose }: { tested: WelcomeAiNow | null; onClose: () => void }) {
+export function ConnectAiDialog({ hosted = false, tested, onClose }: {
+  hosted?: boolean; tested: WelcomeAiNow | null; onChoose?: (instanceId: string) => void; onClose: () => void;
+}) {
   return (
     <div
       className="ui-scrim fixed inset-0 z-[60] flex items-center justify-center p-4"
@@ -184,7 +186,7 @@ export function ConnectAiDialog({ tested, onClose }: { tested: WelcomeAiNow | nu
         </div>
         <div className="ui-modal-divider shrink-0" />
         <div className="min-h-0 overflow-y-auto p-4 [scrollbar-width:thin]">
-          <ConnectAi tested={tested} onConnected={onClose} />
+          <ConnectAi hosted={hosted} tested={tested} onConnected={onClose} />
         </div>
       </div>
     </div>
