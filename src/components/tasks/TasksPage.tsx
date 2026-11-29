@@ -139,7 +139,7 @@ function TaskRow({
 
       <button
         type="button"
-        data-testid={`task-row-resolve-${task.threadId}`}
+        data-testid={`task-resolve-${task.threadId}`}
         disabled={pending}
         aria-busy={pending || undefined}
         onClick={(event) => {

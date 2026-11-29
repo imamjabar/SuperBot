@@ -108,7 +108,7 @@ describe("collection, Today filter, sorting, and counts", () => {
     makeTask("t-need", "Pick hotel", { task: true, activity: "waiting-on-you", updatedAt: NOW - 2 * HOUR }),
     makeTask("t-work-new", "Write memo", { task: true, busy: true, updatedAt: NOW - HOUR }),
     makeTask("t-res-today", "Today's summary", { task: true, resolvedAt: NOW - HOUR, updatedAt: NOW - HOUR }),
-    makeTask("t-res-old", "Last week's report", { task: true, resolvedAt: NOW - 5 * DAY, updatedAt: NOW - 5 * DAY }),
+    makeTask("t-res-old", "Last week's report", { task: true, createdAt: NOW - 6 * DAY, resolvedAt: NOW - 5 * DAY, updatedAt: NOW - 5 * DAY }),
     makeTask("t-archived", "Archived task", { task: true, archivedAt: NOW - HOUR, activity: "waiting-on-you" }),
   ]);
   const scout = makeBot("scout", "Scout", [

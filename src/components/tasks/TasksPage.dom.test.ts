@@ -114,6 +114,7 @@ beforeEach(() => {
       updatedAt: NOW - HOUR,
     }),
     makeTask("task-done-old", "Archive Q2 invoices", {
+      createdAt: NOW - 11 * DAY,
       resolvedAt: NOW - 10 * DAY,
       resolvedBy: "person",
       updatedAt: NOW - 10 * DAY,
@@ -216,7 +217,7 @@ describe("TasksPage", () => {
     flushSync(() => root.render(createElement(TasksPage)));
 
     flushSync(() => {
-      host.querySelector<HTMLButtonElement>('[data-testid="task-row-resolve-task-work"]')?.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="task-resolve-task-work"]')?.click();
     });
     await settle();
 
@@ -231,7 +232,7 @@ describe("TasksPage", () => {
 
     fetchMock.mockClear();
     flushSync(() => {
-      host.querySelector<HTMLButtonElement>('[data-testid="task-row-resolve-task-done-today"]')?.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="task-resolve-task-done-today"]')?.click();
     });
     await settle();
 
