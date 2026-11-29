@@ -1,3 +1,5 @@
+import { relayLink, serverFetch } from "./relay-server.ts";
+
 export const UPLOAD_ATTEMPTS = 2;
 export const UPLOAD_RING_MIN_BYTES = 7 * 1024 * 1024;
 export const UPLOAD_RING_DELAY_MS = 2_000;
@@ -138,7 +140,7 @@ function sendViaXhr(
 }
 
 async function sendViaFetch(url: string, options: UploadRequestOptions): Promise<SingleAttemptResult> {
-  const response = await fetch(url, {
+  const response = await serverFetch(url, {
     method: options.method ?? "POST",
     headers: options.headers,
     body: options.body as NonNullable<Parameters<typeof fetch>[1]>["body"],
@@ -166,7 +168,8 @@ export async function uploadJsonWithProgress<T>(
   url: string,
   options: UploadRequestOptions,
 ): Promise<T> {
-  const XhrCtor = getXhrConstructor();
+  // A relay link carries fetch requests only, so XHR progress is skipped while one is held.
+  const XhrCtor = relayLink() ? undefined : getXhrConstructor();
   for (let attempt = 0; attempt < UPLOAD_ATTEMPTS; attempt += 1) {
     if (attempt > 0) options.onProgress?.(0);
     let result: SingleAttemptResult;

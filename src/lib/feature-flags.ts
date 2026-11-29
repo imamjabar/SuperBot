@@ -78,6 +78,10 @@ export function skillsLibraryEnabled(config: FeatureFlagConfig | null | undefine
   return config?.features?.skillsLibrary === true;
 }
 
+export function llmThreadTitlesEnabled(config: FeatureFlagConfig | null | undefined): boolean {
+  return config?.features?.llmThreadTitles === true;
+}
+
 export function shareLearnedSkillsMode(config: FeatureFlagConfig | null | undefined): "off" | "ask" | "auto" {
   if (!skillsLibraryEnabled(config)) return "off";
   return config?.features?.shareLearnedSkills ?? "ask";

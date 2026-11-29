@@ -15,14 +15,15 @@ const { closeAppPreview, useAppPreview } = await import("./app-preview");
 const { publishedLink, usePageOpener, withPageOpen } = await import("./page-open");
 const { appInitial, rememberPublishedApps } = await import("./published-apps");
 
-const PAGE = "https://abcdefghijklmnopqrstuvwxyz.mausbot.page/";
+const PAGES = "https://pages.example.test";
+const PAGE = `${PAGES}/p/abcdefghijklmnopqrstuvwxyz/`;
 const STAND_IN: PublishedApp = { id: "netlify-mira-s1", source: "netlify", title: "Bakery order page", url: "http://127.0.0.1:4010/live/abc/", bot: { id: "mira", name: "Mira" }, publishedAt: 1, access: "netlify-team", canDelete: true };
 
 afterEach(() => { rememberPublishedApps([]); closeAppPreview(); opened.length = 0; store.ref = null; });
 
 describe("a link to something a bot put online", () => {
   it("is a Netlify site's own address, a published page, or an app in the loaded list, and nothing that only looks like one", () => {
-    for (const link of ["https://bright-bakery.netlify.app", "https://bright-bakery.netlify.app/menu?x=1#top", "https://6913a0c2e4b0a1000812f3aa--bright-bakery.netlify.app/", PAGE]) expect(publishedLink(link), link).not.toBeNull();
+    for (const link of ["https://bright-bakery.netlify.app", "https://bright-bakery.netlify.app/menu?x=1#top", "https://6913a0c2e4b0a1000812f3aa--bright-bakery.netlify.app/", PAGE]) expect(publishedLink(link, PAGES), link).not.toBeNull();
     for (const link of ["http://bright-bakery.netlify.app/", "https://netlify.app/", "https://app.netlify.com/projects/x", "https://bright-bakery.netlify.app.evil.test/", "https://evil.test/bright-bakery.netlify.app",
       "https://a.b.netlify.app/", "https://user:pw@bright-bakery.netlify.app/", "https://bright-bakery.netlify.app:8443/", "https://-x.netlify.app/", "https://example.com/", STAND_IN.url, "javascript:alert(1)", "", undefined, null]) {
       expect(publishedLink(link), String(link)).toBeNull();
@@ -42,11 +43,11 @@ describe("a link to something a bot put online", () => {
     const open = vi.fn();
     const click = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
     type Anchor = { href?: string; onClick?: (event: MouseEvent<HTMLElement>) => void };
-    withPageOpen<Anchor>("https://bright-bakery.netlify.app/", open, {}).onClick!(click as unknown as MouseEvent<HTMLElement>);
+    withPageOpen<Anchor>("https://bright-bakery.netlify.app/", open, {}, PAGES).onClick!(click as unknown as MouseEvent<HTMLElement>);
     expect(open).toHaveBeenCalledWith("https://bright-bakery.netlify.app/");
     expect(click.defaultPrevented).toBe(true);
     const plain: Anchor = { href: "https://example.com/" };
-    expect(withPageOpen("https://example.com/", open, plain)).toBe(plain);
+    expect(withPageOpen("https://example.com/", open, plain, PAGES)).toBe(plain);
   });
 
   it("uses the app's first letter or digit for its tile", () => {

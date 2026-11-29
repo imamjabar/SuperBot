@@ -2,6 +2,7 @@ import { isCitationAttachment, serializeCitation, type CitationAttachment } from
 import { randomUuid } from "./random-uuid.ts";
 import { FILE_MAX_BYTES } from "../../shared/upload-limits.ts";
 import { serverFetch } from "./relay-server.ts";
+import { uploadJsonWithProgress } from "./upload-progress.ts";
 export { dataContextFor, type DataContext, type DataViewContext } from "../../shared/data-context.ts";
 
 export type PasteAttachment = {
@@ -18,6 +19,10 @@ export type FileAttachment = {
   path: string;
   name: string;
   size: number;
+  uploading?: boolean;
+  uploadStartedAt?: number;
+  uploadProgress?: number;
+  uploadError?: string;
 };
 
 export type ImageAttachment = {
@@ -29,6 +34,9 @@ export type ImageAttachment = {
   mime: string;
   previewUrl?: string;
   uploading?: boolean;
+  uploadStartedAt?: number;
+  uploadProgress?: number;
+  uploadError?: string;
 };
 
 export type Attachment = PasteAttachment | FileAttachment | ImageAttachment | CitationAttachment;
@@ -292,39 +300,12 @@ const IMAGE_EXTENSION_BY_MIME: Readonly<Record<string, string>> = {
   "image/webp": ".webp",
 };
 
-const UPLOAD_ATTEMPTS = 2;
-
-function retryableUploadStatus(status: number): boolean {
-  return status === 408 || status === 425 || status === 429 || status >= 500;
-}
-
-async function uploadWithRetry<T>(url: string, init: RequestInit): Promise<T> {
-  for (let attempt = 0; attempt < UPLOAD_ATTEMPTS; attempt += 1) {
-    let response: Response;
-    try {
-      response = await serverFetch(url, init);
-    } catch (error) {
-      const aborted = typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
-      if (aborted || attempt === UPLOAD_ATTEMPTS - 1) throw error;
-      continue;
-    }
-    if (!response.ok) {
-      if (retryableUploadStatus(response.status) && attempt < UPLOAD_ATTEMPTS - 1) {
-        await response.body?.cancel().catch(() => undefined);
-        continue;
-      }
-      const detail = (await response.json().catch(() => ({ error: response.statusText }))) as { error?: string };
-      throw Object.assign(new Error(detail.error ?? "upload failed"), { status: response.status });
-    }
-    try {
-      return await response.json() as T;
-    } catch (error) {
-      if (attempt === UPLOAD_ATTEMPTS - 1) {
-        throw new Error("upload returned an invalid response", { cause: error });
-      }
-    }
-  }
-  throw new Error("upload failed");
+function uploadWithRetry<T>(
+  url: string,
+  init: { method?: string; headers?: Record<string, string>; body: Blob | Uint8Array; signal?: AbortSignal },
+  onProgress?: (percent: number) => void,
+): Promise<T> {
+  return uploadJsonWithProgress<T>(url, { ...init, onProgress });
 }
 
 function canonicalImageName(originalName: string, path: string, mime: string): string {
@@ -354,12 +335,41 @@ export function optimisticImageAttachment(file: File): ImageAttachment | null {
     mime,
     ...(previewUrl ? { previewUrl } : {}),
     uploading: true,
+    uploadStartedAt: Date.now(),
+    uploadProgress: 0,
+  };
+}
+
+function fileMime(file: File, anyType: boolean): string | undefined {
+  const declared = file.type.split(";", 1)[0]!.trim().toLowerCase();
+  const extension = file.name.split(".").at(-1)?.toLowerCase() ?? "";
+  const video = ACCEPTED_VIDEO_MIMES.has(declared) ? declared : VIDEO_MIMES_BY_EXTENSION[extension];
+  return documentMime(file) ??
+    (ACCEPTED_AUDIO_MIMES.has(declared) ? declared : AUDIO_MIMES_BY_EXTENSION[extension]) ??
+    ARCHIVE_MIMES_BY_EXTENSION[extension] ??
+    (file.size <= FILE_MAX_BYTES ? video : undefined) ??
+    (anyType ? declared || "application/octet-stream" : undefined);
+}
+
+export function optimisticFileAttachment(file: File): FileAttachment | null {
+  if (!fileMime(file, false)) return null;
+  if (file.size > FILE_MAX_BYTES) throw new AttachError(file.name, FILE_MAX_BYTES);
+  return {
+    kind: "file",
+    id: newId(),
+    path: "",
+    name: file.name || "file",
+    size: file.size,
+    uploading: true,
+    uploadStartedAt: Date.now(),
+    uploadProgress: 0,
   };
 }
 
 export async function imageAttachmentFromFile(
   file: File,
   optimistic?: Pick<ImageAttachment, "id" | "previewUrl">,
+  options?: { onProgress?: (percent: number) => void; signal?: AbortSignal },
 ): Promise<ImageAttachment | null> {
   if (!isImageFile(file)) return null;
   if (file.size > IMAGE_MAX_BYTES) throw new AttachError(file.name, IMAGE_MAX_BYTES);
@@ -371,7 +381,9 @@ export async function imageAttachmentFromFile(
       method: "POST",
       headers: { "content-type": file.type },
       body: bytes,
+      signal: options?.signal,
     },
+    options?.onProgress,
   );
   return {
     kind: "image",
@@ -385,16 +397,13 @@ export async function imageAttachmentFromFile(
 }
 
 /** Copied into the private store so the companion route never sees an arbitrary Finder path.
- * `anyType` sends a file of any other type, which the server keeps as a plain download. */
-export async function fileAttachmentFromFile(file: File, anyType = false): Promise<FileAttachment | null> {
-  const declared = file.type.split(";", 1)[0]!.trim().toLowerCase();
-  const extension = file.name.split(".").at(-1)?.toLowerCase() ?? "";
-  const video = ACCEPTED_VIDEO_MIMES.has(declared) ? declared : VIDEO_MIMES_BY_EXTENSION[extension];
-  const mime = documentMime(file) ??
-    (ACCEPTED_AUDIO_MIMES.has(declared) ? declared : AUDIO_MIMES_BY_EXTENSION[extension]) ??
-    ARCHIVE_MIMES_BY_EXTENSION[extension] ??
-    (file.size <= FILE_MAX_BYTES ? video : undefined) ??
-    (anyType ? declared || "application/octet-stream" : undefined);
+ * `options.anyType` sends a file of any other type, which the server keeps as a plain download. */
+export async function fileAttachmentFromFile(
+  file: File,
+  optimistic?: Pick<FileAttachment, "id">,
+  options?: { onProgress?: (percent: number) => void; signal?: AbortSignal; anyType?: boolean },
+): Promise<FileAttachment | null> {
+  const mime = fileMime(file, options?.anyType ?? false);
   if (!mime) return null;
   if (file.size > FILE_MAX_BYTES) throw new AttachError(file.name, FILE_MAX_BYTES);
   const uploadId = newUploadId();
@@ -404,9 +413,17 @@ export async function fileAttachmentFromFile(file: File, anyType = false): Promi
       method: "POST",
       headers: { "content-type": mime },
       body: file,
+      signal: options?.signal,
     },
+    options?.onProgress,
   );
-  return fileAttachment(saved.name || file.name, saved.path, saved.bytes);
+  return {
+    kind: "file",
+    id: optimistic?.id ?? newId(),
+    path: saved.path,
+    name: saved.name || file.name,
+    size: saved.bytes,
+  };
 }
 
 export function pasteAttachment(text: string): PasteAttachment {
@@ -817,7 +834,7 @@ export async function intakeFiles<T extends DroppedFile & { type: string }>(
   const files = _files.filter((file) => !overflow.has(file) || inPlace.has(file));
   const uploadFile = _opts.uploadFile ?? (async (file: T, anyType?: boolean) => {
     if (!file.arrayBuffer) return null;
-    return fileAttachmentFromFile(file as unknown as File, anyType);
+    return fileAttachmentFromFile(file as unknown as File, undefined, { anyType: anyType ?? false });
   });
   const failed = (file: T, err: unknown): { uploadError: AttachProblem; uploadErrorText: string } => ({
     uploadError: err instanceof AttachError ? err.problem
