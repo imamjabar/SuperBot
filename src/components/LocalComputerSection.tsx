@@ -644,7 +644,7 @@ export function LocalVmIdleTimeoutSetting({
   );
 }
 
-export function LocalComputerSection({ simple = false }: { simple?: boolean } = {}) {
+export function LocalComputerSection({ simple = false }: { simple?: boolean }) {
   const { state } = useStore();
   const { capabilities } = useDesktopCapabilities();
   const [status, setStatus] = useState<Status | null>(null);

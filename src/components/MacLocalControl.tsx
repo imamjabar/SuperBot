@@ -5,7 +5,7 @@ import { macCuaPermissionMessage, missingMacCuaPermissions } from "@/lib/mac-cua
 import { MacCuaRecoveryActions } from "./MacCuaRecoveryActions";
 import { t } from "@/lib/i18n";
 
-export function MacLocalControl({ simple = false }: { simple?: boolean } = {}) {
+export function MacLocalControl({ simple = false }: { simple?: boolean }) {
   const { capabilities } = useDesktopCapabilities();
   const reason = capabilities.localComputer.available ? null : capabilities.localComputer.message;
   const permissionMessage = macCuaPermissionMessage(missingMacCuaPermissions(reason));
