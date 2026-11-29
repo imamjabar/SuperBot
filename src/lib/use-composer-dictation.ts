@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDesktopCapabilities } from "@/components/DesktopCapabilities";
 import { withOpenSettings } from "@/components/OpenSystemSettings";
-import { useStore } from "@/state/store";
+import { useStoreSelector } from "@/state/store-select";
 import { getDictationEngineChoice, useDictationPrefs } from "./dictation-prefs";
 import { t } from "./i18n";
-import { fishSpeech, type SpeechPhase } from "./fish-speech";
+import type { SpeechPhase } from "./fish-speech";
 import {
   consumeWhisperNotice,
   effectiveDictationEngine,
   isPlainBrowserHost,
   listensHere,
+  recordsClips,
   setServerWhisperAvailable,
   speechBridge,
   useServerWhisperForSession,
   whisperListeningReady,
 } from "./speech";
 import { webSpeech } from "./web-speech";
-import { whisperSpeech } from "./whisper-speech";
 
 export function useComposerDictation({ draftId, text, onText }: {
   draftId: string;
@@ -24,7 +24,7 @@ export function useComposerDictation({ draftId, text, onText }: {
   onText: (text: string) => void;
 }) {
   const { capabilities } = useDesktopCapabilities();
-  const config = useStore().state.config;
+  const config = useStoreSelector((state) => state.config);
   useDictationPrefs();
   const hasWhisper = whisperListeningReady(config);
   setServerWhisperAvailable(hasWhisper);
@@ -45,7 +45,7 @@ export function useComposerDictation({ draftId, text, onText }: {
   draft.current = { id: draftId, text };
   const session = useRef({ draftId: "", base: "" });
   const cancelSessionRef = useRef<(() => void) | null>(null);
-  // Upload bridges (Fish Audio and Whisper) hear the clip only at its end, so finishing must upload it.
+  // Clip bridges (Fish Audio, DeepSeek, Whisper) hear the clip only at its end, so finishing must upload it.
   const finishSessionRef = useRef<(() => void) | null>(null);
   const stop = useCallback(() => {
     cancelSessionRef.current?.();
@@ -70,6 +70,7 @@ export function useComposerDictation({ draftId, text, onText }: {
 
   useEffect(() => {
     if (!recording) return;
+    // Chosen once per recording, so a voice change mid-recording cannot stop or insert through another bridge.
     const bridge = speechBridge(configRef.current);
     if (!bridge || session.current.draftId !== draftId) {
       setRecording(false);
@@ -97,8 +98,7 @@ export function useComposerDictation({ draftId, text, onText }: {
       setLevelSource(null);
     };
     cancelSessionRef.current = cancelSession;
-    const isUploadBridge = bridge === fishSpeech || bridge === whisperSpeech;
-    finishSessionRef.current = isUploadBridge ? () => void bridge.speechFinish?.() : null;
+    finishSessionRef.current = recordsClips(bridge) ? () => void bridge.speechFinish?.() : null;
     const offPhase =
       "onSpeechPhase" in bridge && typeof bridge.onSpeechPhase === "function"
         ? bridge.onSpeechPhase((phase: SpeechPhase) => {
@@ -145,7 +145,8 @@ export function useComposerDictation({ draftId, text, onText }: {
       } else if (code === 1) {
         // A refused permission comes with a way to the pane that grants it.
         setSpeechError(message ?? (reason === "speech-not-authorized" ? withOpenSettings(t("composer.dictation.permission"), "speech")
-          : t(reason === "dictation-disabled" ? "composer.dictation.disabled" : "composer.dictation.failed")));
+          : t(reason === "dictation-disabled" ? "composer.dictation.disabled"
+            : reason === "speech-language-missing" ? "composer.dictation.languageMissing" : "composer.dictation.failed")));
       }
     });
     void bridge.speechStart().catch(() => {

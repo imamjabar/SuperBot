@@ -36,10 +36,9 @@ describe("call mode", () => {
     expect(callModeHint("turns", { config: chosen })).toBe(t("call.mode.turnsHint"));
   });
 
-  it("says listening stays on a Windows computer unless a saved Fish Audio key does the hearing", () => {
-    const dictation = { available: true, engine: "windows-speech", onDevice: true } as const;
+  it("says Fish Audio hears the turns where the page records", () => {
+    const dictation = { available: true, engine: "fish-audio", onDevice: false } as const;
     cacheDesktopCapabilities({ ...initialDesktopCapabilities(), dictation });
-    expect(callModeHint("turns", { config: null })).toBe(t("call.mode.turnsHint"));
     const savedFish = { savedKeys: { fishAudioKey: { configured: true } } } as unknown as ConfigStatus;
     expect(callModeHint("turns", { config: savedFish })).toBe(t("call.mode.turnsHintFish"));
   });

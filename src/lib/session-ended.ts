@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { readSessionState } from "./session";
+import { forgetSharedSession } from "./session-reuse";
 import { clearTranscriptCache } from "./transcript-cache";
 import { clearOutbox } from "./outbox";
 import { clearThreadSwitchCache } from "@/state/thread-switch-cache";
@@ -13,6 +14,7 @@ const listeners = new Set<() => void>();
 
 /** A request was refused (401/403): asks the server once whether this device is still signed in. */
 export function noteRefusedRequest(): void {
+  forgetSharedSession();
   if (ended || checking) return;
   checking = readSessionState().then((state) => {
     if (state.kind !== "unauthenticated") return;
