@@ -1879,6 +1879,7 @@
   "composer.dictation.disabled": "시스템 설정 → 키보드에서 받아쓰기를 켠 뒤 다시 시도하세요.",
   "composer.dictation.failed": "받아쓰기를 시작하지 못했어요. 다시 시도하세요.",
   "composer.dictation.unavailable": "이 빌드에서는 받아쓰기를 쓸 수 없어요.",
+  "composer.dictation.browserPermission": "브라우저에서 이 사이트의 마이크 접근을 허용한 뒤 다시 시도하세요.",
   "composer.dictation.start": "받아쓰기 시작",
   "composer.dictation.stop": "받아쓰기 중지",
   "composer.dictation.stopHint": "받아쓰기 중지(Esc)",

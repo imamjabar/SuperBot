@@ -359,13 +359,14 @@ function browserSwitch(rendered: ReturnType<typeof render>) {
 }
 
 describe("Where the bot works", () => {
-  it("offers six places in a 3-column grid with plain names", () => {
+  it("offers five places in a 3-column grid with plain names, Cloud desktop only while it is the choice", () => {
     const rendered = render(makeBot());
     const card = rendered.nodes.find((node) => node.props["data-testid"] === "where-works")!;
     expect(rendered.html).toContain("Where Scout works");
     expect(nodes(card.props.children).find((node) => node.props.role === "group")!.props.className).toContain("grid-cols-3");
-    expect(grid(rendered).map((node) => text(node.props.children))).toEqual(["Auto", "Cloud desktop", "Private desktop", "This Mac", "Browser", "Off"]);
+    expect(grid(rendered).map((node) => text(node.props.children))).toEqual(["Auto", "Private desktop", "This Mac", "Browser", "Off"]);
     expect(placeLine(rendered)).toBe("Uses the built-in browser, a private desktop on this computer, or this computer's screen, whichever the task needs.");
+    expect(grid(render(makeBot({ computer: "cloud" }))).map((node) => text(node.props.children))).toContain("Cloud desktop");
   });
 
   it("says This PC off a Mac, and never names a Local VM in Auto's line there", () => {
@@ -377,12 +378,12 @@ describe("Where the bot works", () => {
 
   it("leaves This Mac out on another server's page, where this computer can never be a bot's place", () => {
     fixture.localComputer = { available: false, support: "unsupported", enabled: false, status: "unavailable", reasonCode: "remote-server" };
-    expect(grid(render(makeBot())).map((node) => text(node.props.children))).toEqual(["Auto", "Cloud desktop", "Private desktop", "Browser", "Off"]);
+    expect(grid(render(makeBot())).map((node) => text(node.props.children))).toEqual(["Auto", "Private desktop", "Browser", "Off"]);
   });
 
   it("J11: the Advanced cards and the Simple grid name the same problem in the same words", () => {
     fixture.instances = [{ ...engine(), displayName: "Plain", capabilities: { computerMcp: false, browserMcp: true } } as InstanceInfo];
-    const simple = render(makeBot());
+    const simple = render(makeBot({ computer: "cloud" }));
     const tile = grid(simple).find((node) => text(node.props.children).startsWith("Cloud desktop"))!;
     expect(tile.props.disabled).toBe(true);
     expect(text(tile.props.children)).toBe("Cloud desktopNot with this model");
@@ -391,7 +392,7 @@ describe("Where the bot works", () => {
     fixture.advanced = true;
     fixture.values = [];
     phaseIndex = -1;
-    const advanced = render(makeBot());
+    const advanced = render(makeBot({ computer: "cloud" }));
     const group = advanced.nodes.find((node) => node.props.role === "group" && node.props["aria-label"] === "Computer destination")!;
     const card = nodes(group.props.children).filter((node) => node.type === "button")[1]!;
     expect(card.props.disabled).toBe(true);
@@ -454,7 +455,6 @@ describe("Where the bot works", () => {
   it("dispatches exactly what the Advanced picker dispatches for each place", () => {
     const expected = [
       { computer: null },
-      { computer: "cloud" },
       { computer: "vm" },
       { computer: "local" },
       { computer: "browser", browser: true },
@@ -466,7 +466,7 @@ describe("Where the bot works", () => {
         fixture.advanced = advanced;
         fixture.values = [];
         fixture.dispatch = vi.fn();
-        const start = makeBot({ computer: patch.computer === "off" ? "cloud" : "off" });
+        const start = makeBot({ computer: patch.computer === "off" ? "vm" : "off" });
         const rendered = render(start);
         const group = rendered.nodes.find((node) => node.props.role === "group" && node.props["aria-label"] === "Computer destination")!;
         const option = nodes(group.props.children).filter((node) => node.type === "button")[index]!;

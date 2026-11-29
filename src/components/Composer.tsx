@@ -74,8 +74,6 @@ import { lazyComponent } from "./lazy-component";
 const ApprovalModeSelector = lazyComponent(async () => (await import("./ApprovalModeSelector")).ApprovalModeSelector);
 const PendingApprovalActions = lazyComponent(async () => (await import("./PendingApproval")).PendingApprovalActions);
 const PendingApprovalPanel = lazyComponent(async () => (await import("./PendingApproval")).PendingApprovalPanel);
-import { CallButton } from "./CallView";
-import { GroupCallButton } from "./GroupCallButton";
 import { ApprovalChip, ComposerPlusMenu, GoalToggle, TeachTaskButton } from "./ComposerPlusMenu";
 import { PhonePlus } from "./PhonePlus";
 import { useThreadApproval } from "./thread-approval";
@@ -525,9 +523,8 @@ export function Composer({
   const callTarget = group?.id ?? bot?.id;
   const calling = callTarget !== undefined && (onCall === callTarget || (isLiveCallRunning(media.phase) && media.botId === callTarget));
   const stoppable = busy || Boolean(!group && bot?.waitingForTeammates);
-  // Simple mode's round button is the call, Send while there is text, and Stop while the bot works.
+  // Simple mode's round button is Send while there is text and Stop while the bot works.
   const stopInSlot = simpleDock && stoppable && !locked && !hasContent && !calling;
-  const callShown = !simpleDock || (!hasContent && !stopInSlot);
   const slot = slotColors(bot?.color, Boolean(group));
   const steersNow = Boolean(group && canSteer);
   const sendNames = sendLabels({ simple: !advanced, busy: Boolean(group && busy), canSteer: steersNow, name: busyName, sendLabel });
@@ -789,7 +786,6 @@ export function Composer({
               goal={goal}
               teach={canLearn ? teachTask : undefined}
               approval={approvalChoice && modeBot && { name: modeBot.name, choice: approvalChoice }}
-              callBotId={bot && !group ? bot.id : undefined}
               place={modeBot && !remoteClient && advanced ? {
                 bot: modeBot,
                 task: composerTask,
@@ -965,8 +961,6 @@ export function Composer({
             <Mic size={16} strokeWidth={1.75} absoluteStrokeWidth className="[&_rect]:fill-current" />
           </button>
         )}
-        {callShown && bot && !group && <CallButton bot={bot} placement="composer" fill={advanced || singleRow ? undefined : slot.fill} ink={slot.ink} inverse={singleRow} />}
-        {callShown && group && !advanced && <GroupCallButton group={group} members={members ?? []} placement="composer" fill={slot.fill} ink={slot.ink} />}
         {hasContent && !locked && (
           <ComposerSendButton compact={simpleDock} waits={Boolean(group && busy && !canSteer)} label={sendNames.label} title={sendNames.title} look={slot.button}
             disabled={attachmentPending} onSend={() => send()} />

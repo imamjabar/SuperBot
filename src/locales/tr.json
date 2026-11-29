@@ -1565,6 +1565,7 @@
   "composer.dictation.disabled": "Sistem Ayarları → Klavye bölümünden Dikte'yi açın ve ardından tekrar deneyin.",
   "composer.dictation.failed": "Dikte başlatılamadı. Tekrar deneyin.",
   "composer.dictation.unavailable": "Dikte bu derlemede kullanılamıyor.",
+  "composer.dictation.browserPermission": "Tarayıcında bu site için mikrofon erişimine izin ver, sonra tekrar dene.",
   "composer.dictation.start": "Dikteyi başlat",
   "composer.dictation.stop": "Dikteyi durdur",
   "composer.dictation.stopHint": "Dikteyi durdur (Esc)",

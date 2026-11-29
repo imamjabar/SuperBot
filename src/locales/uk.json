@@ -855,6 +855,7 @@
   "composer.error.clipboardImage": "Не вдалося прочитати зображення з буфера обміну. Спробуйте прикріпити файл зображення.",
   "composer.dictation.macOnly": "Диктування поки що доступне лише на macOS.",
   "composer.dictation.unavailable": "Диктування недоступне в цій збірці.",
+  "composer.dictation.browserPermission": "Дозвольте цьому сайту доступ до мікрофона в браузері й спробуйте ще раз.",
   "composer.dictation.start": "Почати диктування",
   "composer.dictation.stop": "Зупинити диктування",
   "composer.dictation.stopHint": "Зупинити диктування (Esc)",

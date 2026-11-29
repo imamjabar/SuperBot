@@ -1,10 +1,12 @@
 import type { ConfigStatus } from "@/state/store";
 import { desktopCapabilitiesNow } from "./desktop";
 import { fishSpeech, type SpeechBridge } from "./fish-speech";
+import { webSpeech } from "./web-speech";
 
-/** The speech bridge this computer listens through: the page's own Fish Audio listener, or the desktop app's helper. */
+/** The speech bridge this computer listens through: the page's own Fish Audio or browser listener, or the desktop app's helper. */
 export function speechBridge(): SpeechBridge | Window["ogb"] {
-  return desktopCapabilitiesNow().dictation.engine === "fish-audio" ? fishSpeech : globalThis.window?.ogb;
+  const { engine } = desktopCapabilitiesNow().dictation;
+  return engine === "fish-audio" ? fishSpeech : engine === "web-speech" ? webSpeech : globalThis.window?.ogb;
 }
 
 export function fishListeningReady(config: ConfigStatus | null | undefined): boolean {

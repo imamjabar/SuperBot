@@ -696,6 +696,7 @@
   "composer.error.clipboardImage": "Impossible de lire l'image du presse-papiers. Joignez plutôt le fichier image.",
   "composer.dictation.macOnly": "La dictée n'est disponible que sur macOS pour l'instant.",
   "composer.dictation.unavailable": "La dictée n'est pas disponible dans cette version.",
+  "composer.dictation.browserPermission": "Autorisez l'accès au micro pour ce site dans votre navigateur, puis réessayez.",
   "composer.dictation.start": "Démarrer la dictée",
   "composer.dictation.stop": "Arrêter la dictée",
   "composer.dictation.stopHint": "Arrêter la dictée (Échap)",

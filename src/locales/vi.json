@@ -1565,6 +1565,7 @@
   "composer.dictation.disabled": "Bật Đọc chính tả trong Cài đặt hệ thống → Bàn phím, rồi thử lại.",
   "composer.dictation.failed": "Không thể bắt đầu đọc chính tả. Vui lòng thử lại.",
   "composer.dictation.unavailable": "Đọc chính tả không khả dụng trong bản dựng này.",
+  "composer.dictation.browserPermission": "Cho phép trang này dùng micrô trong trình duyệt rồi thử lại.",
   "composer.dictation.start": "Bắt đầu đọc chính tả",
   "composer.dictation.stop": "Dừng đọc chính tả",
   "composer.dictation.stopHint": "Dừng đọc chính tả (Esc)",

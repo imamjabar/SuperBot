@@ -2070,6 +2070,7 @@
   "composer.dictation.disabled": "Aktifkan Dikte di Setelan Sistem → Papan Ketik, lalu coba lagi.",
   "composer.dictation.failed": "Dikte tidak dapat dimulai. Coba lagi.",
   "composer.dictation.unavailable": "Dikte tidak tersedia di build ini.",
+  "composer.dictation.browserPermission": "Izinkan akses mikrofon untuk situs ini di browser, lalu coba lagi.",
   "composer.dictation.start": "Mulai dikte",
   "composer.dictation.stop": "Hentikan dikte",
   "composer.dictation.stopHint": "Hentikan dikte (Esc)",

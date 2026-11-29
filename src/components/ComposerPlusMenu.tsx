@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AudioLines, Camera, Check, GraduationCap, Image, ListChecks, Paperclip, Phone, Plus, Target, X } from "lucide-react";
+import { Camera, Check, GraduationCap, Image, ListChecks, Paperclip, Plus, Target, X } from "lucide-react";
 import { approvalModeFor } from "../../shared/approval-mode";
 import {
   approvalModeOptions,
@@ -9,18 +9,9 @@ import {
   simpleApprovalName,
 } from "@/lib/approval-mode-options";
 import { useAdvancedMode } from "@/lib/interface-mode";
-import { CALL_MODES, effectiveCallMode, useCallMode } from "@/lib/call-mode";
-import { callCapabilityHelp } from "@/lib/call-capability";
-import { fishListeningReady, listensHere, speechBridge } from "@/lib/speech";
-import { requestCallStart } from "@/lib/call-start-request";
-import { useOnCall } from "@/lib/call";
-import { isLiveCallRunning, useLiveMedia } from "@/lib/live-call-media";
-import { useStore } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { TOUCH_DEVICE, useMediaQuery } from "@/lib/use-media-query";
-import { useDesktopCapabilities } from "./DesktopCapabilities";
-import { liveLineHeldElsewhere } from "@/lib/live-call-media";
 import { useMenuMotion } from "./MenuMotion";
 import { nextMenuIndex, SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
 import type { ApprovalChoice } from "./thread-approval";
@@ -166,10 +157,10 @@ export function ApprovalChip({ choice, quiet = false }: { choice: ApprovalChoice
 
 /**
  * The composer's round +: attach files, Work until done (Finish together in a group) and Teach a task. A phone's + also
- * holds what its narrow composer has no room for: the thread's approval level, the call mode and where the bot works,
- * each running the handler its Advanced button runs. With attaching the only choice, the + opens the file picker.
+ * holds what its narrow composer has no room for: the thread's approval level and where the bot works, each running the
+ * handler its Advanced button runs. With attaching the only choice, the + opens the file picker.
  */
-export function ComposerPlusMenu({ onAttach, onAttachPhotos, onAttachCamera, goal, teach, approval, callBotId, extraItems = [], circle = false }: {
+export function ComposerPlusMenu({ onAttach, onAttachPhotos, onAttachCamera, goal, teach, approval, extraItems = [], circle = false }: {
   onAttach: () => void;
   onAttachPhotos?: () => void;
   onAttachCamera?: () => void;
@@ -181,20 +172,7 @@ export function ComposerPlusMenu({ onAttach, onAttachPhotos, onAttachCamera, goa
   circle?: boolean;
   goal?: { on: boolean; onToggle: () => void; solo?: boolean };
   approval?: { name: string; choice: ApprovalChoice };
-  /** The bot whose call button the call mode starts, as that button's own mode menu did. */
-  callBotId?: string;
 }) {
-  const { capabilities, ready } = useDesktopCapabilities();
-  const { state } = useStore();
-  const storedMode = useCallMode();
-  const onCall = useOnCall();
-  const media = useLiveMedia();
-  const turnsHere = !ready || listensHere(capabilities, state.config);
-  const callMode = effectiveCallMode(storedMode, { turnsHere, canLive: true });
-  const turnsHelp = turnsHere ? null : callCapabilityHelp(capabilities, Boolean(speechBridge()?.speechStart), fishListeningReady(state.config));
-  // As the call button, which hides while Live is the mode and its line is held on another device.
-  const lineHeldElsewhere = callMode === "live" && liveLineHeldElsewhere(media, state.liveCall);
-  const calling = callBotId !== undefined && (onCall === callBotId || isLiveCallRunning(media.phase) || lineHeldElsewhere);
   const simple = !useAdvancedMode();
   const touch = useMediaQuery(TOUCH_DEVICE);
   const items: SidebarMenuItem[] = [
@@ -212,21 +190,6 @@ export function ComposerPlusMenu({ onAttach, onAttachPhotos, onAttachCamera, goa
     ...(teach ? [{ key: "teach", label: t("composer.teachTask"), icon: <GraduationCap size={16} />, onSelect: teach } satisfies SidebarMenuItem] : []),
     ...extraItems,
     ...(approval ? [approvalItem(approval.name, approval.choice, simple)] : []),
-    ...(callBotId === undefined ? [] : CALL_MODES.map((entry, index): SidebarMenuItem => {
-      const unavailable = entry.id === "turns" ? turnsHelp : null;
-      return {
-        key: `call:${entry.id}`,
-        heading: index === 0 ? t("call.mode.menu") : undefined,
-        separatorBefore: index === 0,
-        label: t(entry.label),
-        // Only a reason it can't be used: the modes' long hints would make the + menu a page.
-        note: unavailable ? `${unavailable.label}. ${unavailable.reason}` : undefined,
-        icon: entry.id === "live" ? <Phone size={16} /> : <AudioLines size={16} />,
-        trailing: callMode === entry.id ? check : undefined,
-        disabled: calling || Boolean(unavailable),
-        onSelect: () => requestCallStart(callBotId, entry.id),
-      };
-    })),
   ];
   const trigger = (open: boolean) => circle ? (
     <span

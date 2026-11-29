@@ -23,7 +23,6 @@ vi.mock("@/lib/use-slash-skills", () => ({
   useSlashSkills: (_botId: string | undefined, _threadId: string, active: boolean) =>
     active ? [{ name: "standup", description: "Writes the weekly standup note." }] : [],
 }));
-vi.mock("./CallView", () => ({ CallButton: () => null }));
 
 import { Composer } from "./Composer";
 

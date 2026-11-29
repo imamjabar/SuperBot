@@ -1955,6 +1955,7 @@
   "composer.dictation.disabled": "请在系统设置 → 键盘中打开听写，然后重试。",
   "composer.dictation.failed": "听写无法启动，请重试。",
   "composer.dictation.unavailable": "此版本不支持听写。",
+  "composer.dictation.browserPermission": "请在浏览器中允许此网站使用麦克风，然后再试一次。",
   "composer.dictation.start": "开始听写",
   "composer.dictation.stop": "停止听写",
   "composer.dictation.stopHint": "停止听写（Esc）",

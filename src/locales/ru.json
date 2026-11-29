@@ -1745,6 +1745,7 @@
   "composer.dictation.disabled": "Включите диктовку в Системных настройках → Клавиатура и попробуйте снова.",
   "composer.dictation.failed": "Диктовка не запустилась. Попробуйте снова.",
   "composer.dictation.unavailable": "Диктовка недоступна в этой сборке.",
+  "composer.dictation.browserPermission": "Разрешите этому сайту доступ к микрофону в браузере и попробуйте ещё раз.",
   "composer.dictation.start": "Начать диктовку",
   "composer.dictation.stop": "Остановить диктовку",
   "composer.dictation.stopHint": "Остановить диктовку (Esc)",
