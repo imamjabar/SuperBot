@@ -23,6 +23,7 @@ import { madeThread, sawThread } from "../thread-presence.ts";
 import { refusalBody, userError } from "../user-errors.ts";
 import type { ServerErrorBody } from "../../shared/server-text.ts";
 import { readThreadNotifications, type NotificationListed } from "./notifications.ts";
+import { newChatRefused, type MainChat } from "../front-desk.ts";
 
 type HostedModels = NonNullable<ReturnType<typeof hostedModelPolicy>>;
 
@@ -48,6 +49,8 @@ export interface TaskRouteDeps {
   titleRegenerations: Pick<Set<string>, "has" | "add" | "delete">;
   directTurnGenerationByThread: ReadonlyMap<string, string>;
   actorKey(auth: RequestAuth & { kind: "session" }): string;
+  /** The bot's one chat with the person, who never opens another. */
+  mainChat(botId: string): MainChat | undefined;
   cloudOwnerSession(auth: RequestAuth): boolean;
   cloudThreadRefusal(auth: RequestAuth, threadId: string): string | null;
   sharedWorkspaceFullAccessEnabled(): boolean;
@@ -208,6 +211,8 @@ export function createTaskRoutes(deps: TaskRouteDeps): RouteHandler & { deleteTa
         }
         if (bot.approvalGrant) return json(res, 409, { error: "the bot's approval mode is still being confirmed" });
       }
+      const main = (auth.kind === "session" || DESKTOP_MANAGED) ? deps.mainChat(bot.id) : undefined;
+      if (main) return json(res, 409, newChatRefused(main));
       if (phoneSecretSubmissions.hasBot(bot.id)) {
         return json(res, 409, { error: "this bot is securely saving a credential — try again when it finishes" });
       }

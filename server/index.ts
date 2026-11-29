@@ -12172,7 +12172,7 @@ ROUTES.push(createChannelRoutes({
 const taskRoutes = createTaskRoutes({
   store, threadRead: teamMessages.seen, modelSwitched: noTerminal.modelSwitched,
   cloudHome: Boolean(CLOUD_HOME),
-  desktopManaged: DESKTOP_MANAGED,
+  desktopManaged: DESKTOP_MANAGED, mainChat: personMainChat,
   hostedWorkspace: HOSTED_WORKSPACE,
   hostedFullAccessRefusal: HOSTED_FULL_ACCESS_REFUSAL,
   hostedModels,
