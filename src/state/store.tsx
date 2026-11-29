@@ -2233,7 +2233,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Pin before any await or optimistic state change.
       action = pinBotThreadAction(action, stateRef.current.bots);
       if (action.type === "switchTask" && !action.whole) {
-        const currentBot = stateRef.current.bots.find((candidate) => candidate.id === action.botId);
+        const { botId } = action, currentBot = stateRef.current.bots.find((candidate) => candidate.id === botId);
         if (currentBot && currentBot.threadId !== action.threadId) {
           rememberThread(currentBot);
           const optimistic = action.optimistic ?? recallThread(action.threadId);
@@ -2241,7 +2241,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
       if (action.type === "taskSwitched") {
-        const currentBot = stateRef.current.bots.find((candidate) => candidate.id === action.bot.id);
+        const switchedBotId = action.bot.id, currentBot = stateRef.current.bots.find((candidate) => candidate.id === switchedBotId);
         if (currentBot && currentBot.threadId !== action.bot.threadId) rememberThread(currentBot);
         action = { ...action, bot: withTaskWrites(action.bot) as Bot };
       }
