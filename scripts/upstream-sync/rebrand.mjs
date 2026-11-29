@@ -88,6 +88,7 @@ function rewrite(rel, text) {
       .join("\n");
   }
   out = out.replace(/\uE000(\d+)\uE001/g, (_, i) => saved[Number(i)]);
+  out = out.replace(/(api\.github\.com\/repos|raw\.githubusercontent\.com)\/milind-soni\/OpenMausBot\/(releases|channels|main\/announcements|main\/\$\{)/g, "$1/imamjabar/SuperBot/$2");
   return out;
 }
 
