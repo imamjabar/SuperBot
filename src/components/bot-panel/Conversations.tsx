@@ -8,7 +8,6 @@ import { api, currentTaskBot, openBotThread, visibleMessages, type Bot, type Mes
 import { lastLine } from "../sidebar-preview";
 import { isArchived, mainThreadFirst, orderedThreadList, SidebarThreadRow, stampClock, threadRecency, threadRowActions, useRelativeNow } from "../SidebarThreadRow";
 import { filterTasks } from "../TaskPicker";
-import { useConversationSide } from "../TeamSideSwitch";
 import { tasksOfSide } from "@/state/team-side";
 import { CardLabel, panelActionCls } from "./rows";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -86,7 +85,7 @@ export function BotConversations({ bot }: { bot: Bot }) {
     return { onRename, onRegenerateTitle, onDelete, onMove, onPin, onSetMain, onArchive, onMemory };
   }, [bot.id, dispatch]);
 
-  const side = useConversationSide(bot);
+  const side = null as "team" | "private" | null;
   const tasks = bot.tasks ?? [{ threadId: bot.threadId, title: t("task.newShort"), createdAt: 0 }];
   const threads = (side ? tasksOfSide({ ...bot, tasks }, side) : tasks)
     .filter((task) => !task.routineRunId)

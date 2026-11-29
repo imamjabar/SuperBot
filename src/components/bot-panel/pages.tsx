@@ -32,7 +32,6 @@ import { useOpenComputer, WherePage } from "./ComputerTab";
 import { SettingsPage } from "./SettingsPage";
 import { MemoryText } from "./MemoryText";
 import { LendingReviewNotice } from "../bot-settings/MemorySection";
-import { useTeamMemoryEntries } from "../conversation-share/conversation-share";
 import type { SimplePageId } from "./page-registry";
 import { BotSwitch, buttonCls, Card, ItemRow, LinkRow, NoteRow, RadioRow, RowIcon, rowCls, RowText, SwitchRow, TextRow, TrashButton } from "./rows";
 import { useMemoryDoc } from "./use-memory-doc";
@@ -174,7 +173,7 @@ export function RoutinesPage({ bot, derived }: PageContext) {
 export function MemoryPage({ bot }: PageContext) {
   const memory = useMemoryDoc(bot);
   const memoryOn = bot.memoryEnabled !== false;
-  const teamSaved = useTeamMemoryEntries(bot.id, memory.mine && memoryOn && !bot.defaultBot?.person, memory.docs);
+  const teamSaved: Array<{ id: string; text: string; yours?: boolean }> = [];
   if (!memoryOn) return <Card><NoteRow>{t("botPanel.library.memoryOff", { name: bot.name })}</NoteRow></Card>;
   if (memory.error) return <Card><NoteRow tone="warn">{t("botPanel.library.memoryError")}</NoteRow></Card>;
   const index = memory.docs?.find((doc) => doc.path === MEMORY_INDEX);

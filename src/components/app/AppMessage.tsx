@@ -13,7 +13,6 @@ import type { AppSelection } from "./app-frame-host";
 import { PageCitationButton } from "../CitationUI";
 import { appendComposerDraft, appendDraftAttachments } from "@/lib/drafts";
 import { returnFocusToComposer } from "../AskCard";
-import { useCanWriteIn } from "@/lib/cloud-guest";
 import { closePage, onPageOpened, openPage, openPageFor } from "@/lib/open-page";
 import { useSaveAsApp } from "./SaveAsApp";
 import { PAGE_HEIGHT, PAGE_PREVIEW_HEIGHT, PageFullScreen, PageNotes, PagePaneContext, PageToolbar, usePagePin, usePagePoint, usePageSave, usePageShare, usePageVersion } from "./PageTools";
@@ -119,7 +118,7 @@ function AppRow({ botId, botName, threadId, message, payload, pool, room }: {
   const [selection, setSelection] = useState<AppSelection | null>(null);
   const [heading, setHeading] = useState<{ key: string; opens: boolean | null } | null>(null);
   const yourAccess = store?.bots?.find((candidate) => candidate.id === botId)?.yourAccess;
-  const canWrite = useCanWriteIn(threadId, yourAccess) !== false;
+  const canWrite = yourAccess !== "view";
   const frame = useRef<AppFrameHandle | null>(null);
   const wide = useRef<AppFrameHandle | null>(null);
   const [fullScreen, setFullScreen] = useState(false);

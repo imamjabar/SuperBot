@@ -7,7 +7,6 @@ import { useBotsApartFromTurns, useGroupsApartFromTurns, type BotApartFromTurns,
 import { useStoreRef } from "@/state/store-ref";
 import { useActiveLocale } from "@/lib/use-active-locale";
 import { rankByName } from "@/lib/palette-rank";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { cn } from "@/lib/cn";
 import type { SearchHit } from "@/lib/search-hit";
 import { landOnSearchHit } from "@/lib/focus-message";
@@ -30,7 +29,7 @@ export function openCommandPalette() {
 export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
   const store = useStoreRef(), dispatch = store.dispatch, allBots = useBotsApartFromTurns(), groups = useGroupsApartFromTurns();
   useActiveLocale();
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [messageHits, setMessageHits] = useState<SearchHit[]>([]);

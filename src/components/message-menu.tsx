@@ -5,7 +5,6 @@ import { useContext } from "react";
 import type { ConfigStatus, Group, Message, useStore } from "@/state/store";
 import { ACTION_ICON, type MessageMenuItem } from "@/components/MessageActions";
 import { useSpeakAction } from "@/components/SpeakButton";
-import { openConversationDialog, TEAM_MEMORY_ITEM, TeamMemorySavesContext } from "@/components/conversation-share/conversation-share";
 
 export type PinAction = { pinned: boolean; onToggle: () => void; hint?: string };
 
@@ -43,10 +42,7 @@ function idItem(messageId: string): MessageMenuItem {
 
 /** "Save to team memory" on a message of a team bot's conversation; nothing in a group chat or off a team. */
 function useTeamMemoryItem(text: string, messageId: string, botId?: string, threadId?: string): MessageMenuItem[] {
-  const offered = useContext(TeamMemorySavesContext);
-  if (!offered || !botId || !threadId || !text.trim() || messageId.startsWith("optimistic-")) return [];
-  return [{ key: TEAM_MEMORY_ITEM, icon: <BookmarkPlus {...ACTION_ICON} />, label: t("teamMemorySave.menu"),
-    onSelect: () => openConversationDialog({ kind: "memory", botId, threadId, messageId, text }) }];
+  return [];
 }
 
 export function useBotMessageMenu({

@@ -5,7 +5,6 @@ import type { Automation } from "@/lib/automations";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import type { RoutineRun } from "@/lib/routines";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { loadWebhookCredentials, removeWebhookCredential, saveWebhookCredential, webhookCredentialStore } from "@/lib/webhook-credentials";
 import type { WebhookCredential } from "@/lib/webhooks";
 import { api, openBotThread } from "@/state/store";
@@ -13,7 +12,7 @@ import { useStoreRef } from "@/state/store-ref";
 
 export function useAutomationActions() {
   const store = useStoreRef(), dispatch = store.dispatch;
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   /** What the error is about, e.g. "toggle:<id>", so it shows beside the thing that was clicked. */

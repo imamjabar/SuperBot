@@ -27,7 +27,6 @@ vi.mock("@/lib/session", async (importOriginal) => ({
   readSessionState: async () => ({ kind: "loopback" }),
 }));
 vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => fixture.advanced, readAdvancedMode: () => fixture.advanced, setAdvancedMode: vi.fn() }));
-vi.mock("@/lib/thread-preferences", () => ({ useShowThreads: () => fixture.advanced }));
 vi.mock("./Avatar", () => ({ BotAvatar: () => null, MausAvatar: () => null }));
 
 const { ChatMoreMenu } = await import("./ChatMoreMenu");

@@ -13,8 +13,6 @@ import type { LocaleKey } from "@/locales";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { announceNewBot, reportsToFor, startingTemplate, type BotDefaultsAnswer } from "@/lib/new-bot";
-import { useShowThreads } from "@/lib/thread-preferences";
-import { useTeamPeople } from "@/state/team-people";
 import { visibilityFromForm, type VisibilityMode } from "./bot-settings/VisibilitySection";
 import type { Routine } from "@/lib/routines";
 import { IdentitySection } from "./bot-settings/IdentitySection";
@@ -68,11 +66,11 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
   const [warning, setWarning] = useState<"local" | null>(null);
   const [audience, setAudience] = useState<VisibilityMode>("everyone");
   const [people, setPeople] = useState("");
-  const team = useTeamPeople();
-  const teamName = parent.state.config?.team?.name;
+  const team = null as { people: Array<{ email: string; name: string; you?: boolean }> } | null;
+  const teamName: string | undefined = undefined;
   const [chosenOwner, setChosenOwner] = useState<string | null>(null);
   const ownerOrAdmin = useOwnerOrAdmin();
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const sections = useAdvancedMode() ? SECTIONS : SECTIONS.filter((section) => section !== "Model");
   const [everyone, setEveryone] = useState(false);
   const choosesVisibility = !team && !defaultsMode && typeof window !== "undefined" && !window.ogb && ownerOrAdmin === true;
@@ -252,7 +250,7 @@ function DraftSection({ active, draft, defaultsMode, owner }: { active: Section;
   owner?: { value: string | null; choose(email: string): void } }) {
   const bot = draft.bot;
   const { state } = useStore();
-  const team = useTeamPeople();
+  const team = null as { people: Array<{ email: string; name: string; you?: boolean }> } | null;
   const derived = useBotSettingsDerived(bot);
   if (active === "Identity") return <div className="space-y-4">
     <StartingRole draft={draft} defaultsMode={defaultsMode} />

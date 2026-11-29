@@ -4,7 +4,7 @@ import { api, useStore } from "@/state/store";
 import { brandStatus, productName } from "@/lib/brand";
 import { cornerPopupWaits, firstChatQuiet, firstReplyPending } from "@/lib/corner-popup";
 import { t } from "@/lib/i18n";
-import { dismissNotice, GROK_MOVE_NOTICE, launchNotice, markLaunchNotice, nextNotice, noticeSeen, SIMPLE_MODE_NOTICE } from "@/lib/notices";
+import { dismissNotice, GROK_MOVE_NOTICE, launchNotice, markLaunchNotice, nextNotice, NOTICES, noticeSeen, SIMPLE_MODE_NOTICE, type NoticeFacts } from "@/lib/notices";
 import { useSimpleModePromptSeen } from "@/lib/simple-mode-prompt";
 import { welcomeFinishedThisLaunch, type WelcomeViewer } from "@/lib/onboarding";
 import { launchDialogShown, markLaunchDialog } from "@/lib/launch-dialogs";
@@ -77,12 +77,14 @@ export function AppNotices({ quiet = false, viewer = null }: { quiet?: boolean; 
     : !viewer || (desktop && !desktopState) || organization === null || firstChat === null || mausBotFirst || grokLanding || grokBlocked ? null : true;
   const launch = launchNotice();
 
-  const notice = waits ? null : closed ? null
-    : firstChatQuiet(state) ? (grokNow === true && (launch === null || launch === GROK_MOVE_NOTICE) ? GROK_MOVE_NOTICE : null)
-    : simpleDue || grokNow !== false ? nextNotice({
+  const noticeFacts: NoticeFacts = {
+    ...(Object.fromEntries(NOTICES.map((id) => [id, false])) as NoticeFacts),
     [GROK_MOVE_NOTICE]: grokNow,
     [SIMPLE_MODE_NOTICE]: !simpleDue || afterWelcome === true ? false : afterWelcome === null || mausBotFirst || simpleBlocked ? null : true,
-  }, () => false, launch) : null;
+  };
+  const notice = waits ? null : closed ? null
+    : firstChatQuiet(state) ? (grokNow === true && (launch === null || launch === GROK_MOVE_NOTICE) ? GROK_MOVE_NOTICE : null)
+    : simpleDue || grokNow !== false ? nextNotice(noticeFacts, () => false, launch) : null;
 
   const shownKey = notice;
   useEffect(() => {
@@ -116,7 +118,7 @@ export function AppNotices({ quiet = false, viewer = null }: { quiet?: boolean; 
           onDismiss={dismissManual}
           notice="manual-update"
         >
-          <p className="mt-2 text-small leading-relaxed text-ink-secondary">
+          <p className="mt-2 text-[13px] leading-relaxed text-ink-secondary">
             {t("settings.updates.manualAvailable", {
               app: productName(),
               latest: manualUpdate.latest,

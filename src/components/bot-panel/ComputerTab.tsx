@@ -6,15 +6,17 @@ import { t } from "@/lib/i18n";
 import type { Place } from "@/lib/place";
 import { placeHasIssue, worksOnSimpleLabel } from "@/lib/place-view";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
-import { api, useStore, type Bot } from "@/state/store";
+import { api, type Bot } from "@/state/store";
 import { BotAvatar } from "../Avatar";
 import { useDesktopCapabilities } from "../DesktopCapabilities";
 import { LocalComputerAutoWarning } from "../LocalComputerAutoWarning";
 import { usePlaceViews } from "../PlaceChip";
 import { screenFramePreview } from "../ScreenFrame";
+import { CloudPreference } from "../bot-settings/AccessSection";
 import type { BotPatch, useBotSettingsDerived } from "../bot-settings/useBotSettingsDerived";
 import type { SimplePageId } from "./page-registry";
 import { Card, NavRow, RadioRow } from "./rows";
+import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
 type Derived = ReturnType<typeof useBotSettingsDerived>;
 type PlaceChoice = "auto" | Place | "off";
@@ -26,13 +28,10 @@ interface PlaceOption {
   disabled?: boolean;
 }
 
-const EXTRA_PLACE_LABEL: Record<Exclude<PlaceChoice, "auto" | "local" | "cloud" | "browser">, () => string> = {
-  vm: () => t("place.vm"),
-  off: () => t("place.off"),
-};
+const OFF_LABEL = () => t("place.off");
 
 export function useOpenComputer(bot: Pick<Bot, "id">) {
-  const { dispatch } = useStore();
+  const dispatch = useStoreDispatch();
   return (view: ComputerPanelView = "computer") => {
     writeComputerPanelView(bot.id, view);
     dispatch({ type: "toggleSettings", open: false });
@@ -55,7 +54,7 @@ function useSignedInCount(bot: Pick<Bot, "id">, enabled: boolean): number | null
 }
 
 function usePlaceChoices(bot: Bot) {
-  const { state } = useStore();
+  const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
   const { capabilities } = useDesktopCapabilities();
   const platform = capabilities.host?.platform ?? "other";
   const placeViews = usePlaceViews(bot);
@@ -72,22 +71,24 @@ function usePlaceChoices(bot: Bot) {
     ...(placeViews.local.policy ? [choice("local")] : []),
     ...(placeViews.browser.policy || current === "browser" ? [choice("browser")] : []),
     ...(current === "cloud" ? [choice("cloud")] : []),
-    ...(current === "vm" || current === "off" ? [{ value: current, label: EXTRA_PLACE_LABEL[current](), disabled: true }] : []),
+    // Offered as in the Screen panel and the composer, so a bot can be kept on the private desktop from here too.
+    ...(placeViews.vm.policy || current === "vm" ? [choice("vm")] : []),
+    ...(current === "off" ? [{ value: current, label: OFF_LABEL(), disabled: true }] : []),
   ];
   const liveSurface = bot.tasks?.find((task) => task.threadId === bot.threadId)?.surface;
   const usingNow = liveSurface && liveSurface !== current ? placeLabel(liveSurface) : null;
   const currentLabel = options.find((option) => option.value === current)?.label
-    ?? (current === "auto" || current === "vm" || current === "off" ? undefined : placeLabel(current));
+    ?? (current === "auto" || current === "off" ? undefined : placeLabel(current));
   return { options, current, currentLabel, usingNow };
 }
 
 export function WherePage({ bot, derived }: { bot: Bot; derived: Derived }) {
-  const { dispatch } = useStore();
+  const dispatch = useStoreDispatch();
   const { options, current, usingNow } = usePlaceChoices(bot);
   const [localAutoWarning, setLocalAutoWarning] = useState<{ botId: string; patch: BotPatch } | null>(null);
   const { patch, approvalMode } = derived;
   const choosePlace = (value: PlaceChoice) => {
-    if (value === current || value === "vm" || value === "off") return;
+    if (value === current || value === "off") return;
     if (value === "local" && approvalMode === "auto") {
       setLocalAutoWarning({ botId: bot.id, patch: { computer: "local", acknowledgeLocalAuto: true } });
       return;
@@ -112,7 +113,8 @@ export function WherePage({ bot, derived }: { bot: Bot; derived: Derived }) {
           ))}
         </div>
       </Card>
-      {usingNow && <p data-panel-using-now className="mx-1 text-small text-ink-secondary">{t("computer.simple.usingNow", { place: usingNow })}</p>}
+      <CloudPreference bot={bot} patch={patch} />
+      {usingNow && <p data-panel-using-now className="mx-1 text-[13px] text-ink-secondary">{t("computer.simple.usingNow", { place: usingNow })}</p>}
       <LocalComputerAutoWarning
         open={localAutoWarning !== null}
         onCancel={() => setLocalAutoWarning(null)}
@@ -152,23 +154,23 @@ export function ComputerTab({ bot, derived, onOpen }: { bot: Bot; derived: Deriv
         ) : bot.busy ? (
           <>
             <span className="opacity-55"><BotAvatar bot={bot} size={52} animated={false} /></span>
-            <span className="max-w-[80%] text-center text-small text-ink-secondary">{t("botPanel.screen.working")}</span>
+            <span className="max-w-[80%] text-center text-[13px] text-ink-secondary">{t("botPanel.screen.working")}</span>
           </>
         ) : (
           <>
             <span className="opacity-60"><BotAvatar bot={bot} size={44} state="sleeping" animated={false} /></span>
-            <span className="max-w-[80%] text-center text-small font-medium text-ink">{t("botPanel.screen.resting")}</span>
+            <span className="max-w-[80%] text-center text-[13px] font-medium text-ink">{t("botPanel.screen.resting")}</span>
           </>
         )}
         <span
           aria-hidden="true"
-          className="absolute bottom-2.5 right-2.5 flex h-7 items-center gap-1.5 rounded-full border border-ink/10 bg-panel/80 px-2.5 text-caption text-ink opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100"
+          className="absolute bottom-2.5 right-2.5 flex h-7 items-center gap-1.5 rounded-full border border-ink/10 bg-panel/80 px-2.5 text-[12px] text-ink opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100"
         >
           <Monitor size={13} aria-hidden="true" />
           {t("place.action.watch")}
         </span>
       </button>
-      <div className="mt-3 text-center text-small text-ink-tertiary">{screenOf}</div>
+      <div className="mt-3 text-center text-[13px] text-ink-tertiary">{screenOf}</div>
 
       <Card anchor="where">
         <NavRow

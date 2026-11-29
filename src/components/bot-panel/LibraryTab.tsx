@@ -3,7 +3,6 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import { t } from "@/lib/i18n";
 import { usePageOpener } from "@/lib/page-open";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { SIDEBAR_INLINE, useMediaQuery } from "@/lib/use-media-query";
 import { openBotThread, type Bot } from "@/state/store";
 import { AttachedFileChip } from "../AttachmentPreview";
@@ -31,7 +30,7 @@ export function LibraryTab({ bot }: { bot: Bot }) {
   const dispatch = useStoreDispatch();
   const openPage = usePageOpener();
   const phone = !useMediaQuery(SIDEBAR_INLINE, true);
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const remote = useBotLibrary(bot);
   const local = useMemo(() => libraryItems(bot), [bot]);
   const { pages, apps, shared, unshared } = useMemo(() => allLibraryItems(bot, local, remote), [bot, local, remote]);

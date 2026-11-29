@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useLanguageChoice } from "@/lib/language-preference";
 import { composerKey, duePing, dueTyping, openTarget, presenceBody, shownLanguage } from "@/lib/presence-client";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { existingThreadTarget } from "@/lib/thread-target";
 import { openThread } from "@/state/thread-navigation";
 import { api, type Action, type AppState } from "@/state/store";
@@ -23,7 +22,7 @@ function openChat(state: AppState): string | undefined {
 /** Tells the server the person is here and which chat they have open, and opens the chat the answer names: the brief the
  * Chief posted for this arrival. */
 export function usePresence(state: AppState, dispatch: (action: Action) => void): void {
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const lastPing = useRef<number | null>(null);
   const lastTyping = useRef<{ threadId: string; at: number } | null>(null);
   const language = shownLanguage(state.config?.language, useLanguageChoice());

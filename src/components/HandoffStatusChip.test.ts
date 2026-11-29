@@ -10,7 +10,6 @@ vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
   return { ...original, useStore: () => ({ state: { ...original.initialState, bots: [coder] }, dispatch: vi.fn() }) };
 });
-vi.mock("@/lib/thread-preferences", () => ({ useShowThreads: () => true }));
 const { HandoffStatusChip, handoffStatusText } = await import("./HandoffStatusChip");
 const { ThreadChip } = await import("./ThreadChip");
 const { attentionRowStatus } = await import("./SidebarBotActivity");

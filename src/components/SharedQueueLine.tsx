@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 
 import { shownPersonName } from "../../shared/bot-owner";
 import type { ResolvedSender } from "../../shared/wire";
-import { useReactor } from "@/lib/cloud-guest";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -36,7 +35,7 @@ export function mayActOn(asker: ResolvedSender | undefined, viewer: string, admi
 }
 
 export function useMayAct(): (asker: ResolvedSender | undefined) => boolean {
-  const viewer = useReactor();
+  const viewer = "user";
   const admin = useOwnerOrAdmin();
   return (asker) => mayActOn(asker, viewer, admin);
 }
@@ -77,7 +76,7 @@ export function SharedQueueLine({ waiting, viewer, onRemove, className }: {
  * the viewer may act on a request someone made. */
 export function useSharedRun(bot: Bot, advanced: boolean): { label?: string; line: ReactNode; mayAct: (asker: ResolvedSender | undefined) => boolean } {
   const team = useStoreSelector((state) => Boolean(state.config?.team)), waiting = useStoreSelector((state) => state.pendingQueued[bot.threadId]), dispatch = useStoreDispatch();
-  const viewer = useReactor();
+  const viewer = "user";
   const mayAct = useMayAct();
   const task = team ? bot.tasks?.find((one) => one.threadId === bot.threadId && !one.private) : undefined;
   if (!task) return { line: null, mayAct: () => true };

@@ -7,7 +7,6 @@ import { t } from "@/lib/i18n";
 import { relativeTime } from "@/lib/memory";
 import { api, type Bot } from "@/state/store";
 import { BOT_API_KEY_PLACEHOLDER, BOT_API_UPGRADE, botApiCurl } from "../../../shared/bot-api";
-import { NoteLine, useCloudUsage, useUpgrade } from "../CloudUsageMeter";
 import { Switch } from "../SettingsPrimitives";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { useMinuteTick } from "@/lib/minute-tick";
@@ -74,8 +73,6 @@ export function webhooksLine(count: number): string {
 /** Starter: one line and the usual Upgrade (its preview, then the person's confirmation). Where this page has no way to change the
  * plan, a browser tab on the Cloud's own address, the line stands alone. */
 function BotApiStarter({ className }: { className?: string }) {
-  const { usage, bridge } = useCloudUsage();
-  const upgrade = useUpgrade(bridge, usage, "app_settings");
   return (
     <div className={cn("rounded-xl bg-card p-4", className)} data-testid="bot-api">
       <div className="text-[15px] font-medium text-ink">{t("botApi.title")}</div>
@@ -83,7 +80,6 @@ function BotApiStarter({ className }: { className?: string }) {
       {bridge && usage && (
         <button type="button" onClick={() => upgrade.start()} disabled={upgrade.busy !== null} className={cn(buttonCls, "mt-3")} data-testid="bot-api-upgrade">{t("roomCard.upgrade")}</button>
       )}
-      {upgrade.note && <div className="mt-2"><NoteLine note={upgrade.note} /></div>}
       {upgrade.dialog}
     </div>
   );

@@ -11,7 +11,6 @@ import { searchMatchesThreads, useSearchDisclosure } from "@/lib/search-disclosu
 import { lastNonReceipt } from "@/lib/receipts";
 import { t } from "@/lib/i18n";
 import { BotProjectDialog } from "./BotProjects";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { sidebarBotActivityTasks } from "./SidebarBotActivity";
 import { setPinnedCircleOrder, usePinnedCircleOrder, type SidebarDensity } from "@/lib/sidebar-preferences";
 import { PINNED_CIRCLE_DRAG_TYPE, pinnedCircleDropPlace, rankPinnedCircles, reorderPinnedCircles, type PinnedCircleDrop, type PinnedCircleDropPlace } from "@/lib/pinned-circle-order";
@@ -52,7 +51,7 @@ function chunkPinnedCircles<T>(items: readonly T[], columns: number): T[][] {
 }
 
 export function PinnedCircleThreadPanel(props: BotRowProps) {
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const { bot, query, dispatch } = props;
   const visible = useVisibleMessages(bot);
   const last = lastNonReceipt(visible);
@@ -177,7 +176,7 @@ export const PinnedBotCircle = memo(function PinnedBotCircle({
   ...props
 }: BotRowProps & PinnedCircleDragProps & { threadPanelHost?: HTMLElement | null }) {
   const { bot, selected, mascotMotion, pendingQueued, reveal, density, query, dispatch, onMenu } = props;
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const visible = useVisibleMessages(bot);
   const [threadsOpen, setThreadsOpen] = useSearchDisclosure(`bot:${bot.id}`, showThreads ? query : "", searchMatchesThreads(query, bot.tasks, bot.projects));
   // nonce, not the thread id: a second jump to the same thread opens it again

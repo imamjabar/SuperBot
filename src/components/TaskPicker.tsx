@@ -12,7 +12,6 @@ import { formatTaskTokens, headlineTokens, usageDetail } from "@/lib/usage";
 import { nextRename } from "@/lib/rename";
 import { imeComposing } from "@/lib/send-key";
 import { FolderIcon, NewThreadButton } from "./BotProjects";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { attentionJump, attentionOwnerName, AttentionThreadRows, crossBotAttentionThreads, threadsWhenTreeHidden, type AttentionThread } from "./SidebarBotActivity";
 import { formatUpdatedAt, orderedThreadList, threadByline, threadRecency, threadUpdatedLabel, useRelativeNow } from "./SidebarThreadRow";
 import { Select } from "./Select";
@@ -425,7 +424,7 @@ function ConversationTaskPicker({
 
 export function BotActivityPicker({ bot }: { bot: Bot }) {
   const { state, dispatch } = useStore();
-  const showThreads = useShowThreads();
+  const showThreads = false;
   if (showThreads) return null;
   const activity = threadsWhenTreeHidden(bot, state.pendingQueued).filter((task) => task.threadId !== bot.threadId);
   if (!activity.length) return null;
@@ -448,7 +447,7 @@ export function BotActivityPicker({ bot }: { bot: Bot }) {
 
 export function TaskPicker({ bot }: { bot: Bot }) {
   const { state, dispatch } = useStore();
-  const showThreads = useShowThreads();
+  const showThreads = false;
   if (!showThreads) return null;
   return (
     <ConversationTaskPicker
