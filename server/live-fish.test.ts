@@ -103,7 +103,7 @@ describe("the Fish agent's instructions", () => {
 });
 
 describe("creating a Fish Audio session", () => {
-  const input = { key: " fish-key ", endpoint: ENDPOINT, bot: { name: "Rigel" }, history: [], cloudHome: false };
+  const input = { key: " fish-key ", endpoint: ENDPOINT, bot: { name: "Rigel" }, history: [] };
 
   it("posts the agent and its system prompt with the key as a bearer token, and returns the LiveKit token", async () => {
     const fetchImpl = fakeFetch(201, TOKEN);

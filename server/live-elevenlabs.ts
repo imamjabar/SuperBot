@@ -123,7 +123,6 @@ export interface CreateElevenLabsSessionInput {
   endpoint: LiveEndpoint;
   bot: LiveBot;
   history: LiveHistoryMessage[];
-  cloudHome: boolean;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -144,7 +143,7 @@ export async function createElevenLabsLiveSession(input: CreateElevenLabsSession
   return {
     session_id: `elevenlabs_${randomBytes(12).toString("hex")}`,
     signed_url: url,
-    instructions: fishInstructions(input.bot, input.history, { cloudHome: input.cloudHome }),
+    instructions: fishInstructions(input.bot, input.history),
     ...(voiceId ? { voice_id: voiceId } : {}),
     expires_at: new Date((input.now ?? Date.now)() + CONNECT_WITHIN_MS).toISOString(),
   };

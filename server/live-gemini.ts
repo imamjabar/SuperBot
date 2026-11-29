@@ -62,7 +62,6 @@ export interface CreateGeminiSessionInput {
   voice: string;
   bot: LiveBot;
   history: LiveHistoryMessage[];
-  cloudHome: boolean;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -73,7 +72,7 @@ export async function createGeminiLiveSession(input: CreateGeminiSessionInput): 
   const key = input.key.trim();
   if (!key) throw new LiveSessionError("Add a Gemini API key in Settings → AI → Other services to use Live calls.", 409);
   const now = (input.now ?? Date.now)();
-  const setup = geminiLiveSetup(input.endpoint.model, fishInstructions(input.bot, input.history, { cloudHome: input.cloudHome }), input.voice);
+  const setup = geminiLiveSetup(input.endpoint.model, fishInstructions(input.bot, input.history), input.voice);
   const expiresAt = new Date(now + CONNECT_WITHIN_MS).toISOString();
   let response: Response;
   try {
