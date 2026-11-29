@@ -1,5 +1,5 @@
 import { useMemo, useState, type JSX } from "react";
-import { Bug, Copy, Cpu, Download, Gauge, ListChecks, MessagesSquare, Monitor, MoreHorizontal, RotateCcw, Search, Share, SquarePen, Star, UserPlus, UserRound, Users } from "lucide-react";
+import { Bug, Copy, Cpu, Download, Gauge, ListChecks, MessagesSquare, Monitor, MoreHorizontal, Search, Share, Star, UserPlus, UserRound, Users } from "lucide-react";
 import { currentTaskBot, openBotThread, visibleMessages, type Bot } from "@/state/store";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
@@ -15,7 +15,6 @@ import { conversationTranscript } from "@/lib/conversation-transcript";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { localizedTaskTitle } from "@/lib/task-title";
-import { useContextAction } from "./ContextWarning";
 import { ELEVATED_CONTROL, ELEVATED_HOVER, ELEVATED_OPEN } from "./elevated";
 import { ShortcutHint } from "./ShortcutHint";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
@@ -27,7 +26,6 @@ import { UsageBars } from "./EngineUsage";
 import { useConversationSide } from "./TeamSideSwitch";
 import { tasksOfSide } from "@/state/team-side";
 import { openConversationDialog, shareChoices } from "./conversation-share/conversation-share";
-import { PUBLISH_ITEM, usePublishItem } from "./publish-template";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
 /** One item list for the chat's ⋯ menu wherever it sits; it lists the threads whenever the sidebar hides them. The
@@ -43,8 +41,6 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const usage = usageSummary(bot, state.instances);
   const hasMessages = messages.length > 0;
-  const contextAction = useContextAction();
-  const atFreshStart = messages.at(-1)?.compaction?.fresh === true;
   const transcript = () => conversationTranscript({ threadId: bot.threadId, hasMore: bot.hasMore, activeLeafId: bot.activeLeafId, title: bot.name, messages, botName: bot.name, isGroup: false });
   const side = useConversationSide(profile);
   const threads = showThreads ? [] : mainThreadFirst(orderedThreadList((side ? tasksOfSide(profile, side) : profile.tasks ?? []).filter((task) => !task.routineRunId)), profile.mainThreadId);
@@ -54,9 +50,7 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
   const canSetMain = ownerOrAdmin === true && !remoteClient && openTask !== undefined
     && !openTask.routineRunId && !openTask.private && !openTask.openedBy && !isArchived(openTask);
   const isMain = bot.threadId === profile.mainThreadId;
-  const publish = usePublishItem(profile);
   const shareItems: SidebarMenuItem[] = [
-    ...(publish ? [publish] : []),
     ...(sharing.team ? [{ key: "share-team", label: t("conversationShare.withTeam"), icon: <Users size={16} />,
       onSelect: () => openConversationDialog({ kind: "team", botId: profile.id, threadId: bot.threadId }) }] : []),
     ...(sharing.person ? [{ key: "share-person", label: t("conversationShare.withPerson"), icon: <UserPlus size={16} />,
@@ -103,15 +97,6 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
       onSelect: () => requestChatFind(bot.threadId),
     },
     ...phoneScreen,
-    ...(showThreads || side === "team" ? [] : [{
-      key: "new-thread",
-      heading: t("task.list"),
-      separatorBefore: true,
-      label: t("task.newShort"),
-      icon: <SquarePen size={16} />,
-      trailing: <ShortcutHint id="new-thread" />,
-      onSelect: () => dispatch({ type: "newTask", botId: profile.id }),
-    } satisfies SidebarMenuItem]),
     // With one thread there is nothing to switch to.
     ...(threads.length < 2 ? [] : [{
       key: "threads",
@@ -128,15 +113,6 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
       })),
       onSelect: () => {},
     } satisfies SidebarMenuItem]),
-    {
-      key: "start-fresh",
-      label: t("chat.startFresh"),
-      icon: <RotateCcw size={16} />,
-      disabled: bot.busy || contextAction.pending || !hasMessages || atFreshStart || Boolean(bot.switchingTo),
-      title: t(bot.busy ? "contextWarning.busy" : "chat.startFresh.hint"),
-      trailing: <ShortcutHint id="start-fresh" />,
-      onSelect: () => contextAction.run(`/api/bots/${profile.id}/start-fresh`, { threadId: bot.threadId }),
-    },
     ...(canSetMain ? [{
       key: "set-main",
       label: t("sidebar.bot.simple.setMainThread"),
@@ -241,15 +217,14 @@ export function ChatShareMenu({ bot, className }: { bot: Bot; className: string 
     : <ShareMenu key={bot.threadId} bot={bot} className={className} />;
 }
 
-/** The Share button's items: Publish, then this conversation copied or downloaded. */
+/** The Share button's items: this conversation copied or downloaded. */
 const exportItems = (items: SidebarMenuItem[]): SidebarMenuItem[] => [
-  ...items.filter((item) => item.key === PUBLISH_ITEM).map((item) => ({ ...item, separatorBefore: false })),
   ...items.filter((item) => EXPORT_ITEMS.includes(item.key)).map((item, index) => ({
     ...item, heading: undefined, separatorBefore: index === 0, label: t(item.key === "copy" ? "chat.export.copyConversation" : "chat.export.downloadConversation"),
   })),
 ];
 
-/** The ⋯ in a team bot's Share dialog: Publish, and this conversation copied or downloaded. */
+/** The ⋯ in a team bot's Share dialog: this conversation copied or downloaded. */
 export function ExportMore({ bot }: { bot: Bot }) {
   const { items } = useChatMoreItems(bot);
   return (

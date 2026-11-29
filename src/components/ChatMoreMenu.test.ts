@@ -11,7 +11,6 @@ const fixture = vi.hoisted(() => {
     threadsChosen: true,
     menus: [] as { ariaLabel: string; items: SidebarMenuItem[]; placement?: string; openOnHover?: boolean; trigger: string }[],
     dispatch: vi.fn(),
-    run: vi.fn(),
     inspectorOpen: false,
     find: vi.fn(),
     team: false,
@@ -34,7 +33,6 @@ vi.mock("@/lib/chat-find", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/chat-find")>(),
   requestChatFind: fixture.find,
 }));
-vi.mock("./ContextWarning", () => ({ useContextAction: () => ({ pending: false, run: fixture.run }) }));
 vi.mock("./SidebarPopoverMenu", async (importOriginal) => ({
   ...await importOriginal<typeof import("./SidebarPopoverMenu")>(),
   SidebarPopoverMenu: (props: { ariaLabel: string; items: SidebarMenuItem[]; placement?: string; openOnHover?: boolean; renderTrigger: (state: { open: boolean }) => React.ReactNode }) => {
@@ -95,66 +93,14 @@ describe("ChatMoreMenu, the round ⋯ for the bot panel", () => {
 
   it("offers threads in Simple mode, and Usage and the Inspector unlocked", () => {
     const menu = menuOf(createElement(ChatMoreMenu, { bot }));
-    expect(keys(menu.items)).toEqual(["find", "new-thread", "threads", "start-fresh", "publish", "copy", "download", "activity", "inspector"]);
+    expect(keys(menu.items)).toEqual(["find", "threads", "copy", "download", "activity", "inspector"]);
     for (const item of menu.items) {
       expect(item.disabled, item.key).toBeFalsy();
       expect(item.heading ?? "", item.key).not.toBe("In Advanced mode");
     }
-    expect(menu.items.find((item) => item.key === "new-thread")).toMatchObject({ label: "New thread", heading: "Threads", separatorBefore: true });
     expect(menu.items.find((item) => item.key === "inspector")?.separatorBefore).toBe(false);
   });
 
-  it("starts the open conversation fresh with one press, and not while it is working or already fresh", () => {
-    const item = menuOf(createElement(ChatMoreMenu, { bot })).items.find((one) => one.key === "start-fresh")!;
-    expect(item.disabled).toBe(false);
-    item.onSelect();
-    expect(fixture.run).toHaveBeenCalledWith("/api/bots/pepper/start-fresh", { threadId: "side" });
-
-    const busy = menuOf(createElement(ChatMoreMenu, { bot: { ...bot, tasks: bot.tasks!.map((one) => one.threadId === "side" ? { ...one, busy: true } : one) } })).items.find((one) => one.key === "start-fresh")!;
-    expect(busy).toMatchObject({ disabled: true, title: "Stop this bot's turn first" });
-
-    const fresh = { ...bot, messages: [...bot.messages!, { id: "d", role: "bot" as const, kind: "compaction" as const, at: 2, parentId: "hi",
-      compaction: { summary: "", firstKeptId: "", foldedThroughId: "hi", tokensBefore: 0, by: "person" as const, fresh: true as const } }], activeLeafId: "d" };
-    expect(menuOf(createElement(ChatMoreMenu, { bot: fresh })).items.find((one) => one.key === "start-fresh")!.disabled).toBe(true);
-  });
-
-  it("does not start fresh while a thread switch is pending", () => {
-    const item = menuOf(createElement(ChatMoreMenu, { bot: { ...bot, switchingTo: "other" } })).items.find((one) => one.key === "start-fresh")!;
-    expect(item.disabled).toBe(true);
-  });
-
-  it("starts a new thread with the bot and displays the platform shortcut hint", () => {
-    const win = globalThis.window as { ogb?: { platform?: string } };
-    try {
-      for (const [platform, expected] of [["darwin", "⌘ ⇧ N"], ["win32", "Ctrl Shift N"], ["linux", "Ctrl Shift N"]] as const) {
-        win.ogb = { platform };
-        const menu = menuOf(createElement(ChatMoreMenu, { bot }));
-        const newThread = menu.items.find((item) => item.key === "new-thread")!;
-        expect(renderToStaticMarkup(createElement("div", null, newThread.trailing))).toContain(expected);
-      }
-    } finally {
-      delete win.ogb;
-    }
-  });
-
-  it("shows the platform Start fresh chord beside the menu item", () => {
-    const win = globalThis.window as { ogb?: { platform?: string } };
-    try {
-      for (const [platform, expected] of [["darwin", "⌘ ⇧ K"], ["win32", "Ctrl Shift K"]] as const) {
-        win.ogb = { platform };
-        const item = menuOf(createElement(ChatMoreMenu, { bot })).items.find((one) => one.key === "start-fresh")!;
-        expect(renderToStaticMarkup(createElement("div", null, item.trailing))).toContain(expected);
-      }
-    } finally {
-      delete win.ogb;
-    }
-  });
-
-  it("starts a new thread with the bot", () => {
-    const menu = menuOf(createElement(ChatMoreMenu, { bot }));
-    menu.items.find((item) => item.key === "new-thread")!.onSelect();
-    expect(fixture.dispatch).toHaveBeenCalledWith({ type: "newTask", botId: "pepper" });
-  });
 
   it("lists the bot's main thread first, then newest first, without routine runs, marks the open one and opens another", () => {
     const threads = menuOf(createElement(ChatMoreMenu, { bot })).items.find((item) => item.key === "threads")!;
@@ -178,7 +124,7 @@ describe("ChatMoreMenu, the round ⋯ for the bot panel", () => {
 
   it("leaves All threads out while the bot has one thread", () => {
     const single = { ...bot, threadId: "main", tasks: [task("main", "Our chat", 1), task("routine", "Morning digest", 5, { routineRunId: "run-1" })] };
-    expect(keys(menuOf(createElement(ChatMoreMenu, { bot: single })).items)).toEqual(["find", "new-thread", "start-fresh", "publish", "copy", "download", "activity", "inspector"]);
+    expect(keys(menuOf(createElement(ChatMoreMenu, { bot: single })).items)).toEqual(["find", "copy", "download", "activity", "inspector"]);
     expect(keys(menuOf(createElement(ChatMoreMenu, { bot: { ...bot, tasks: undefined } })).items)).not.toContain("threads");
   });
 
@@ -227,9 +173,9 @@ describe("the phone header's ⋯", () => {
 });
 
 describe("ChatShareMenu, the bot panel's Share", () => {
-  it("shares the bot as a template, or copies or downloads the conversation, in those words", () => {
+  it("copies or downloads the conversation, in those words", () => {
     const menu = menuOf(createElement(ChatShareMenu, { bot, className: "" }));
-    expect(menu.items.map((item) => [item.key, item.label])).toEqual([["publish", "Publish"], ["copy", "Copy conversation"], ["download", "Download conversation"]]);
+    expect(menu.items.map((item) => [item.key, item.label])).toEqual([["copy", "Copy conversation"], ["download", "Download conversation"]]);
   });
 });
 
@@ -237,7 +183,7 @@ describe("ChatHeaderMenu, Advanced mode's header ⋯", () => {
   it("keeps main's items, trigger and hover menu below the header", () => {
     fixture.advanced = true;
     const menu = menuOf(createElement(ChatHeaderMenu, { bot }));
-    expect(keys(menu.items)).toEqual(["find", "start-fresh", "publish", "copy", "download", "activity", "inspector"]);
+    expect(keys(menu.items)).toEqual(["find", "copy", "download", "activity", "inspector"]);
     expect(menu.items.find((item) => item.key === "inspector")).toMatchObject({ separatorBefore: true });
     expect(menu.items.every((item) => !item.disabled && item.heading !== "In Advanced mode")).toBe(true);
     expect(menu).toMatchObject({ placement: "below", openOnHover: true });
@@ -253,7 +199,7 @@ describe("ChatHeaderMenu, Advanced mode's header ⋯", () => {
     fixture.advanced = true;
     fixture.threadsChosen = false;
     const items = menuOf(createElement(ChatHeaderMenu, { bot })).items;
-    expect(keys(items)).toEqual(expect.arrayContaining(["new-thread", "threads"]));
+    expect(keys(items)).toEqual(expect.arrayContaining(["threads"]));
     expect(items.find((item) => item.key === "threads")!.submenu).toHaveLength(3);
   });
 });
@@ -322,25 +268,5 @@ describe("sharing the conversation on screen, on a team", () => {
 
   it("is not offered off a team", () => {
     expect(shareKeys(withSide({ private: true }))).toEqual([]);
-  });
-});
-
-describe("Publish's choices", () => {
-  const choices = () => menuOf(createElement(ChatMoreMenu, { bot })).items.find((item) => item.key === "publish")!.submenu!.map((item) => item.key);
-  afterAll(() => { (window as { ogb?: unknown }).ogb = undefined; });
-
-  it("offers the team's templates to its admins only, and the repository to no member", () => {
-    fixture.team = true;
-    fixture.ownerOrAdmin = true;
-    expect(choices()).toEqual(["publish:community", "publish:repo", "publish:team", "publish:download"]);
-    fixture.ownerOrAdmin = false;
-    expect(choices()).toEqual(["publish:community", "publish:download"]);
-  });
-
-  it("offers Save folder… on the desktop, not to a remote client", () => {
-    (window as { ogb?: unknown }).ogb = { pickFolder: vi.fn() };
-    expect(choices()).toEqual(["publish:community", "publish:repo", "publish:save", "publish:download"]);
-    (window as { ogb?: unknown }).ogb = { pickFolder: vi.fn(), remoteClient: { active: true } };
-    expect(choices()).toEqual(["publish:community", "publish:repo", "publish:download"]);
   });
 });
