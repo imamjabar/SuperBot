@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AppConfig } from "../config.ts";
-import { createMcpConfig } from "../host/mcp-config.ts";
+import { createMcpConfig, type McpConfigDeps } from "../host/mcp-config.ts";
 import { addBotMcpServer, keepForBot } from "../mcp-bot-servers.ts";
 import { botListing, mcpOwner } from "../mcp-bot-rules.ts";
 import { McpOAuthManager } from "../mcp-oauth.ts";
@@ -36,8 +36,6 @@ const DNS: Record<string, string[]> = { "mcp.linear.app": ["34.117.59.81"], "int
 interface Options {
   full?: boolean;
   guest?: boolean;
-  admin?: boolean;
-  personal?: string[];
   mcpServers?: string[];
   leftOut?: string[];
   servers?: Record<string, unknown>;
@@ -95,6 +93,7 @@ function fixture(options: Options = {}) {
     readBody: async () => body as Record<string, unknown>,
     sender, threadId: THREAD,
     fullAccess: () => options.full ?? true,
+    guestDriven: () => options.guest === true,
 
     canUse: (name) => !options.leftOut?.includes(name),
     config, cfg: () => cfg as AppConfig,
@@ -961,9 +960,6 @@ describe("internal mcp_server route, below Full access", () => {
       expect(lines).toEqual(["Asked to sign in to MCP server linear"]);
       expect(decided).toEqual([]);
     }
-    const personal = fixture({ servers: { linear }, personal: ["linear"], admin: false });
-    expect((await personal.post({ action: "sign_in", name: "linear" })).status).toBe(202);
-    expect(personal.signIns).toEqual([{ name: "linear", url: linear.url }]);
   });
 
   it("sign_in to another bot's own web connection is refused and posts no card", async () => {

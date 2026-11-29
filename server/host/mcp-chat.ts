@@ -36,6 +36,8 @@ export interface McpChatDeps {
   answerCardNode(threadId: string, messageId: string, text: string): boolean;
   followCard(threadId: string, from: string, to: string): void;
   fullAccessForSource(botId: string, threadId: string): boolean;
+  /** A guest's turn: it may not read or change MCP servers, the list included. */
+  guestDriven(threadId: string): boolean;
 
   liveTurnByThread: ReadonlyMap<string, string>;
   broadcast(payload: Record<string, unknown>): void;
@@ -78,10 +80,11 @@ export function createMcpChat(deps: McpChatDeps) {
 
   /** The mcp_server route for one bot in one conversation. `generation` is the live turn's; absent when the person's answer
    * to a card applies the change. */
-  function mcpServerDeps(sender: BotRecord, threadId: string, _generation?: string): Omit<InternalMcpDeps, "readBody"> {
+  function mcpServerDeps(sender: BotRecord, threadId: string, generation?: string): Omit<InternalMcpDeps, "readBody"> {
     const from = store.groupByThread(threadId) ? { botId: sender.id, name: sender.name, color: sender.color } : undefined;
     return {
       sender, threadId,
+      guestDriven: () => deps.guestDriven(threadId),
       fullAccess: () => fullAccessForSource(sender.id, threadId),
       canUse: (name) => canUseMcpServer(sender.toolScope, name),
       config: deps.mcpConfig(), cfg: () => cfg,
