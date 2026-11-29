@@ -4,16 +4,20 @@ import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import { allowsTool, parseToolScope, type ToolScope } from "../shared/tool-scope.ts";
 
+import type { ValidateFunction } from "ajv";
+import { extractMcpAnnotations, type McpToolAnnotations } from "../shared/mcp-tool-hints.ts";
 import { bridgedCallTarget } from "./drivers/agents-bridge.ts";
 import { resolveCliSpawn } from "./env-path.ts";
 import { APP_ONLY_REFUSAL, AppObserver, GATE_APPS_ENV, modelVisible, parseAppMount, withUiExtension } from "./mcp-app-observer.ts";
-import { directoryCallTarget, isDirectoryTool } from "./mcp-directory.ts";
+import { compileMcpValidator, repairMcpArguments } from "./mcp-arguments.ts";
+import { CALL_TOOL, directoryCallTarget, isDirectoryTool } from "./mcp-directory.ts";
 import { QUERY_TOOL, QUERY_TOOL_NAME, ResultStore, answerQuery, describeShape, exampleQuery } from "./mcp-shape.ts";
 import { fitToolList } from "./mcp-tool-schema.ts";
 import { DEFAULT_RESULT_BUDGET, type HeldResult, trimResultText, trimStructured } from "./mcp-trim.ts";
 import { descendantsOf, signalTree, stopTree, type TreeProcess } from "./proc-descendants.ts";
 import { killCliTree } from "./procs.ts";
 import { readStdioLines } from "./stdio-lines.ts";
+import { isReadOnlyInTestRun, TEST_RUN_ENV, testRunStubMcpResult } from "./test-run-stub.ts";
 import { toolSchemaProfileFromEnv } from "./tool-schema-profile.ts";
 import { capToolListResult, toolLimitFromEnv } from "./tool-count-limit.ts";
 import { TOOL_LIST_RECORD_ENV, TOOL_LIST_SHARE_ENV, toolsListResultForSessionShare } from "./tool-list-share.ts";
@@ -30,7 +34,7 @@ function gateEnvironment(): NodeJS.ProcessEnv {
     const value = JSON.parse(process.env[key] ?? "");
     if (!value || typeof value !== "object" || Array.isArray(value)
       || !["OMB_GATE_NAME", "OMB_GATE_UPSTREAM"].every(name => typeof value[name] === "string")
-      || (typeof value.OMB_GATE_TOOL_SCOPE !== "string" && typeof value[GATE_APPS_ENV] !== "string")
+      || (typeof value.OMB_GATE_TOOL_SCOPE !== "string" && typeof value[GATE_APPS_ENV] !== "string" && typeof value[TEST_RUN_ENV] !== "string")
       || !Object.entries(value).every(([name, setting]) => GATE_ENV_KEYS.includes(name) && typeof setting === "string")) throw new Error();
     return value;
   } catch {
@@ -38,7 +42,7 @@ function gateEnvironment(): NodeJS.ProcessEnv {
   }
 }
 /** The gate's own settings never reach the upstream server's environment. */
-const GATE_ENV_KEYS = ["OMB_GATE_NAME", "OMB_GATE_SPILL_DIR", "OMB_GATE_BUDGET", "OMB_GATE_UPSTREAM", "OMB_GATE_SPILL_HINT", "OMB_GATE_TOOL_SCOPE", "OMB_GATE_DIRECTORY", GATE_APPS_ENV];
+const GATE_ENV_KEYS = ["OMB_GATE_NAME", "OMB_GATE_SPILL_DIR", "OMB_GATE_BUDGET", "OMB_GATE_UPSTREAM", "OMB_GATE_SPILL_HINT", "OMB_GATE_TOOL_SCOPE", "OMB_GATE_DIRECTORY", GATE_APPS_ENV, TEST_RUN_ENV];
 const gateEnv = gateEnvironment();
 const NAME = gateEnv.OMB_GATE_NAME || "mcp";
 const SPILL_DIR = gateEnv.OMB_GATE_SPILL_DIR || "";
@@ -47,6 +51,7 @@ const BUDGET = Number.isFinite(rawBudget) && rawBudget >= 0 ? rawBudget : DEFAUL
 const SPILL_MAX_AGE_MS = 24 * 60 * 60_000;
 const SPILL_HINT = gateEnv.OMB_GATE_SPILL_HINT === "1";
 const DIRECTORY = gateEnv.OMB_GATE_DIRECTORY === "1";
+const TEST_RUN = gateEnv[TEST_RUN_ENV] === "1";
 const SCHEMA_PROFILE = toolSchemaProfileFromEnv(process.env);
 const TOOL_LIMIT = toolLimitFromEnv(process.env);
 /** Read from the process env, so the plain (non --config-env) mounts an ACP engine spawns carry it. */
@@ -223,11 +228,12 @@ const observer = (() => {
 })();
 const appOnly = new Set<string>();
 const outputSchemas = new Map<string, boolean>();
+const toolCatalog = new Map<string, { schema?: unknown; validator?: ValidateFunction | null; annotations?: McpToolAnnotations }>();
 const spec = upstreamSpec();
 if (SPILL_DIR) sweepSpill(SPILL_DIR);
 
 const childEnv: NodeJS.ProcessEnv = { ...process.env, ...spec.env };
-for (const key of Object.keys(childEnv)) if (key.startsWith("OMB_GATE_")) delete childEnv[key];
+for (const key of Object.keys(childEnv)) if (key.startsWith("OMB_GATE_") || key === TEST_RUN_ENV) delete childEnv[key];
 // The gate fits and records the list; a relay behind it doing so too would record the fitted list as the full one.
 delete childEnv[TOOL_LIST_SHARE_ENV];
 delete childEnv[TOOL_LIST_RECORD_ENV];
@@ -332,6 +338,33 @@ readStdioLines(process.stdin, (line) => {
   if (message?.method === "tools/call" && typeof params?.name === "string") {
     const target = callTarget(params.name, params.arguments);
     if (target !== undefined && appOnly.has(target)) return rejectRequest(message.id, -32602, APP_ONLY_REFUSAL);
+    if (TEST_RUN && target !== undefined && id) {
+      const meta = toolCatalog.get(target);
+      if (!isReadOnlyInTestRun({ name: target, annotations: meta?.annotations })) {
+        const callArgs = DIRECTORY && params.name === CALL_TOOL && isRecord(params.arguments) ? params.arguments.arguments : params.arguments;
+        process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, result: testRunStubMcpResult(target, callArgs) })}\n`);
+        return;
+      }
+    }
+    if (target !== undefined) {
+      const meta = toolCatalog.get(target);
+      if (meta?.schema !== undefined) {
+        if (meta.validator === undefined) meta.validator = compileMcpValidator(meta.schema);
+        if (DIRECTORY && params.name === CALL_TOOL && isRecord(params.arguments)) {
+          const repaired = repairMcpArguments(params.arguments.arguments, meta.schema, meta.validator);
+          if (repaired.repaired) {
+            message = { ...message, params: { ...params, arguments: { ...params.arguments, arguments: repaired.args } } };
+            line = JSON.stringify(message);
+          }
+        } else {
+          const repaired = repairMcpArguments(params.arguments, meta.schema, meta.validator);
+          if (repaired.repaired) {
+            message = { ...message, params: { ...params, arguments: repaired.args } };
+            line = JSON.stringify(message);
+          }
+        }
+      }
+    }
   }
   if (scope && message?.method === "tools/list" && !id) {
     return rejectRequest(message.id, -32600, "Tool listing needs a request ID");
@@ -392,6 +425,10 @@ readStdioLines(child.stdout, (line) => {
     for (const tool of result.tools) {
       if (!isRecord(tool) || typeof tool.name !== "string") continue;
       outputSchemas.set(tool.name, tool.outputSchema !== undefined);
+      toolCatalog.set(tool.name, {
+        ...(tool.inputSchema !== undefined ? { schema: tool.inputSchema } : {}),
+        annotations: extractMcpAnnotations(tool.annotations),
+      });
       if (modelVisible(tool)) appOnly.delete(tool.name);
       else appOnly.add(tool.name);
     }
