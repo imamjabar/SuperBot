@@ -4,7 +4,7 @@ import { api, ApiError, useStore } from "@/state/store";
 import { t } from "@/lib/i18n";
 import { openExternalLink } from "@/lib/app-links";
 import { engineSignedIn } from "@/lib/product-events";
-import { type DeviceSignInStatus } from "./DeviceSignIn";
+import { signInInterrupted, type DeviceSignInStatus } from "./DeviceSignIn";
 
 const SIGN_IN_HOSTS = ["claude.com", "claude.ai", "console.anthropic.com", "platform.claude.com"];
 
@@ -28,11 +28,20 @@ function ended(phase: "expired" | "failed", message?: string): DeviceSignInStatu
   return { phase, flowId: null, authorizationUrl: null, expiresAt: null, ...(message ? { message } : {}) };
 }
 
+/** Anthropic's code is long (`code#state`); a short or digits-only one is the login code Claude emails, which belongs on
+ * Claude's own page. */
+export function looksLikeEmailedCode(value: string): boolean {
+  const code = value.trim();
+  return code.length > 0 && (code.length < 8 || /^\d{1,8}$/.test(code));
+}
+
 /** `autoStart` begins at once and opens Anthropic's page; `onDone` hears the outcome so an account list can close it. */
-export function ClaudeSignIn({ instanceId, autoStart = false, onDone }: {
+export function ClaudeSignIn({ instanceId, autoStart = false, onDone, onStart }: {
   instanceId: string;
   autoStart?: boolean;
   onDone?: (signedIn: boolean) => void;
+  /** A sign-in is starting. */
+  onStart?: () => void;
 }) {
   const { refreshInstances, refreshModels } = useStore();
   const [auth, setAuth] = useState<DeviceSignInStatus | null>(null);
@@ -64,6 +73,7 @@ export function ClaudeSignIn({ instanceId, autoStart = false, onDone }: {
   const start = async () => {
     setBusy("start");
     setError(null);
+    onStart?.();
     try {
       const { auth: next }: { auth: DeviceSignInStatus } = await api(`${base}/start`, { method: "POST" });
       setCode("");
@@ -94,16 +104,20 @@ export function ClaudeSignIn({ instanceId, autoStart = false, onDone }: {
       await succeeded();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : t("engineSetup.device.failed");
-      if (cause instanceof ApiError && [401, 403, 404, 410].includes(cause.status)) {
+      if (signInInterrupted(cause)) {
+        setAuth(ended("failed", t("engineSetup.device.interrupted")));
+        return;
+      }
+      if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
         setAuth(ended("expired"));
         return;
       }
       // A code Claude Code refused ends the flow; one it never took (a typo) leaves it open to try again.
       const still = await api(`${base}/status?flowId=${encodeURIComponent(auth.flowId)}`)
-        .then(({ auth: next }: { auth: DeviceSignInStatus }) => next.phase === "waiting")
-        .catch(() => false);
-      if (still) setError(message);
-      else setAuth(ended("failed", message));
+        .then(({ auth: next }: { auth: DeviceSignInStatus }) => next.phase === "waiting" ? "waiting" : signInInterrupted(next) ? "gone" : "ended")
+        .catch((statusCause: unknown) => signInInterrupted(statusCause) ? "gone" : "ended");
+      if (still === "waiting") setError(message);
+      else setAuth(ended("failed", still === "gone" ? t("engineSetup.device.interrupted") : message));
     } finally {
       setBusy(null);
     }
@@ -130,6 +144,7 @@ export function ClaudeSignIn({ instanceId, autoStart = false, onDone }: {
   }
 
   if (auth?.phase === "waiting" && link) {
+    const emailedCode = looksLikeEmailedCode(code);
     return (
       <form data-claude-sign-in className="mt-3 space-y-3 rounded-xl border border-hairline/50 bg-app p-3" onSubmit={(event) => { event.preventDefault(); void finish(); }}>
         <div className="space-y-1.5">
@@ -151,13 +166,15 @@ export function ClaudeSignIn({ instanceId, autoStart = false, onDone }: {
               spellCheck={false}
               autoFocus
               placeholder={t("accounts.claude.codePlaceholder")}
+              aria-describedby={emailedCode ? `claude-code-hint-${instanceId}` : undefined}
               className="min-w-0 flex-1 rounded-lg border border-hairline/40 bg-inset px-3 py-2 font-mono text-[13px] text-ink outline-none focus:border-accent-border"
             />
-            <button type="submit" disabled={busy !== null || code.trim().length < 8} className="flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-[13px] font-semibold text-white hover:brightness-110 disabled:opacity-50">
+            <button type="submit" disabled={busy !== null || code.trim().length < 8 || emailedCode} className="flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-[13px] font-semibold text-white hover:brightness-110 disabled:opacity-50">
               {busy === "finish" && <Loader2 size={13} className="animate-spin" />}
               {busy === "finish" ? t("engineSetup.claude.finishing") : t("accounts.claude.finish")}
             </button>
           </div>
+          {emailedCode && <p id={`claude-code-hint-${instanceId}`} role="status" className="text-[12px] leading-relaxed text-warning">{t("accounts.claude.emailCode")}</p>}
         </div>
         {error && <p role="alert" className="text-[12px] text-danger">{error}</p>}
         <div className="flex items-center justify-between gap-3">

@@ -3,8 +3,8 @@ import { createPortal } from "react-dom";
 import { ChevronRight, FolderPlus, Plus } from "lucide-react";
 import { openBotRow, visibleMessages, type Bot, type Message } from "@/state/store";
 import { avatarCropRadius, botAvatarProfile } from "../../shared/bot-avatar";
-import { liveActivityLabel } from "@/lib/live-activity";
-import { BotAvatar } from "./Avatar";
+import { liveActivityLabel, sidebarMessage } from "@/lib/live-activity";
+import { BotAvatar } from "./Avatar"; import { useMotionBeat } from "./mascot-beat";
 import { stateForBot } from "@/lib/mascot";
 import { cn } from "@/lib/cn";
 import { searchMatchesThreads, useSearchDisclosure } from "@/lib/search-disclosure";
@@ -18,7 +18,7 @@ import { PINNED_CIRCLE_DRAG_TYPE, pinnedCircleDropPlace, rankPinnedCircles, reor
 import { sidebarSectionAttention } from "@/lib/sidebar-attention";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { BotListItem, BotThreadList, type BotRowProps } from "./Sidebar";
-import { useUnreadNotice } from "./unread-notice";
+import { useBotUnread } from "./unread-notice";
 
 function useVisibleMessages(bot: Bot): Message[] {
   const { messages, activeLeafId } = bot;
@@ -60,7 +60,7 @@ export function PinnedCircleThreadPanel(props: BotRowProps) {
   if (!showThreads) return null;
   return (
     <div id={pinnedCircleThreadPanelId(bot.id)} data-sidebar-pinned-circle-thread-list={bot.id} className="mt-1">
-      <BotThreadList {...props} activityLabel={liveActivityLabel(last)} query={threadListQuery(bot, query)} />
+      <BotThreadList {...props} activityLabel={liveActivityLabel(sidebarMessage(last))} query={threadListQuery(bot, query)} />
       <div className="flex items-center gap-1 pl-6">
         <button type="button" aria-label={t("task.newShort")} title={t("task.newShort")} onClick={() => dispatch({ type: "newTask", botId: bot.id })}
           className="inline-flex h-7 items-center gap-1 rounded px-1 text-[13px] font-medium text-ink-secondary outline-none hover:text-ink focus-visible:ring-1 focus-visible:ring-accent/60">
@@ -95,7 +95,7 @@ function pinnedCircleDropClass({ axis, place }: PinnedCircleDrop): string {
 }
 
 export function pinnedCircleDragClass({ drag, dragging = false, drop = null }: PinnedCircleDragProps): string {
-  return cn(drag && "cursor-grab select-none active:cursor-grabbing", dragging && "opacity-40", drop && !dragging && pinnedCircleDropClass(drop));
+  return cn(drag && "cursor-pointer select-none active:cursor-grabbing", dragging && "opacity-40", drop && !dragging && pinnedCircleDropClass(drop));
 }
 
 export function pinnedCircleDragHandlers(botId: string, { drag, dragging = false, prevId, nextId }: PinnedCircleDragProps) {
@@ -189,8 +189,7 @@ export const PinnedBotCircle = memo(function PinnedBotCircle({
   const activityTasks = sidebarBotActivityTasks(bot, pendingQueued);
   const waiting = bot.activity === "waiting-on-you" || activityTasks.some((task) => task.activity === "waiting-on-you");
   const working = !waiting && (Boolean(bot.busy) || activityTasks.some((task) => task.busy || task.activity === "working"));
-  const unread = bot.unread || activityTasks.some((task) => task.unread);
-  const noticing = useUnreadNotice(Boolean(bot.unread));
+  const { unread, noticing } = useBotUnread(bot); const beat = useMotionBeat(mascotMotion?.kind, mascotMotion?.nonce ?? 0);
   const radius = avatarCropRadius(botAvatarProfile(bot).avatarCrop);
   return (
     <div className="flex w-full min-w-0 flex-col items-center">
@@ -210,7 +209,7 @@ export const PinnedBotCircle = memo(function PinnedBotCircle({
           onMenu({ botId: bot.id, x: event.clientX, y: event.clientY });
         }}
         className={cn(
-          "flex w-full min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-1 text-center outline-none focus-visible:ring-1 focus-visible:ring-accent/60",
+          "flex w-full min-w-0 cursor-pointer flex-col items-center gap-1 rounded-lg px-1 py-1 text-center outline-none focus-visible:ring-1 focus-visible:ring-accent/60",
           pinnedCircleDragClass({ drag, dragging, drop }),
         )}
       >
@@ -226,9 +225,9 @@ export const PinnedBotCircle = memo(function PinnedBotCircle({
               bot={bot}
               state={stateForBot({ ...bot, messages: visible })}
               size={64}
-              motion={mascotMotion?.kind ?? "none"}
+              motion={(beat && mascotMotion?.kind) || "none"}
               motionKey={mascotMotion?.nonce ?? 0}
-              animated={working || noticing || (mascotMotion?.kind ?? "none") !== "none"}
+              animated={beat || working || noticing}
             />
           </span>
           {unread && (

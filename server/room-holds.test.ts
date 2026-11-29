@@ -61,6 +61,14 @@ describe("room member holds", () => {
     expect(classifyHoldDirective("resume the deploy tomorrow", []).releaseAll).toBe(false);
   });
 
+  it("takes the Portuguese word the pt-BR held banner asks for", () => {
+    expect(classifyHoldDirective("retomar", []).releaseAll).toBe(true);
+    expect(classifyHoldDirective("Retomar todos.", []).releaseAll).toBe(true);
+    expect(classifyHoldDirective("retome, por favor", []).releaseAll).toBe(true);
+    expect(classifyHoldDirective("retomar o deploy amanhã", []).releaseAll).toBe(false);
+    expect(classifyHoldDirective("para @Scout", ["scout"]).hold).toEqual([]);
+  });
+
   it("applies directives to the room's holds and reports what changed", () => {
     const first = applyHoldDirective(undefined, classifyHoldDirective("stop @Scout", ["scout"]), members, 10);
     expect(first).toEqual({ holds: { scout: { at: 10 } }, held: ["scout"], released: [] });
@@ -121,6 +129,43 @@ describe("isStopCommand", () => {
     expect(isStopCommand("@Ben stop", "Ada")).toBe(false);
     expect(isStopCommand("@Adam stop", "Ada")).toBe(false);
     expect(isStopCommand("@everyone-else stop")).toBe(false);
+  });
+
+  it.each([
+    "stop @Todo",
+    "stop @Now",
+    "stop @Please",
+    "stop @Stop",
+    "@Adaplease stop",
+    "@Ada.stop stop",
+    "@Ada+Todo stop",
+    "@all+Please stop",
+    "@everyoneplease stop",
+    "/@Ada stop",
+    "@everyone stop @Todo",
+  ])("keeps another name or a non-mention out of a typed stop: %s", (text) => {
+    expect(isStopCommand(text, "Ada")).toBe(false);
+  });
+
+  it.each([
+    ["@aDa stop", "Ada"],
+    ["(@Ada) STOP!", "Ada"],
+    ["**@Ada** stop!", "Ada"],
+    ["@Ada. stop", "Ada"],
+    ["@Ada-Bot stop", "Ada-Bot"],
+    ["@Ada.Bot stop", "Ada.Bot"],
+    ["@A+Bot stop", "A+Bot"],
+    ["@Ada+Todo stop", "Ada+Todo"],
+    ["@Chris Assistent stop", "Chris Assistent"],
+    ["@Rene\u0301 stop", "René"],
+    ["【@小助手】停止", "小助手"],
+    ["@🐝 Bee stop", "🐝 Bee"],
+    ["@Todo stop", "Todo"],
+    ["@Everyone Please stop", "Everyone Please"],
+    ["@everyone stop", "Ada"],
+    ["@all stop", "Ada"],
+  ])("keeps a complete allowed name usable: %s", (text, name) => {
+    expect(isStopCommand(text, name)).toBe(true);
   });
 
   it("reads any other message as a message, including a quoted or coded stop", () => {

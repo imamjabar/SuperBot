@@ -2,7 +2,7 @@
 // pinned and come from cdn.jsdelivr.net, which a bot page's CSP already allows, through one import map; nothing is
 // bundled into the app. In a chat frame the shell transpiles the file itself with Sucrase; a published page carries
 // the server's transpiled code instead and loads no compiler.
-import { APP_THEME_STYLE } from "./helper.ts";
+import { APP_THEME_STYLE, PUBLISHED_PAGE_NO_BOT } from "./helper.ts";
 
 /** Exact versions, each at least two weeks old when pinned; `sucrase` matches the server's own dependency. */
 export const JSX_PAGE_LIBRARIES = {
@@ -17,7 +17,7 @@ export const JSX_PAGE_LIBRARIES = {
 const NPM = "https://cdn.jsdelivr.net/npm";
 const REACT = `${NPM}/react@${JSX_PAGE_LIBRARIES.react}/+esm`;
 
-/** What a page's file may import. `mausbot` is the shell's own: Chart, useTheme, send, open and setContext. */
+/** What a page's file may import. `mausbot` is the shell's own: Chart, useTheme, send, open, setContext, data, state and connectors. */
 export const JSX_PAGE_IMPORTS: Readonly<Record<string, string>> = {
   react: REACT,
   "react/jsx-runtime": `${NPM}/react@${JSX_PAGE_LIBRARIES.react}/jsx-runtime/+esm`,
@@ -158,11 +158,22 @@ export const JSX_RUNTIME_SOURCE = `(function (env) {
         style: Object.assign({ width: "100%", height: props.height || 320 }, props.style) });
     };
     var bridge = function () { return win.mausbot && typeof win.mausbot.send === "function" ? win.mausbot : null; };
+    var unpublished = function () { return Promise.reject(new Error(${JSON.stringify(PUBLISHED_PAGE_NO_BOT)})); };
     return {
       __esModule: true, Chart: Chart, useTheme: useTheme,
       send: function (text) { return bridge() ? bridge().send(text) : Promise.resolve(); },
       open: function (url) { if (bridge()) return bridge().open(url); win.open(url, "_blank", "noopener"); return Promise.resolve(); },
-      setContext: function (text) { return bridge() ? bridge().setContext(text) : Promise.resolve(); }
+      setContext: function (text) { return bridge() ? bridge().setContext(text) : Promise.resolve(); },
+      data: { query: function (sql, params) { return bridge() ? bridge().data.query(sql, params) : unpublished(); } },
+      state: {
+        get: function (key) { return bridge() ? bridge().state.get(key) : unpublished(); },
+        set: function (key, value) { return bridge() ? bridge().state.set(key, value) : unpublished(); },
+        keys: function () { return bridge() ? bridge().state.keys() : unpublished(); }
+      },
+      connectors: {
+        call: function (name, tool, args) { return bridge() ? bridge().connectors.call(name, tool, args) : unpublished(); },
+        list: function () { return bridge() ? bridge().connectors.list() : unpublished(); }
+      }
     };
   };
   var compile = function () {
@@ -234,7 +245,7 @@ const BASE_STYLE = [
   "html,body{margin:0}",
   "body{font-family:var(--font-sans,system-ui,sans-serif);color:var(--color-text-primary,#1d1d1f);",
   "background:var(--color-background-primary,#fff);-webkit-font-smoothing:antialiased}",
-  "#mausbot-root:empty::before{content:\"Loading\\2026\";display:block;padding:24px;font:14px/20px system-ui,sans-serif;opacity:.6}",
+  "#mausbot-root:empty::before{content:\"Loading\\2026\";display:block;box-sizing:border-box;min-height:100vh;padding:24px;font:14px/20px system-ui,sans-serif;opacity:.6}",
   ".mausbot-problem{position:fixed;inset:12px;overflow:auto;z-index:2147483646;border-radius:12px;padding:16px 18px;",
   "font:14px/1.5 system-ui,sans-serif;background:#fff6f5;color:#5c1712;border:1px solid #f3c2bd;box-shadow:0 8px 24px rgba(0,0,0,.12)}",
   "[data-theme=dark] .mausbot-problem{background:#2a1513;color:#ffd9d4;border-color:#6b2a24}",

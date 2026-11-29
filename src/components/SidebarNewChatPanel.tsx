@@ -1,7 +1,9 @@
+import { isPlaceId } from "@/lib/place-chat";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Plus, Users, X } from "lucide-react";
 import { openBot, useStore, type Bot } from "@/state/store";
 import { rankByName } from "@/lib/palette-rank";
+import { imeComposing } from "@/lib/send-key";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { t } from "@/lib/i18n";
@@ -82,7 +84,7 @@ export function SidebarNewChatPanel({
     selectedRef.current?.scrollIntoView({ block: "nearest" });
   }, [cursor]);
 
-  const bots = rankByName(state.bots.filter((bot) => !bot.hidden), query);
+  const bots = rankByName(state.bots.filter((bot) => !bot.hidden && !isPlaceId(bot.id)), query);
   const actions = [
     ...(onNewBot ? [{ key: "bot", icon: <Plus size={16} />, label: t("sidebar.newChat.createBot"), run: onNewBot }] : []),
     { key: "group", icon: <Users size={16} />, label: t("sidebar.newChat.createGroup"), run: onNewGroup },
@@ -105,7 +107,8 @@ export function SidebarNewChatPanel({
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if (event.nativeEvent.isComposing) return;
+    // Enter and Escape that pick or cancel an input-method candidate belong to the IME, not to this list or the panel.
+    if (imeComposing(event.nativeEvent)) { event.stopPropagation(); return; }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setCursor(selected < 0 ? 0 : (selected + 1) % count);

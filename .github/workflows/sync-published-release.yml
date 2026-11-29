@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Published canonical tag to mirror (for recovery)"
+        description: "Published canonical tag to mirror (for recovery). A tag released before the .rpm assets needs this workflow run from that tag, not main."
         required: true
         type: string
 
@@ -60,7 +60,8 @@ jobs:
             "SuperBot-$version-x64.zip"
             "SuperBot-$version-x64.zip.blockmap"
             "SuperBot-$version-x86_64.AppImage"
-            SuperBot-amd64.deb SuperBot-intel.dmg SuperBot-setup.exe
+            "SuperBot-$version-x86_64.rpm"
+            SuperBot-amd64.deb SuperBot-intel.dmg SuperBot-setup.exe SuperBot-x86_64.rpm
             SuperBot.AppImage SuperBot.dmg SHA256SUMS-ubuntu-x64.txt
           )
           for file in "${required[@]}"; do
@@ -89,6 +90,7 @@ jobs:
             ["latest-linux.yml", [
               `SuperBot-${version}-x86_64.AppImage`,
               `SuperBot-${version}-amd64.deb`,
+              `SuperBot-${version}-x86_64.rpm`,
             ]],
           ]);
           let bad = 0;

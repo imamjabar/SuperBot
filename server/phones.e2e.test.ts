@@ -173,7 +173,7 @@ it("any bot left on the default hears where the person is talking from: the pair
   const atDesk = (await api("POST", "/api/bots", { name: "Desk helper" })).body.bot;
   const desk = await sendFrom(atDesk, "Remind me to call Ada at five.", "desk-send-000000000001");
   expect(desk.mcpConfig.mcpServers).toHaveProperty(PHONE_MCP_SERVER);
-  expect(desk.systemPromptFile).toContain(`${PHONE_NAME} is an iPhone; this bot may use: Calendar.`);
+  expect(desk.systemPrompt).toContain(`${PHONE_NAME} is an iPhone; this bot may use: Calendar.`);
   expect(desk.systemPrompt).toContain(PHONE_PLACE_PROMPT.computer);
   expect(desk.systemPrompt).not.toContain(PHONE_PLACE_PROMPT.phone);
   // A phone's send with no id of its own (a walkie or command send) is still the phone's.
@@ -182,8 +182,8 @@ it("any bot left on the default hears where the person is talking from: the pair
   expect(fromPhone.mcpConfig.mcpServers).toHaveProperty(PHONE_MCP_SERVER);
   expect(fromPhone.systemPrompt).toContain(PHONE_PLACE_PROMPT.phone);
   expect(fromPhone.systemPrompt).not.toContain(PHONE_PLACE_PROMPT.computer);
-  // Where the person is never reaches the stable file, so a phone turn after a computer one keeps the engine's cache.
-  for (const text of Object.values(PHONE_PLACE_PROMPT)) {
+  // The place and the phone's sender-dependent text never reach the stable file, so alternating senders keep the engine's cache.
+  for (const text of [...Object.values(PHONE_PLACE_PROMPT), `${PHONE_NAME} is an iPhone; this bot may use: Calendar.`]) {
     expect(desk.systemPromptFile).not.toContain(text);
     expect(fromPhone.systemPromptFile).not.toContain(text);
   }
@@ -297,12 +297,9 @@ it("a thread a webhook's run opens has no phone; one the owner's turn opens does
 
 it("a conversation an outside event's run reported into loses the phone", async () => {
   await settle();
-  // Off a Cloud home an outside event's run reports into the bot's main chat (the one the person asked in last): here a
-  // new conversation of the owner's, which has the phone until then.
-  const main = (await api("POST", `/api/bots/${chief.id}/tasks`, { title: "Leads" })).body.task.threadId as string;
-  const before = await turn({ id: chief.id, threadId: main }, "Anything new today?");
+  const own = (await api("POST", `/api/bots/${chief.id}/tasks`, { title: "Leads" })).body.task.threadId as string;
+  const before = await turn({ id: chief.id, threadId: own }, "Anything new today?");
   expect(before.mcpConfig.mcpServers).toHaveProperty(PHONE_MCP_SERVER);
-  expect((await api("GET", "/api/bots")).body.bots.find((bot: { id: string }) => bot.id === chief.id).mainThreadId).toBe(main);
   await settle();
   const digest = await hook("Lead digest");
   writeFileSync(release, "");
@@ -313,12 +310,16 @@ it("a conversation an outside event's run reported into loses the phone", async 
   } finally {
     rmSync(release, { force: true });
   }
-  expect((await runOf(runId)).report.threadId).toBe(main);
-  expect((await api("GET", `/api/threads/${main}/messages?limit=200`)).body.messages
+  const results = (await runOf(runId)).report.threadId as string;
+  expect(results).not.toBe(own);
+  expect((await api("GET", `/api/threads/${results}/messages?limit=200`)).body.messages
     .some((line: { automation?: { routineId?: string; trigger?: string } }) => line.automation?.routineId === digest.id && line.automation.trigger === "webhook")).toBe(true);
   await settle();
-  const after = await turn({ id: chief.id, threadId: main }, "What did that lead want?");
+  const after = await turn({ id: chief.id, threadId: results }, "What did that lead want?");
   expect(after.mcpConfig.mcpServers[PHONE_MCP_SERVER]).toBeUndefined();
+  await settle();
+  const untouched = await turn({ id: chief.id, threadId: own }, "Anything else today?");
+  expect(untouched.mcpConfig.mcpServers).toHaveProperty(PHONE_MCP_SERVER);
 }, 90_000);
 
 it("a send reaches the phone with no card of SuperBot's own in the chat: the person taps Send on the phone", async () => {

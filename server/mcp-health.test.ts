@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -62,6 +62,46 @@ describe("checking that command servers start", () => {
     expect(JSON.parse(readFileSync(deps.file, "utf8")).notes.told).toBeTruthy();
   });
 
+  it("treats a check that ran out of time as no verdict: the server stays in turns, is not said to be off, and is tried again soon", async () => {
+    const { deps, servers, told, tick } = fixture({ servers: { notes } });
+    const starts: string[] = [];
+    const health = createMcpHealth({ ...deps, start: async (name, _server, botId) => {
+      starts.push(`${name}:${botId}`);
+      return { ok: false, error: "The server did not answer in time.", timeout: true };
+    } });
+    await health.prepare("paul", ["notes"]);
+    expect(health.usable("paul", servers), "a timed-out probe is not a failed start").toEqual(servers);
+    expect(health.off("paul", ["notes"])).toEqual([]);
+    expect(health.offFor("notes")).toEqual([]);
+    expect(told).toEqual([]);
+    expect(JSON.parse(readFileSync(deps.file, "utf8")).notes.checks["*"], "recorded, with why it is no verdict").toMatchObject({ ok: false, timeout: true });
+    tick(60_000 - 1);
+    await health.prepare("paul", ["notes"]);
+    expect(starts).toEqual(["notes:paul"]);
+    tick(1);
+    await health.prepare("paul", ["notes"]);
+    expect(starts, "tried again after a minute, not half an hour").toEqual(["notes:paul", "notes:paul"]);
+    await health.settled();
+    const again = createMcpHealth(deps);
+    expect(again.usable("paul", servers), "kept across a restart").toEqual(servers);
+  });
+
+  it("counts a server whose check runs out of time three times in a row as not starting", async () => {
+    const { deps, servers, told, tick } = fixture({ servers: { notes } });
+    const health = createMcpHealth({ ...deps, start: async () => ({ ok: false, error: "The server did not answer in time.", timeout: true }) });
+    for (let round = 0; round < 2; round += 1) {
+      await health.prepare("paul", ["notes"]);
+      await health.settled();
+      expect(health.usable("paul", servers)).toEqual(servers);
+      tick(60_000);
+    }
+    await health.prepare("paul", ["notes"]);
+    await health.settled();
+    expect(health.usable("paul", servers)).toEqual({});
+    expect(health.off("paul", ["notes"])).toEqual([{ name: "notes", error: "The server did not answer in time." }]);
+    expect(told).toHaveLength(1);
+  });
+
   it("names the bot whose own server does not start", async () => {
     const { health, told } = fixture({ startsFor: (name) => name !== "blender" });
     await health.prepare("iris", ["blender"]);
@@ -97,5 +137,102 @@ describe("checking that command servers start", () => {
     expect(health.usable("paul", servers), "an edited server is not judged by the old check").toEqual(servers);
     await health.prepare("paul", ["notes"]);
     expect(starts).toEqual(["notes:paul", "notes:paul"]);
+  });
+
+  it("checks an edited server while its previous check is still pending", async () => {
+    const { deps, servers, told } = fixture({ servers: { notes } });
+    let finishOld!: (value: { ok: false; error: string }) => void;
+    const started: StdioMcpSpec[] = [];
+    const health = createMcpHealth({ ...deps, start: async (_name, server) => {
+      started.push(server);
+      return started.length === 1
+        ? new Promise<{ ok: false; error: string }>((resolve) => { finishOld = resolve; })
+        : { ok: true };
+    } });
+    const old = health.prepare("iris", ["notes"]);
+    servers.notes = { ...notes, args: ["-y", "@x/notes-mcp@2"] };
+    health.changed("notes");
+    const current = health.prepare("iris", ["notes"]);
+    expect(started).toHaveLength(2);
+    await current;
+    finishOld({ ok: false, error: "the old command failed" });
+    await old;
+    await health.settled();
+    expect(health.usable("iris", servers)).toEqual(servers);
+    expect(health.off("iris", ["notes"])).toEqual([]);
+    expect(told).toEqual([]);
+    const restarted = createMcpHealth(deps);
+    expect(restarted.usable("iris", servers)).toEqual(servers);
+    expect(JSON.parse(readFileSync(deps.file, "utf8")).notes.checks["*"].ok).toBe(true);
+  });
+
+  it("restarts a pending check even when the command specification is unchanged", async () => {
+    const { deps, told } = fixture({ servers: { notes } });
+    let finishOld!: (value: { ok: false; error: string }) => void;
+    let calls = 0;
+    const health = createMcpHealth({ ...deps, start: async () => ++calls === 1
+      ? new Promise<{ ok: false; error: string }>((resolve) => { finishOld = resolve; })
+      : { ok: true } });
+    const old = health.prepare("iris", ["notes"]);
+    health.changed("notes");
+    const current = health.prepare("iris", ["notes"]);
+    expect(calls).toBe(2);
+    await current;
+    finishOld({ ok: false, error: "the replaced process failed" });
+    await old;
+    await health.settled();
+    expect(health.usable("iris", { notes })).toEqual({ notes });
+    expect(told).toEqual([]);
+  });
+
+  it("does not stamp a pending result with a script's later file identity", async () => {
+    const { deps, servers, told } = fixture({ servers: {} });
+    const script = join(deps.file, "..", "server.mjs");
+    writeFileSync(script, "old");
+    servers.notes = { command: process.execPath, args: [script], env: {} };
+    let finishOld!: (value: { ok: false; error: string }) => void;
+    let calls = 0;
+    const health = createMcpHealth({ ...deps, start: async () => ++calls === 1
+      ? new Promise<{ ok: false; error: string }>((resolve) => { finishOld = resolve; })
+      : { ok: true } });
+    const old = health.prepare("iris", ["notes"]);
+    writeFileSync(script, "new script content");
+    finishOld({ ok: false, error: "old script failed" });
+    await old;
+    expect(health.off("iris", ["notes"])).toEqual([]);
+    expect(told).toEqual([]);
+    await health.prepare("iris", ["notes"]);
+    expect(calls).toBe(2);
+    expect(health.usable("iris", servers)).toEqual(servers);
+  });
+
+  it("keeps a replacement's failure when the obsolete check later succeeds", async () => {
+    const { deps, servers, told } = fixture({ servers: { notes } });
+    let finishOld!: (value: { ok: true }) => void;
+    let calls = 0;
+    const health = createMcpHealth({ ...deps, start: async () => ++calls === 1
+      ? new Promise<{ ok: true }>((resolve) => { finishOld = resolve; })
+      : { ok: false, error: "replacement cannot start" } });
+    const old = health.prepare("iris", ["notes"]);
+    servers.notes = { ...notes, args: ["replacement"] };
+    await health.prepare("iris", ["notes"]);
+    finishOld({ ok: true });
+    await old;
+    expect(health.usable("iris", servers)).toEqual({});
+    expect(health.off("iris", ["notes"])).toEqual([{ name: "notes", error: "replacement cannot start" }]);
+    expect(told).toHaveLength(1);
+  });
+
+  it("discards a removed server's pending failure without saving or notifying", async () => {
+    const { deps, servers, told } = fixture({ servers: { notes } });
+    let finish!: (value: { ok: false; error: string }) => void;
+    const health = createMcpHealth({ ...deps, start: async () => new Promise<{ ok: false; error: string }>((resolve) => { finish = resolve; }) });
+    const pending = health.prepare("iris", ["notes"]);
+    delete servers.notes;
+    health.changed("notes");
+    finish({ ok: false, error: "removed server failed" });
+    await pending;
+    expect(JSON.parse(readFileSync(deps.file, "utf8"))).toEqual({});
+    expect(told).toEqual([]);
   });
 });

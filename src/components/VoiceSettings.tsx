@@ -1,4 +1,6 @@
 // Security: the harness holds the cloud provider keys; the renderer never talks to ElevenLabs or Fish Audio itself.
+import { DEFAULT_OPENAI_VOICE, OPENAI_VOICES } from "../../shared/openai-voice";
+import { DEFAULT_DEEPSEEK_VOICE, DEEPSEEK_VOICES } from "../../shared/deepseek-voice";
 import { useEffect, useRef, useState } from "react";
 import { Check, Loader2, Volume2 } from "lucide-react";
 
@@ -23,7 +25,6 @@ import { Select } from "./Select";
 import { Switch } from "./SettingsPrimitives";
 import { KeysLink } from "./keys/KeysLink";
 
-const SAMPLE = "Morning. Overnight the tests went green, and I left two notes for you in the thread.";
 const FISH_MODELS = [
   { value: "s2.1-pro", label: "voice.fish.modelPro" },
   { value: "s2.1-pro-free", label: "voice.fish.modelFree" },
@@ -36,7 +37,7 @@ export function VoiceSettings({
   workspaceConfigurationLocked = false,
 }: {
   bot: Bot;
-  onPatch: (patch: Partial<Pick<Bot, "voice" | "speakReplies" | "voiceNotes">>) => void;
+  onPatch: (patch: Partial<Pick<Bot, "voice" | "speakReplies" | "voiceNotes" | "voiceNoteEveryReply">>) => void;
   workspaceConfigurationLocked?: boolean;
 }) {
   const { state, dispatch } = useStore();
@@ -54,6 +55,7 @@ export function VoiceSettings({
   const [loadingVoices, setLoadingVoices] = useState(false);
   const [addingVoice, setAddingVoice] = useState<PickerVoice | null>(null);
   const addGeneration = useRef(0);
+  const currentBot = useRef({ id: bot.id, voice: bot.voice });
   const [addError, setAddError] = useState<string | null>(null);
   const [voiceQuery, setVoiceQuery] = useState("");
   const [searchedQuery, setSearchedQuery] = useState("");
@@ -98,7 +100,9 @@ export function VoiceSettings({
       ? t("voice.hostLabel", { provider: t("voice.elevenlabs.label") })
       : provider === "chatterbox"
         ? t("voice.hostLabel", { provider: t("voice.chatterboxLabel") })
-        : provider === "xai" ? t("voice.grok.host") : t("voice.host");
+        : provider === "openai" ? t("voice.hostLabel", { provider: "OpenAI" })
+          : provider === "deepseek" ? t("voice.hostLabel", { provider: "DeepSeek" })
+          : provider === "xai" ? t("voice.grok.host") : t("voice.host");
   const systemVoicesAvailable = capabilities.host.platform === "darwin";
   const hostConfigured = Boolean(tts?.configured);
   const included = Boolean(tts?.included);
@@ -107,6 +111,8 @@ export function VoiceSettings({
   useEffect(() => {
     setDeviceVoice(remoteSystemVoice(bot.id));
   }, [bot.id]);
+
+  useEffect(() => { currentBot.current = { id: bot.id, voice: bot.voice }; }, [bot.id, bot.voice]);
 
   const sampleVoice = usesLocalSystem ? deviceVoice : bot.voice;
   useEffect(() => () => {
@@ -176,6 +182,7 @@ export function VoiceSettings({
       setDeviceVoice(voiceId);
       return;
     }
+    currentBot.current = { id: bot.id, voice: voiceId };
     onPatch({ voice: voiceId });
   };
 
@@ -201,13 +208,21 @@ export function VoiceSettings({
       .finally(() => current() && setAddingVoice(null));
   };
 
-  const setProvider = (next: "elevenlabs" | "fish" | "system" | "chatterbox" | "xai" | "gemini") => {
+  const setProvider = (next: NonNullable<NonNullable<ConfigStatus["tts"]>["provider"]>) => {
     if (next === provider || switching || (next === "system" && !systemVoicesAvailable)) return;
     setSwitching(true);
     setKeyDraft({ provider: null, value: "" });
     setError(null);
     api("/api/config", { method: "PUT", body: JSON.stringify({ tts: { provider: next } }) })
-      .then((status: ConfigStatus) => dispatch({ type: "configStatus", config: status }))
+      .then((status: ConfigStatus) => {
+        if (next === "openai" && currentBot.current.id === bot.id && !OPENAI_VOICES.some((voice) => voice === currentBot.current.voice)) {
+          onPatch({ voice: DEFAULT_OPENAI_VOICE });
+        }
+        if (next === "deepseek" && currentBot.current.id === bot.id && !DEEPSEEK_VOICES.some((voice) => voice === currentBot.current.voice)) {
+          onPatch({ voice: DEFAULT_DEEPSEEK_VOICE });
+        }
+        dispatch({ type: "configStatus", config: status });
+      })
       .catch((e: Error) => setError(e.message))
       .finally(() => setSwitching(false));
   };
@@ -233,9 +248,10 @@ export function VoiceSettings({
   };
 
   const saveServer = () => {
+    const savedUrl = tts?.baseUrl?.trim() ?? "";
     const next = serverUrl.trim();
-    if (!next || savingServer) return Promise.resolve();
-    if (!/^https?:\/\//i.test(next)) {
+    if (savingServer || (!next && !savedUrl)) return Promise.resolve();
+    if (next && !/^https?:\/\//i.test(next)) {
       setError(t("voice.serverAddressError"));
       return Promise.resolve();
     }
@@ -262,6 +278,8 @@ export function VoiceSettings({
   const selectedVoice = usesLocalSystem ? deviceVoice : (bot.voice ?? "");
   const ready = usesLocalSystem || (hostConfigured && Boolean(selectedVoice || tts.voice));
   const selectedDescription = voices.find((voice) => voice.id === selectedVoice)?.description;
+  const providerName = cloudProvider?.name ?? (provider === "xai" ? "Grok" : provider === "chatterbox" ? "Chatterbox" : provider === "deepseek" ? "DeepSeek" : t("voice.macBuiltIn"));
+  const everyReply = bot.voiceNoteEveryReply ?? tts?.everyReply === true;
 
   return (
     <div className="rounded-xl bg-card p-4">
@@ -278,6 +296,8 @@ export function VoiceSettings({
                   : ` ${t("voice.macUnavailable")}`
                 : provider === "xai"
                   ? ` ${t("voice.grok.sharedKey")}`
+                : provider === "deepseek"
+                  ? ` ${t("voice.deepseek.sharedKey")}`
                 : provider === "chatterbox"
                   ? ` ${t("voice.chatterboxShared")}`
                   : ` ${t("voice.providerShared", { provider: cloudProvider?.name ?? t("voice.provider") })}`}</>}
@@ -314,14 +334,16 @@ export function VoiceSettings({
       {!workspaceConfigurationLocked && (
         <div className="mt-4">
           <div className="mb-2 text-[13px] text-ink-secondary">{t("voice.engine")}</div>
-          <div className="grid grid-cols-6 gap-1 rounded-xl bg-inset p-1" role="radiogroup" aria-label={t("voice.engine")}>
+          <div className="grid grid-cols-4 gap-1 rounded-xl bg-inset p-1" role="radiogroup" aria-label={t("voice.engine")}>
             {([
-              { value: "elevenlabs", label: t("voice.elevenlabs.label"), available: true, span: "col-span-2" },
-              { value: "fish", label: t("voice.fish.label"), available: true, span: "col-span-2" },
-              { value: "xai", label: t("voice.grok.label"), available: true, span: "col-span-2" },
-              { value: "gemini", label: "Gemini", available: true, span: "col-span-2" },
-              { value: "system", label: t("voice.macBuiltIn"), available: systemVoicesAvailable, span: "col-span-2" },
-              { value: "chatterbox", label: t("voice.chatterboxLocal"), available: true, span: "col-span-2" },
+              { value: "elevenlabs", label: t("voice.elevenlabs.label"), available: true, span: "col-span-1" },
+              { value: "fish", label: t("voice.fish.label"), available: true, span: "col-span-1" },
+              { value: "openai", label: "OpenAI", available: true, span: "col-span-1" },
+              { value: "xai", label: t("voice.grok.label"), available: true, span: "col-span-1" },
+              { value: "gemini", label: "Gemini", available: true, span: "col-span-1" },
+              { value: "system", label: t("voice.macBuiltIn"), available: systemVoicesAvailable, span: "col-span-1" },
+              { value: "chatterbox", label: t("voice.chatterboxLocal"), available: true, span: "col-span-1" },
+              { value: "deepseek", label: "DeepSeek", available: true, span: "col-span-1" },
             ] as const).map((option) => (
               <button
                 key={option.value}
@@ -357,8 +379,8 @@ export function VoiceSettings({
             value={key}
             onChange={(e) => setKeyDraft({ provider: cloudProvider.id, value: e.target.value })}
             onKeyDown={(e) => e.key === "Enter" && key.trim() && void saveKey()}
-            placeholder={configured && !included ? "••••••••  (paste to replace)" : cloudProvider.placeholder}
-            aria-label={`${cloudProvider.name} key`}
+            placeholder={configured && !included ? t("voice.keySavedPlaceholder") : cloudProvider.placeholder}
+            aria-label={t("voice.keyLabel", { name: cloudProvider.name })}
             autoComplete="off"
             className="w-full rounded-lg border border-hairline/40 bg-inset px-3 py-2 text-[13px] text-ink placeholder:text-ink-secondary focus:outline-none"
           />
@@ -403,6 +425,20 @@ export function VoiceSettings({
         </div>
       )}
 
+      {provider === "openai" && (
+        <div className="mt-4 space-y-1.5 text-[13px] leading-relaxed text-ink-secondary">
+          <p>{t("voice.openai.description")}</p>
+          {!hostConfigured && <p>{t("voice.openai.missingKey")} <KeysLink id="openai" /></p>}
+        </div>
+      )}
+
+      {provider === "deepseek" && (
+        <div className="mt-4 space-y-1.5 text-[13px] leading-relaxed text-ink-secondary">
+          <p>{t("voice.deepseek.description")}</p>
+          {!hostConfigured && <p>{t("voice.deepseek.missingKey")} <KeysLink id="deepseek" /></p>}
+        </div>
+      )}
+
       {provider === "xai" && (
         <p className="mt-4 text-[13px] text-ink-secondary">
           {hostConfigured ? t("voice.grok.ready") : <>{t("voice.grok.missingKey")} <KeysLink id="xai" /></>}
@@ -430,7 +466,7 @@ export function VoiceSettings({
           />
           <button
             onClick={() => void saveServer()}
-            disabled={savingServer || !serverUrl.trim()}
+            disabled={savingServer || (!serverUrl.trim() && !tts?.baseUrl?.trim())}
             className="flex w-[72px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-control py-2 text-[13px] text-ink hover:bg-raised-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {savingServer ? <Loader2 size={13} className="animate-spin" /> : <><Check size={13} />{t("common.save")}</>}
@@ -489,14 +525,14 @@ export function VoiceSettings({
                 onQuery={setVoiceQuery}
                 onPick={pickVoice}
                 pending={addingVoice ?? undefined}
-                defaultLabel={tts.voice ? t("voice.installDefault") : t("voice.pick")}
-                ariaLabel={`${bot.name}'s voice`}
+                defaultLabel={tts.voice ? t("voice.yourVoice", { provider: providerName }) : t("voice.pick")}
+                ariaLabel={t("voice.pickerLabel", { name: bot.name })}
               />
             ) : (
               <Select
                 value={selectedVoice}
                 onChange={(e) => chooseVoice(e.target.value)}
-                aria-label={`${bot.name}'s voice`}
+                aria-label={t("voice.pickerLabel", { name: bot.name })}
                 data-voice-picker
                 className="w-full"
               >
@@ -506,7 +542,7 @@ export function VoiceSettings({
                     : usesLocalSystem
                       ? t("voice.macDefault")
                       : tts.voice
-                        ? t("voice.installDefault")
+                        ? t("voice.yourVoice", { provider: providerName })
                         : t("voice.pick")}
                 </option>
                 {selectedVoice && !voices.some((voice) => voice.id === selectedVoice) && (
@@ -514,13 +550,13 @@ export function VoiceSettings({
                 )}
                 {voices.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.label}
+                    {provider !== "deepseek" ? v.label : v.id === "stella" ? t("voice.deepseek.stella") : v.id === "tide" ? t("voice.deepseek.tide") : v.label}
                   </option>
                 ))}
               </Select>
             )}
             <button
-              onClick={() => void speaker.speak(SAMPLE, { voiceId: bot.voice, botId: bot.id })}
+              onClick={() => void speaker.speak(t("voice.sample"), { voiceId: bot.voice, botId: bot.id })}
               disabled={!ready || preparingSample}
               aria-busy={preparingSample}
               title={ready ? t("voice.hear") : t("voice.pickFirst")}
@@ -533,6 +569,11 @@ export function VoiceSettings({
           {addError && <div role="alert" className="mt-1.5 text-[12px] text-danger">{addError}</div>}
           {!searchable && selectedDescription && (
             <div className="mt-1.5 text-[12px] leading-relaxed text-ink-secondary">{selectedDescription}</div>
+          )}
+          {!usesLocalSystem && (selectedVoice || tts.voice) && (
+            <div data-voice-whose className="mt-1.5 text-[12px] leading-relaxed text-ink-secondary">
+              {selectedVoice ? t("voice.usesOwn") : t("voice.usesYours", { provider: providerName })}
+            </div>
           )}
         </div>
       )}
@@ -563,6 +604,21 @@ export function VoiceSettings({
           aria-label={t("voice.notes")}
           onClick={() => onPatch({ voiceNotes: bot.voiceNotes === false })}
         />
+      </div>
+
+      <div data-voice-every-reply className="mt-4 flex items-center justify-between gap-4">
+        <div>
+          <div className="text-[13px] font-medium text-ink">{t("voice.everyReply")}</div>
+          <div className="mt-0.5 text-[12px] leading-relaxed text-ink-secondary">
+            {bot.voiceNoteEveryReply == null
+              ? t(tts?.everyReply ? "voice.everyReply.followsOn" : "voice.everyReply.followsOff")
+              : <>{t("voice.everyReply.own")}{" "}
+                  <button type="button" className="font-medium text-accent hover:underline" onClick={() => onPatch({ voiceNoteEveryReply: null })}>
+                    {t("voice.everyReply.follow")}
+                  </button></>}
+          </div>
+        </div>
+        <Switch checked={everyReply} aria-label={t("voice.everyReply")} onClick={() => onPatch({ voiceNoteEveryReply: !everyReply })} />
       </div>
 
       {error && <div role="alert" className="mt-2 text-[12px] text-danger">{error}</div>}

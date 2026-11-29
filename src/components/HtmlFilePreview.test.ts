@@ -1,8 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AttachedFileChip } from "./AttachmentPreview";
-import { HTML_PREVIEW_MAX_BYTES, HtmlPreviewFrame, htmlPreviewDocument, isHtmlFile } from "./HtmlFilePreview";
+import { HtmlPreviewFrame, OpenInBrowserButton, htmlPreviewDocument, isHtmlFile, isPdfFile } from "./HtmlFilePreview";
+import { PREVIEW_MAX_BYTES } from "../../shared/upload-limits";
 import { readTableResponse } from "./TableFilePreview";
 
 const message = { threadId: "t", messageId: "m" };
@@ -59,10 +60,66 @@ describe("file chip preview button", () => {
   });
 });
 
+describe("HTML file chip (#4406)", () => {
+  it("opens the preview from the file name and keeps saving on its own button", () => {
+    const html = chip("report.html");
+    expect(html).toMatch(/aria-label="Preview page: report.html"[^>]*>[^]*report\.html/);
+    expect(html).not.toMatch(/<button[^>]*aria-label="Save a copy of report.html"[^>]*class="flex min-h-10/);
+    expect(html).toMatch(/class="table-action" aria-label="Save a copy of report.html"/);
+  });
+
+  it("leaves other files as they were: the name saves, the side button previews", () => {
+    const csv = chip("data.csv");
+    expect(csv).toMatch(/aria-label="Save a copy of data.csv"/);
+    expect(csv).toContain("Preview table: data.csv");
+    expect(csv).not.toContain("Preview page:");
+  });
+});
+
+describe("PDF file chip", () => {
+  it.each(["report.pdf", "REPORT.PDF"])("knows %s is a PDF", (name) => expect(isPdfFile(name)).toBe(true));
+  it.each(["report.pdf.zip", "pdf", "notes.md"])("rejects %s", (name) => expect(isPdfFile(name)).toBe(false));
+
+  it("opens the preview from the file name and keeps saving on its own button", () => {
+    const html = chip("2026 报告.pdf");
+    expect(html).toMatch(/aria-label="Preview: 2026 报告.pdf"[^>]*>[^]*2026 报告\.pdf/);
+    expect(html).not.toMatch(/<button[^>]*aria-label="Save a copy of 2026 报告.pdf"[^>]*class="flex min-h-10/);
+    expect(html).toMatch(/class="table-action" aria-label="Save a copy of 2026 报告.pdf"/);
+  });
+
+  it("keeps saving from the name where the browser has no PDF viewer", () => {
+    vi.stubGlobal("navigator", { ...globalThis.navigator, pdfViewerEnabled: false });
+    try {
+      const html = chip("report.pdf");
+      expect(html).toMatch(/<button[^>]*aria-label="Save a copy of report.pdf"[^>]*class="flex min-h-10/);
+      expect(html).not.toContain("Preview: report.pdf");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("OpenInBrowserButton", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const button = () => renderToStaticMarkup(createElement(OpenInBrowserButton, { source: "<p>hi</p>", name: "report.html", onError: () => undefined }));
+
+  it("shows on the desktop app that holds the file", () => {
+    vi.stubGlobal("window", { ogb: { openHtmlInBrowser: async () => true } });
+    expect(button()).toContain('aria-label="Open report.html in your browser"');
+  });
+
+  it("is hidden in a web browser and when the window shows another computer", () => {
+    vi.stubGlobal("window", {});
+    expect(button()).toBe("");
+    vi.stubGlobal("window", { ogb: { openHtmlInBrowser: async () => true, remoteClient: { active: true } } });
+    expect(button()).toBe("");
+  });
+});
+
 describe("bounded read", () => {
   it("stops an HTML page at its own cap", async () => {
     const signal = new AbortController().signal;
-    expect(await readTableResponse(new Response("<p>ok</p>"), signal, HTML_PREVIEW_MAX_BYTES)).toBe("<p>ok</p>");
-    await expect(readTableResponse(new Response(new Uint8Array(HTML_PREVIEW_MAX_BYTES + 1)), signal, HTML_PREVIEW_MAX_BYTES)).rejects.toThrow("size");
+    expect(await readTableResponse(new Response("<p>ok</p>"), signal, PREVIEW_MAX_BYTES)).toBe("<p>ok</p>");
+    await expect(readTableResponse(new Response(new Uint8Array(PREVIEW_MAX_BYTES + 1)), signal, PREVIEW_MAX_BYTES)).rejects.toThrow("size");
   });
 });

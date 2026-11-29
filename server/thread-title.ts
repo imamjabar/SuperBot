@@ -1,5 +1,33 @@
+import { AUTHORITY } from "./provenance-label.ts";
 import { redactSecretsInText } from "./redact.ts";
 import type { Message } from "./store.ts";
+import { toolResultPrefix } from "./tool-results.ts";
+
+export const UNTITLED_TASK = "New task";
+
+const PASTE_WRAPPER_LINE = /^\s*<\/?pasted-text(?:\s+index="\d+")?\s*>\s*$/i;
+/** SuperBot's own note that opens a delivered line ([From <who> · <what> · <authority>], provenance-label.ts). */
+const LEADING_FROM_NOTE = new RegExp(`^\\[From [^\\]\\n]* · [^\\]\\n]* · (?:${Object.values(AUTHORITY).join("|")})(?: — [^\\]\\n]*)?\\]`, "u");
+
+/** A line is named by what it says, not by the note saying who sent it; a line that is only a note gives UNTITLED_TASK. */
+export function titleFromMessage(text: string): string {
+  const lines = text.trim().replace(LEADING_FROM_NOTE, "").trim().split("\n");
+  // A message that opens with a paste is named by the pasted text, not the wrapper the composer puts around it.
+  const opensWithPaste = PASTE_WRAPPER_LINE.test(lines[0]!) && /<\/pasted-text>/i.test(text);
+  const line = opensWithPaste ? firstPastedLine(lines) : lines[0]!.trim();
+  return line.length > 48 ? `${toolResultPrefix(line, 47)}…` : line || UNTITLED_TASK;
+}
+
+/** The first non-empty line inside a pasted-text block; attachment tags between blocks are skipped. */
+function firstPastedLine(lines: string[]): string {
+  let inPaste = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (PASTE_WRAPPER_LINE.test(line)) inPaste = !line.startsWith("</");
+    else if (inPaste && line) return line;
+  }
+  return "";
+}
 
 export const TITLE_INPUT_MAX_CHARS = 1_500;
 const EXCERPT_MAX_MESSAGES = 12;
@@ -18,7 +46,7 @@ export function threadTitlePrompt(text: string, source: ThreadTitleSource = "fir
   const { ask, label } = TITLE_PROMPT[source];
   return [
     ask,
-    "Reply with only a short title: 3 to 6 words, plain text, no quotes, no trailing period.",
+    "Reply with only a short title in the same language as the user's request. Use a concise phrase of at most 48 characters, in plain text, with no quotes or trailing period.",
     label,
     text.trim().slice(0, TITLE_INPUT_MAX_CHARS),
   ].join("\n");

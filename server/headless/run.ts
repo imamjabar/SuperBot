@@ -2,7 +2,8 @@
 import { messageFileTargets } from "../message-file.ts";
 import { EXIT, flag, HeadlessError, oneOf, parseCount, usageError } from "./args.ts";
 import { readJob, type HeadlessClient } from "./client.ts";
-import { newSendId, readMessage, resolveTarget, waitPolicy, type Target, type VerbContext, type VerbOutcome } from "./context.ts";
+import { conversationFor, conversationTitle, newSendId, readMessage, resolveTarget, waitPolicy, type Target, type VerbContext,
+  type VerbOutcome } from "./context.ts";
 import { exportFolder, exportJob } from "./export.ts";
 import { oneLine } from "./output.ts";
 
@@ -168,21 +169,13 @@ export async function runVerb(ctx: VerbContext): Promise<VerbOutcome> {
   const mode = oneOf(flag(ctx.flags, "wait"), "--wait", ["job", "turn", "none"] as const, "job");
   waitPolicy(ctx);
   const out = flag(ctx.flags, "export")?.trim();
+  // --wait none returns before the job ends, so nothing would ever be exported: refuse it before sending.
+  if (out && mode === "none") throw usageError("--export needs --wait job or --wait turn", "run openmausbot help run");
   if (out) exportFolder(out, ctx.flags.force === true);
   const task = flag(ctx.flags, "task")?.trim() || (flag(ctx.flags, "thread") ? undefined : "new");
   const target = await resolveTarget({ ...ctx, flags: { ...ctx.flags, task: undefined } }, named ? undefined : first);
   const client = await ctx.client();
-  let threadId: string;
-  if (target.taskId) threadId = target.taskId;
-  else if (task === "new") {
-    const title = (flag(ctx.flags, "title") ?? text.split("\n")[0]!).trim().slice(0, 80) || "Headless run";
-    threadId = (await client.tool("create_task", { target_type: target.type, target_id: target.id, title })).task.taskId;
-  } else if (task === "current") {
-    const fleet = await client.json<Rec>("/api/bots?messages=0");
-    const owner = (target.type === "bot" ? fleet.bots : fleet.groups)?.find((record: Rec) => record.id === target.id);
-    if (!owner) throw usageError(`no ${target.type === "bot" ? "bot" : "room"} with id ${target.id}`);
-    threadId = owner.threadId;
-  } else threadId = task!;
+  const threadId = target.taskId ?? await conversationFor(client, target, task!, conversationTitle(ctx, text));
   const since = Number((await readJob(client, threadId)).now);
   const sendId = flag(ctx.flags, "send-id") ?? newSendId();
   const tool = target.type === "bot" ? "send_bot_message" : "send_channel_message";
@@ -227,7 +220,8 @@ export async function runVerb(ctx: VerbContext): Promise<VerbOutcome> {
   }
   const { result, human } = report(waited, threadId, { sendId, since, ...(exported ? { export: exported } : {}) });
   if (exported) human.push(exported.ok === false ? `Export failed: ${exported.error}` : `Exported to ${exported.out} (${exported.files?.length ?? 0} files, ${exported.transcripts?.length ?? 0} transcripts).`);
-  return { result, exitCode: exported?.ok === false && waited.exitCode === EXIT.done ? EXIT.failed : waited.exitCode, human };
+  const exitCode = exported?.ok === false && waited.exitCode === EXIT.done ? EXIT.failed : waited.exitCode;
+  return { result: { ...result, ok: exitCode === EXIT.done, exitCode }, exitCode, human };
 }
 
 export async function waitVerb(ctx: VerbContext): Promise<VerbOutcome> {
