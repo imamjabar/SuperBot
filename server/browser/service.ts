@@ -29,9 +29,12 @@ import { fillDisplay, resizeDisplay } from "./desktop/window.ts";
 import { installedExtensions } from "./extensions.ts";
 import { HealthShown, pageHealthLine } from "./health.ts";
 import type { HoldLimits } from "./hold.ts";
+import type { PurchaseConfirmFn } from "./purchase-confirm.ts";
+import { BrowserTurnGuard } from "./session-guard.ts";
 import { errorResult, shapeResult, textResult, withParts, type ToolResult } from "./shape.ts";
 import { TabRegistry, type Tab } from "./tabs.ts";
 import { parseToolCall, RESTART_TOOL, TOOL_LIST } from "./tools.ts";
+import { toolNameOf } from "./steps.ts";
 import { ViewerHub, type Viewer, type ViewerOptions, type ViewerOutput } from "./viewers/core.ts";
 
 /** One profile's browser as the server names it: the session (bot-<id>, a profile's partition, guest-…) and its key. */
@@ -74,7 +77,17 @@ export interface BrowserServiceOptions {
   capacityWaitMs?: number;
   /** How long a person's hold lasts without a hand-back; the standard limits when unset. */
   holdLimits?: HoldLimits;
+  /** Whether to reject visible cookie consent banners automatically (default true). */
+  rejectCookies?: () => boolean;
+  guard?: BrowserTurnGuard;
+  interstitialLadderMs?: readonly number[];
+  sleep?: (ms: number) => Promise<void>;
   log?: (line: string) => void;
+}
+
+export interface AgentCallOptions {
+  turnKey?: string;
+  confirmPurchase?: PurchaseConfirmFn;
 }
 
 interface Running {
@@ -127,11 +140,6 @@ export class ProfileState {
   }
 }
 
-function toolNameOf(params: unknown): string | undefined {
-  const name = (params as { name?: unknown } | null)?.name;
-  return typeof name === "string" ? name : undefined;
-}
-
 function lostCallResult(call: string): ToolResult {
   return errorResult(`The browser did not answer this ${call} call. It may still be running, or it may already have taken effect. Do not repeat it yet: your next browser call first waits for the browser, then tells you where the page is. Call ${RESTART_TOOL} only if the browser stays busy, because ${RESTART_COST}.`);
 }
@@ -162,10 +170,12 @@ export class BrowserService {
     return this.#lanes.run(profile.key, () => profile.control.agent(null, clear), this.#options.laneWaitMs).then((ran) => ran !== null);
   });
   readonly #scrub: (text: string) => string;
+  readonly #guard: BrowserTurnGuard;
 
   constructor(options: BrowserServiceOptions) {
     this.#options = { callBudgetMs: BROWSER_CALL_DEFAULTS.callBudgetMs, laneWaitMs: BROWSER_CALL_DEFAULTS.laneWaitMs, takeoverMs: 15_000, capacityWaitMs: CAPACITY_WAIT_MS, ...options };
     this.#scrub = options.scrub ?? scrubHeldSecrets;
+    this.#guard = options.guard ?? new BrowserTurnGuard();
   }
 
   profile(target: BrowserTarget): ProfileState {
@@ -445,7 +455,7 @@ export class BrowserService {
 
   // Bot calls.
 
-  async agentRpc(target: BrowserTarget, method: "tools/list" | "tools/call", params: unknown, beforeDispatch?: () => void): Promise<unknown> {
+  async agentRpc(target: BrowserTarget, method: "tools/list" | "tools/call", params: unknown, beforeDispatch?: () => void, callOptions?: AgentCallOptions): Promise<unknown> {
     if (method === "tools/list") return { tools: TOOL_LIST.map((tool) => ({ ...tool })) };
     if (method !== "tools/call") throw new Error("Unsupported browser method.");
     const profile = this.profile(target);
@@ -456,7 +466,7 @@ export class BrowserService {
     const started = performance.now();
     let result: ToolResult | null;
     try {
-      const work = () => this.#call(profile, params, deadline, beforeDispatch);
+      const work = () => this.#call(profile, params, deadline, beforeDispatch, callOptions);
       const call = name === RESTART_TOOL || profile.control.uncertain ? work() : this.#lanes.run(profile.key, work, this.#options.laneWaitMs);
       result = await this.#withinBudget(profile, name, call, deadline);
     } finally {
@@ -485,7 +495,7 @@ export class BrowserService {
     return profile.control.lostCall === null ? errorResult(BROWSER_STUCK) : lostCallResult(call);
   }
 
-  async #call(profile: ProfileState, params: unknown, deadline: number, beforeDispatch?: () => void): Promise<ToolResult> {
+  async #call(profile: ProfileState, params: unknown, deadline: number, beforeDispatch?: () => void, callOptions?: AgentCallOptions): Promise<ToolResult> {
     const name = toolNameOf(params);
     const control = profile.control;
     if (name === RESTART_TOOL) {
@@ -519,7 +529,7 @@ export class BrowserService {
     if (paneTab && run.opened.personControl?.held(paneTab.page.targetId) && !readsDuringHold(parsed.call)) return errorResult(PERSON_HOLDS_TAB);
     control.call = parsed.call.name;
     try {
-      const result = await executeTool(this.#context(profile, run, deadline), parsed.call);
+      const result = await executeTool(this.#context(profile, run, deadline, callOptions), parsed.call);
       beforeDispatch?.();
       return shapeResult(result, parsed.call.name);
     } catch (error) {
@@ -551,12 +561,19 @@ export class BrowserService {
     }
   }
 
-  #context(profile: ProfileState, run: Running, deadline: number): ToolContext {
+  #context(profile: ProfileState, run: Running, deadline: number, callOptions?: AgentCallOptions): ToolContext {
     return {
       control: profile.control,
       tabs: profile.tabs,
       browser: run.browser,
       deadline,
+      session: profile.session,
+      turnKey: callOptions?.turnKey,
+      guard: this.#guard,
+      rejectCookies: this.#options.rejectCookies,
+      confirmPurchase: callOptions?.confirmPurchase,
+      interstitialLadderMs: this.#options.interstitialLadderMs,
+      sleep: this.#options.sleep,
       active: () => profile.active(),
       openTab: () => this.#openTab(profile, "agent"),
       closeTab: (tab) => this.#closeTab(profile, tab),

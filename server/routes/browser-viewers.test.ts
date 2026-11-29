@@ -77,13 +77,12 @@ afterEach(async () => {
   for (const folder of folders.splice(0)) await removeTempDir(folder);
 });
 
-async function serve({ attach, current = () => true, download, audience = () => "team", action = async () => ({ ok: true }), inputLog, desktopView = true, hold = () => null, authorize = async () => null }: {
+async function serve({ attach, current = () => true, download, audience = () => "team", action = async () => ({ ok: true }), inputLog, desktopView = true, hold = () => null }: {
   desktopView?: boolean;
   attach?: (options: ViewerOptions, push: (output: ViewerOutput) => void) => Promise<Viewer>;
   current?: () => boolean;
   download?: (id: string) => Download | undefined;
   hold?: (tab: string, held: boolean) => string | null;
-  authorize?: BrowserViewerRouteDeps["authorize"];
   audience?: (threadId: string | null) => Audience | null;
   action?: (body: unknown) => Promise<unknown>;
   inputLog?: BrowserInputLog;
@@ -142,7 +141,6 @@ async function serve({ attach, current = () => true, download, audience = () => 
       fixture.opened.push(opened);
       return botId === "pepper" ? { botId, session: "bot-pepper", spec: { command: "omb-cdp", args: ["bot:pepper"], env: {} } } : { status: 404, error: "no such bot" };
     },
-    authorize,
     current: (_botId, _session, _auth, checked) => { fixture.checked.push(checked); return current(); },
     restartRefusal: () => null,
     ...(inputLog ? { inputLog } : {}),

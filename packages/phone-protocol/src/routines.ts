@@ -66,9 +66,18 @@ export interface RoutineContextAttachment {
 export type RoutineRunTrigger = "schedule" | "manual" | "webhook" | "startup" | "api";
 
 /** A check a routine runs on each tick before any AI turn, in plain code: `calendar` reads the next 36 hours, `mail`
- * new inbox mail since the last check, `runs` other routines' finished runs. Nothing new means no AI turn. */
-export type RoutineCheck = "calendar" | "mail" | "runs";
-export const ROUTINE_CHECKS: readonly RoutineCheck[] = ["calendar", "mail", "runs"];
+ * new inbox mail since the last check, `runs` other routines' finished runs, `github` commits on one repo branch,
+ * `page` normalized visible text (optional CSS selector), `feed` newest 30 RSS/Atom ids, `price` page price.
+ * Nothing new means no AI turn. */
+export type RoutineProbeKind = "page" | "feed" | "price";
+export type RoutineCheck = "calendar" | "mail" | "runs" | "github" | RoutineProbeKind;
+export const ROUTINE_CHECKS: readonly RoutineCheck[] = ["calendar", "mail", "runs", "github", "page", "feed", "price"];
+
+export interface RoutineProbeConfig {
+  url: string;
+  /** Optional CSS selector when checks includes "page". */
+  selector?: string;
+}
 
 /** What a routine's runs may do. `read-and-draft`: read Gmail and Google Calendar and write reply drafts; every other
  * tool is refused outright, never turned into a card. Missing means the bot's own level. */
@@ -97,7 +106,8 @@ export type RoutineRunStatus =
   | "completed"
   | "failed"
   | "cancelled"
-  | "missed";
+  | "missed"
+  | "skipped";
 
 /** Why a run started a second time by itself: its engine stalled, SuperBot
  * restarted while it ran, the provider rate-limited it or failed for a moment,
@@ -164,6 +174,10 @@ export interface Routine {
   /** Also run once each time SuperBot starts. */
   runOnStartup?: boolean;
   checks?: RoutineCheck[];
+  /** When checks includes "github": the repository ("owner/name") and optional branch (default "main") to watch. */
+  github?: { repo: string; branch?: string };
+  /** When checks includes "page", "feed" or "price": the URL (and optional CSS selector for "page") to probe. */
+  probe?: RoutineProbeConfig;
   access?: RoutineAccess;
   deliver?: RoutineDelivery;
   /** When its checks last read everything and found nothing for the AI. */
@@ -187,6 +201,8 @@ export interface Routine {
   warning?: string;
   /** Set while SuperBot keeps it paused because its owner left; turning it on or off clears it. */
   heldFor?: RoutineHoldCause;
+  /** Epoch ms when the routine was re-enabled after a pause; earlier failures do not count toward the auto-pause streak. */
+  guardResetAt?: number;
   attachments?: RoutineContextAttachment[];
   sourceThreadId?: string;
   resultsThreadId?: string;
@@ -211,6 +227,8 @@ export interface RoutineRun {
   scheduledFor: number;
   status: RoutineRunStatus;
   manual: boolean;
+  /** When true, non-read-only MCP, connector, and built-in email write/draft calls are stubbed locally. */
+  testRun?: boolean;
   triggerSource?: RoutineRunTrigger;
   /** "app": a connected-app event started it; "wait": a wait's follow-up did. triggerSource is then "webhook" (an outside event). */
   eventSource?: "app" | "wait";
@@ -244,6 +262,10 @@ export interface RoutineRun {
    * or why a queued run starts later. */
   attention?: string;
   cost?: number | null;
+  /** Set when a run was stopped cleanly by a safety rule (e.g. per-run cost cap). */
+  stopReason?: "cost_cap";
+  /** Follow-up recheck index for "Not yet" / "Belum" answers (1..5). */
+  notYetAttempt?: number;
   denials?: string[];
   report?: RoutineRunReport;
   access?: RoutineAccess;
@@ -277,6 +299,10 @@ export interface RoutineInput {
   runOnStartup?: boolean;
   /** `null` explicitly removes them on updates; omission preserves them. */
   checks?: RoutineCheck[] | null;
+  /** When checks includes "github": the repository and optional branch. `null` explicitly removes it on updates; omission preserves it. */
+  github?: { repo: string; branch?: string } | null;
+  /** When checks includes "page", "feed" or "price": URL and optional CSS selector. `null` explicitly removes it on updates. */
+  probe?: RoutineProbeConfig | null;
   access?: RoutineAccess | null;
   deliver?: RoutineDelivery | null;
   attachments?: RoutineContextAttachment[];

@@ -3,7 +3,8 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, open
 import { join } from "node:path";
 
 import { writeFileAtomic } from "./atomic.ts";
-import { alwaysCore, isExpired, isMemoryDate, parseMemoryEntries, untilMark, withoutExpired, withoutSuperseded, type MemoryEntryLine } from "./memory-entries.ts";
+import { alwaysCore, isExpired, isMemoryDate, parseMemoryEntries, untilMark, withoutExpired, withoutLowTrust, withoutSuperseded, type MemoryEntryLine } from "./memory-entries.ts";
+import { sessionMemorySnapshots } from "./memory-snapshot.ts";
 import { parseTopicHeader, readTopicHead, renderTopicIndex } from "./memory-topics.ts";
 import { indexMemoryFile, indexedMemoryFiles, recallMemory, removeMemoryFile, type MemoryHit, type SearchMode } from "./message-db.ts";
 import { redactSecretsInText } from "./redact.ts";
@@ -168,7 +169,7 @@ export function loadMemory(botId: string, opts: { now?: Date } = {}): { text: st
   if (!raw.trim() || isMemorySeed(raw)) return null;
   let truncated = false;
   const visible = withoutExpired(raw, memoryDate(opts.now));
-  let text = visible.text;
+  let text = withoutLowTrust(visible.text).text;
   const lines = text.split("\n");
   if (memoryLineCount(text) > MEMORY_MAX_LINES) {
     text = lines.slice(0, MEMORY_MAX_LINES).join("\n");
@@ -273,6 +274,7 @@ export interface MemoryUpdateOptions {
   source?: string;
   now?: Date;
   until?: string;
+  lowTrust?: string;
 }
 
 export type MemoryUpdateResult =
@@ -312,7 +314,7 @@ const SOURCE_NAME_MAX = 60;
 
 export function memoryEntry(text: string, opts: MemoryUpdateOptions = {}): string {
   const source = cleanSource(opts.source);
-  return `- ${memoryDate(opts.now)}${SEP}${source ? `from ${source}${SEP}` : ""}${normaliseEntryText(text).replace(/ · until \d{4}-\d{2}-\d{2}$/, "")}${untilMark(opts.until)}`;
+  return `- ${memoryDate(opts.now)}${SEP}${source ? `from ${source}${SEP}` : ""}${normaliseEntryText(text).replace(/ · until \d{4}-\d{2}-\d{2}$/, "")}${untilMark(opts.until)}${opts.lowTrust ?? ""}`;
 }
 
 function parseEntry(line: string): { prefix: string; body: string } | null {
@@ -327,6 +329,10 @@ function lineSpan(text: string, index: number, length: number): { start: number;
 }
 
 export type MemoryEdit = { ok: true; next: string; entry?: string } | { ok: false; error: string; code: "invalid" | "conflict" };
+
+export type MemoryUpdatePlan =
+  | Extract<MemoryUpdateResult, { ok: false }>
+  | (Extract<MemoryUpdateResult, { ok: true }> & { notes: string });
 
 function memoryUpdateProblem(update: MemoryUpdate): Extract<MemoryEdit, { ok: false }> | null {
   const needsText = update.action !== "remove";
@@ -402,22 +408,34 @@ export function editMemoryText(current: string, update: MemoryUpdate, opts: Memo
   return { ok: true, next, ...(entry !== undefined ? { entry } : {}) };
 }
 
-/** No await between reading the file and replacing it; shell writes by an engine or editor are not serialized. */
-export function updateMemory(botId: string, update: MemoryUpdate, opts: MemoryUpdateOptions = {}): MemoryUpdateResult {
+/** The MEMORY.md text `update` makes of `read()`, read only once `update` is valid; `moved` lines go to the archive. */
+export function planMemoryUpdate(update: MemoryUpdate, read: () => string, opts: MemoryUpdateOptions = {}): MemoryUpdatePlan {
   const problem = memoryUpdateProblem(update);
   if (problem) return problem;
-  const dir = ensureWorkspace(botId);
-  // Not readMemoryFile's fallback: a failed read must never become an overwrite of old notes.
-  const raw = readMemoryText(join(dir, "MEMORY.md"));
-  const edit = editMemoryText(isMemorySeed(raw) ? "" : raw, update, opts);
+  const edit = editMemoryText(read(), update, opts);
   if (!edit.ok) return edit;
   const { next, entry } = edit;
   const today = memoryDate(opts.now);
   const room = makeRoom(next, today, entry);
+  return { ok: true, truncated: memoryOverBudget(room.text), entry, moved: room.moved, notes: room.text };
+}
+
+/** MEMORY.md as notes, "" for the seed. Not readMemoryFile's fallback: a failed read must never become an overwrite of old notes. */
+export function currentMemoryNotes(botId: string): string {
+  const raw = readMemoryText(join(ensureWorkspace(botId), "MEMORY.md"));
+  return isMemorySeed(raw) ? "" : raw;
+}
+
+/** No await between reading the file and replacing it; shell writes by an engine or editor are not serialized. */
+export function updateMemory(botId: string, update: MemoryUpdate, opts: MemoryUpdateOptions = {}): MemoryUpdateResult {
+  const plan = planMemoryUpdate(update, () => currentMemoryNotes(botId), opts);
+  if (!plan.ok) return plan;
+  const { notes, ...result } = plan;
+  const today = memoryDate(opts.now);
   // Archive first, with no await before MEMORY.md: a line never leaves MEMORY.md before it is in the archive.
-  if (room.moved.length) appendMemoryArchive(botId, room.moved.map((moved) => moved.replace(/^.*/, `$&${SEP}moved ${today}`)));
-  writeMemoryFile(botId, room.text);
-  return { ok: true, truncated: memoryOverBudget(room.text), entry, moved: room.moved };
+  if (result.moved.length) appendMemoryArchive(botId, result.moved.map((moved) => moved.replace(/^.*/, `$&${SEP}moved ${today}`)));
+  writeMemoryFile(botId, notes);
+  return result;
 }
 
 function makeRoom(text: string, today: string, keep: string | undefined): { text: string; moved: string[] } {
@@ -467,7 +485,8 @@ export function memoryLogPath(now: Date = new Date()): string {
   return `memory/${MEMORY_LOG_DIR}/${memoryDate(now)}.md`;
 }
 
-export function appendMemoryLog(botId: string, text: string, opts: MemoryUpdateOptions = {}): MemoryLogResult {
+/** The line `appendMemoryLog` adds and the log file it goes to, without writing. */
+export function planMemoryLog(text: string, opts: MemoryUpdateOptions = {}): MemoryLogResult {
   if (typeof text !== "string" || !text.trim()) {
     return { ok: false, code: "invalid", error: "memory_log needs the text of what happened." };
   }
@@ -475,9 +494,15 @@ export function appendMemoryLog(botId: string, text: string, opts: MemoryUpdateO
   const pad = (n: number) => String(n).padStart(2, "0");
   const source = cleanSource(opts.source);
   const line = `- ${pad(now.getHours())}:${pad(now.getMinutes())}${SEP}${source ? `from ${source}${SEP}` : ""}${normaliseEntryText(redactSecretsInText(text))}`;
+  return { ok: true, file: memoryLogPath(now), line };
+}
+
+export function appendMemoryLog(botId: string, text: string, opts: MemoryUpdateOptions = {}): MemoryLogResult {
+  const plan = planMemoryLog(text, opts);
+  if (!plan.ok) return plan;
+  const { file: relativePath, line } = plan;
   const dir = join(ensureWorkspace(botId), "memory", MEMORY_LOG_DIR);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const relativePath = memoryLogPath(now);
   const path = join(dir, relativePath.slice(`memory/${MEMORY_LOG_DIR}/`.length));
   let current = "";
   try {
@@ -587,7 +612,7 @@ const NOTES_IN_RESULT =
   " Notes cannot be saved from this conversation: on this Cloud only a conversation that only its owner writes in may change memory, and another bot or person wrote here." +
   " Whatever your memory instructions say, do not call memory_update or memory_log or edit memory files this turn. Put any fact worth keeping in your reply; for work another bot handed you, in your result to that bot.";
 
-type MemoryPromptOptions = { managedWrites?: boolean; fileTools?: boolean; enabled?: boolean; writesRefused?: boolean };
+type MemoryPromptOptions = { managedWrites?: boolean; fileTools?: boolean; enabled?: boolean; writesRefused?: boolean; sessionId?: string; now?: number };
 
 const memoryReadOnly = (opts: MemoryPromptOptions): boolean => opts.fileTools === false && !opts.managedWrites;
 
@@ -611,18 +636,24 @@ export function memoryRulesPrompt(botId: string, opts: MemoryPromptOptions = {})
 /** What memory holds now (MEMORY.md and the topic index), and a turn's own limits on writing it: changes from turn to turn. */
 export function memoryNotesPrompt(botId: string, opts: MemoryPromptOptions = {}): string {
   if (opts.enabled === false) return "";
-  const memory = loadMemory(botId);
+  const memory = loadMemory(botId, opts.now !== undefined ? { now: new Date(opts.now) } : {});
   const index = topicIndexBlock(botId, opts.fileTools !== false);
+  let rendered: string;
   if (opts.writesRefused || memoryReadOnly(opts)) {
     const lead = opts.writesRefused ? NOTES_IN_RESULT : " Your saved memory is supplied as context; this turn has no memory editing tools.";
-    if (!memory) return opts.writesRefused ? `${lead}${index}` : "";
-    return `${lead}\n\nYour memory (MEMORY.md):\n${memory.text}${memory.truncated ? " [Only the initial memory excerpt is visible.]" : ""}${index}`;
+    if (!memory) rendered = opts.writesRefused ? `${lead}${index}` : "";
+    else rendered = `${lead}\n\nYour memory (MEMORY.md):\n${memory.text}${memory.truncated ? " [Only the initial memory excerpt is visible.]" : ""}${index}`;
+  } else if (!memory) {
+    rendered = index;
+  } else {
+    const truncatedNote = memory.truncated
+      ? ` [MEMORY.md is ${memory.lines} lines and ${memory.bytes} bytes; only the first ${MEMORY_MAX_LINES} lines / ${MEMORY_MAX_BYTES} bytes are shown above.]`
+      : "";
+    rendered = `\n\nYour memory (MEMORY.md):\n${memory.text}${truncatedNote}${index}`;
   }
-  if (!memory) return index;
-  const truncatedNote = memory.truncated
-    ? ` [MEMORY.md is ${memory.lines} lines and ${memory.bytes} bytes; only the first ${MEMORY_MAX_LINES} lines / ${MEMORY_MAX_BYTES} bytes are shown above.]`
-    : "";
-  return `\n\nYour memory (MEMORY.md):\n${memory.text}${truncatedNote}${index}`;
+  if (!opts.sessionId) return rendered;
+  const optsKey = `notes:${Boolean(opts.managedWrites)}:${opts.fileTools !== false}:${Boolean(opts.writesRefused)}`;
+  return sessionMemorySnapshots.resolve(botId, opts.sessionId, { text: memory?.text ?? "", rendered }, { optsKey, now: opts.now }).rendered;
 }
 
 /** Memory is a prompt-injection persistence vector once a bot copies untrusted text into it.
@@ -630,7 +661,12 @@ export function memoryNotesPrompt(botId: string, opts: MemoryPromptOptions = {})
  * prompt in one piece; a turn's system prompt puts memoryRulesPrompt in its stable half (always, see there) and
  * memoryNotesPrompt in its volatile half. */
 export function memorySystemPrompt(botId: string, opts: MemoryPromptOptions = {}): string {
-  return (opts.writesRefused ? "" : memoryRulesPrompt(botId, opts)) + memoryNotesPrompt(botId, opts);
+  if (opts.enabled === false) return "";
+  const rendered = (opts.writesRefused ? "" : memoryRulesPrompt(botId, opts)) + memoryNotesPrompt(botId, { ...opts, sessionId: undefined });
+  if (!opts.sessionId) return rendered;
+  const memory = loadMemory(botId, opts.now !== undefined ? { now: new Date(opts.now) } : {});
+  const optsKey = `${Boolean(opts.managedWrites)}:${opts.fileTools !== false}:${Boolean(opts.writesRefused)}`;
+  return sessionMemorySnapshots.resolve(botId, opts.sessionId, { text: memory?.text ?? "", rendered }, { optsKey, now: opts.now }).rendered;
 }
 
 function topicIndexBlock(botId: string, fileTools: boolean): string {

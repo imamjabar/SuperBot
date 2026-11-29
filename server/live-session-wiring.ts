@@ -115,7 +115,7 @@ export function liveSessionWiring(input: LiveSessionWiringInput): {
           return { sessionId: session.session_id, elevenlabs: { type: "elevenlabs", session, relayToken: token } };
         }
         if (endpoint.provider !== "fish") {
-          return createLiveSession({ key, endpoint, sdp, voice, bot: input.bot(botId), history: input.history(threadId), cloudHome: input.cloudHome });
+          return createLiveSession({ key, endpoint, sdp, voice, bot: input.bot(botId), history: input.history(threadId) });
         }
         const { agent, token: session } = await startFish(key, endpoint, botId, threadId);
         const { token } = relays.open(session.session_id, () => endFishLiveSession(session.session_id, key, agent, fetchImpl));
