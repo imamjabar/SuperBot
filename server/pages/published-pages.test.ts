@@ -178,7 +178,8 @@ describe("publishing a page", () => {
     writeFileSync(join(dir, "secret.txt"), "outside");
     symlinkSync(join(dir, "secret.txt"), join(site, "linked.txt"));
     const outcome = await f.publish({ path: "site" });
-    expect(outcome.text).toContain("Left out 2 files a page can't serve: app.py, node_modules/");
+    expect(outcome.text.split("\n").at(-1))
+      .toBe("Left out app.py (pages can't carry .py files), linked.txt (links a page can't follow), node_modules/ (package and cache folders) and .env, .git/ (hidden).");
     const published = livePages().find((page) => page !== single)!;
     expect(Object.keys(siteOf(published)).sort()).toEqual(["img/logo.svg", "index.html", "style.css"]);
   });
@@ -187,7 +188,7 @@ describe("publishing a page", () => {
     const f = setup();
     writeSite(join(f.work, "dash"), { "index.html": "<p>Sales</p>", "data.parquet": "PAR1", "data/backup.csv": "a\n1\n", "data/live.arrow": "ARROW1", "duckdb.wasm": "x" });
     const outcome = await f.publish({ path: "dash" });
-    expect(outcome.text).toContain("Left out 1 file a page can't serve: duckdb.wasm");
+    expect(outcome.text).toContain("Left out duckdb.wasm (pages can't carry .wasm files).");
     expect(Object.keys(siteOf(livePages()[0]!)).sort()).toEqual(["data.parquet", "data/backup.csv", "data/live.arrow", "index.html"]);
   });
 
