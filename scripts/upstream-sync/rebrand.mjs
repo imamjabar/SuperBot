@@ -75,7 +75,7 @@ function rewrite(rel, text) {
   for (const pattern of PROTECT) {
     out = out.replace(pattern, (match) => {
       saved.push(match);
-      return `\u0000P${saved.length - 1}\u0000`;
+      return `\uE000${saved.length - 1}\uE001`;
     });
   }
   for (const [from, to] of RULES) out = out.replace(from, to);
@@ -87,7 +87,7 @@ function rewrite(rel, text) {
       .map((line) => (/['"`]/.test(line) ? line.replace(VISIBLE_MAUSBOT, "SuperBot") : line))
       .join("\n");
   }
-  out = out.replace(/\u0000P(\d+)\u0000/g, (_, i) => saved[Number(i)]);
+  out = out.replace(/\uE000(\d+)\uE001/g, (_, i) => saved[Number(i)]);
   return out;
 }
 
