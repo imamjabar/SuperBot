@@ -1,5 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from "react";
-import { Download, FolderDown, Github, Globe, Library, Upload } from "lucide-react";
+import { Download, FolderDown, Globe, Library, Upload } from "lucide-react";
+import { Github } from "@/components/brand-icons";
 
 import { t } from "@/lib/i18n";
 import type { Bot } from "@/state/store";

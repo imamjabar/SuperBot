@@ -3,9 +3,10 @@
 import { api, ApiError } from "@/state/api";
 import { t } from "./i18n";
 
+export type SpeechStartOptions = { endpointMs?: number; maxMs?: number };
 export type SpeechBridge = Required<
-  Pick<NonNullable<Window["ogb"]>, "speechStart" | "speechStop" | "speechFinish" | "onSpeechTranscript" | "onSpeechEnd">
->;
+  Pick<NonNullable<Window["ogb"]>, "speechStop" | "speechFinish" | "onSpeechTranscript" | "onSpeechEnd">
+> & { speechStart(options?: SpeechStartOptions): Promise<void> };
 export type SpeechPhase = "idle" | "opening" | "starting" | "listening" | "transcribing";
 export type UploadSpeechBridge = SpeechBridge & {
   onSpeechPhase(cb: (phase: SpeechPhase) => void): () => void;
@@ -35,8 +36,8 @@ export function rms(frame: Float32Array): number {
 export type Heard = "waiting" | "speaking" | "done";
 
 /** `endpointMs` set: quiet that long after speech ends the turn. Unset: only the cap ends it. */
-export function createEndpointer(endpointMs: number | undefined, frameMs = FRAME_MS) {
-  const cap = endpointMs === undefined ? MANUAL_MAX_MS : CALL_TURN_MAX_MS;
+export function createEndpointer(endpointMs: number | undefined, frameMs = FRAME_MS, manualMaxMs = MANUAL_MAX_MS) {
+  const cap = endpointMs === undefined ? manualMaxMs : CALL_TURN_MAX_MS;
   let loud = 0;
   let quiet = 0;
   let elapsed = 0;
@@ -256,7 +257,7 @@ export function createUploadSpeechBridge(
       }
       if (gen !== generation) return release(mic);
       const endpointed = options?.endpointMs !== undefined;
-      const hear = createEndpointer(options?.endpointMs);
+      const hear = createEndpointer(options?.endpointMs, FRAME_MS, options?.maxMs);
       const clip = createClip();
       let announced = false;
       mic.processor.onaudioprocess = (event) => {

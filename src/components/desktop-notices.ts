@@ -7,7 +7,7 @@ export function useDesktopNotices(desktop: DesktopNoticesBridge | undefined): De
   useEffect(() => {
     if (!desktop) return;
     let active = true;
-    void desktop.state().then(next => { if (active) setAnswer(next); }, () => { if (active) setAnswer({ seen: [], cloud: false }); });
+    void desktop.state().then(next => { if (active) setAnswer(next); }, () => { if (active) setAnswer({ seen: [] }); });
     return () => { active = false; };
   }, [desktop]);
   return desktop ? answer : null;

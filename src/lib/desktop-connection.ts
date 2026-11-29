@@ -22,11 +22,14 @@ export class DesktopUnreachable extends Error {
  * desktop proxy; the VM never supplies page code. A VPS opens its tunnel first; a Local VM's viewer runs with it. */
 export async function connectDesktop(screen: HTMLElement, target: string, options: {
   threadId?: string | null;
+  /** This view's control lease on `botId`'s computer: the server then answers with the full password instead of a
+   * watch-only one, and only while the lease holds. */
+  lease?: { botId: string; controlLeaseId: string } | null;
   signal: AbortSignal;
   events: DesktopConnectionEvents;
 }): Promise<RFB> {
   if (!DESKTOP_VIEWER_TARGET.test(target)) throw new DesktopUnreachable(true);
-  const { signal: cancelled, events } = options;
+  const { signal: cancelled, events, lease } = options;
   const signal = AbortSignal.any([cancelled, AbortSignal.timeout(30_000)]);
   if (target.startsWith("vps/")) {
     const query = options.threadId ? `?${new URLSearchParams({ threadId: options.threadId })}` : "";
@@ -36,11 +39,16 @@ export async function connectDesktop(screen: HTMLElement, target: string, option
     if (!joined.ok) throw new DesktopUnreachable();
   }
   const path = `/api/desktop-viewer/${target}`;
-  const response = await serverFetch(path, { signal, credentials: "same-origin", cache: "no-store" });
+  const viewerQuery = lease
+    ? `?${new URLSearchParams({ botId: lease.botId, ...(options.threadId ? { threadId: options.threadId } : {}), controlLeaseId: lease.controlLeaseId })}`
+    : "";
+  const response = await serverFetch(`${path}${viewerQuery}`, { signal, credentials: "same-origin", cache: "no-store" });
   if (!response.ok) throw new DesktopUnreachable();
   const config = await response.json();
   cancelled.throwIfAborted();
-  return openDesktop(screen, socketUrl(`${path}/websockify`), { password: config.password ?? "", signal: cancelled, events });
+  return openDesktop(screen, socketUrl(`${path}/websockify${viewerQuery}`), {
+    password: config.password ?? "", viewOnly: config.viewOnly === true, signal: cancelled, events,
+  });
 }
 
 /** A same-origin WebSocket address for `path`. */
@@ -52,8 +60,9 @@ export function socketUrl(path: string): string {
 
 /** The app's noVNC client on an RFB WebSocket the server proxies, scaled into `screen`, with the local paste shortcut
  * carried over. A bot's computer and a bot's browser window on a Cloud both show through it. */
-export function openDesktop(screen: HTMLElement, socket: string | WebSocket, { password = "", signal: cancelled, events }: {
+export function openDesktop(screen: HTMLElement, socket: string | WebSocket, { password = "", viewOnly = false, signal: cancelled, events }: {
   password?: string;
+  viewOnly?: boolean;
   signal: AbortSignal;
   events: DesktopConnectionEvents;
 }): RFB {
@@ -61,6 +70,7 @@ export function openDesktop(screen: HTMLElement, socket: string | WebSocket, { p
     credentials: { password, username: "", target: "" },
   });
   client.scaleViewport = true;
+  client.viewOnly = viewOnly;
   client.background = "var(--color-inset)";
   let ended = false;
   const deadline = setTimeout(() => { client.disconnect(); end(); }, 15_000);

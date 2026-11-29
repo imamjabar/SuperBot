@@ -16,7 +16,7 @@ import { Segmented } from "./rows";
 import { MascotFaceColorPicker } from "../MascotFaceColorPicker";
 import { MascotMaterialPicker } from "../MascotMaterialPicker";
 import { MascotBodyColorSwatch } from "../MascotBodyColorSwatch";
-import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { useStoreDispatch } from "@/state/store-select";
 import { useBotsApartFromTurns } from "@/state/apart-from-turns";
 
 export type AvatarEditorTab = "bot" | "generate" | "upload";
@@ -69,10 +69,8 @@ export function AvatarEditorCard({ bot, activeState, onPatch, onClose }: {
   }, []);
   const pickMascot = (patch: AvatarPatch) => onPatch(crop === "mascot" ? patch : { ...patch, avatarCrop: "mascot" });
   const body = bot.mascotBody ?? "cursor";
-  const state = useStoreSelector((s) => ({ config: s.config }), sameFields), bots = useBotsApartFromTurns(), dispatch = useStoreDispatch();
-  const team = useTeamPeople();
-  const othersToMatch = bots.filter((other) => other.id !== bot.id && (other.mascotBody ?? "cursor") !== body
-    && (team ? mayRename(other, team) : !state.config?.team));
+  const bots = useBotsApartFromTurns(), dispatch = useStoreDispatch();
+  const othersToMatch = bots.filter((other) => other.id !== bot.id && (other.mascotBody ?? "cursor") !== body);
   const festival = useFestivalDress();
   const costume = wornBody(bot.mascotBody, bot.color, festival);
   const [moreLooks, setMoreLooks] = useState(() => Boolean(festival) || isCarvedBody(body) || Boolean(bot.mascotExpression && bot.mascotExpression !== "idle"));

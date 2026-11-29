@@ -27,7 +27,7 @@ function appAt(href: URL, apps: readonly PublishedApp[]): PublishedApp | undefin
 /** What a message links to among the sites bots put online, in order, never inside code and never the app's own
  * origin: `cards`, once each, are https sites in the viewer's own Published apps list; `unknown` are Netlify sites and
  * published pages the list doesn't hold (someone else's, or not listed yet), which stay plain links. */
-export function publishedSiteLinks(text: string, appOrigin: string, apps: readonly PublishedApp[]): { cards: SiteCardLink[]; unknown: string[] } {
+export function publishedSiteLinks(text: string, appOrigin: string, apps: readonly PublishedApp[], pagesUrl: string | undefined): { cards: SiteCardLink[]; unknown: string[] } {
   const cards: SiteCardLink[] = [];
   const unknown: string[] = [];
   for (const [raw] of text.replace(CODE, " ").matchAll(HTTPS_URL)) {
@@ -37,7 +37,7 @@ export function publishedSiteLinks(text: string, appOrigin: string, apps: readon
     if (!showable(href, appOrigin)) continue;
     const app = appAt(url, apps);
     if (!app) {
-      if ((isNetlifySiteUrl(href) || isPublishedPageUrl(href)) && !unknown.includes(href)) unknown.push(href);
+      if ((isNetlifySiteUrl(href) || isPublishedPageUrl(href, pagesUrl)) && !unknown.includes(href)) unknown.push(href);
       continue;
     }
     if (cards.length === SITE_CARDS_MAX || cards.some((card) => card.appId === app.id)) continue;

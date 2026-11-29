@@ -77,7 +77,7 @@ export async function startPhoneRelayRig(): Promise<PhoneRelayRig> {
       closeSync(fd);
       const server = { child, dataDir: dir, logPath: log, base: `http://127.0.0.1:${port}` };
       servers.push(server);
-      await waitFor(async () => (await fetch(`${server.base}/api/health`).then((r) => r.json(), () => null) as { app?: string } | null)?.app === "openmausbot", 30_000);
+      await waitFor(async () => (await fetch(`${server.base}/api/health`).then((r) => r.json(), () => null) as { app?: string } | null)?.app === "superbot", 30_000);
       return server;
     },
     async close() {

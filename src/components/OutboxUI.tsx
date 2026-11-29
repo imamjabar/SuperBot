@@ -4,7 +4,7 @@ import { t } from "@/lib/i18n";
 import { splitTranscriptAttachments } from "@/lib/composer-attachments";
 import { splitTranscriptCitations } from "@/lib/citations";
 import { outbox, useOutboxFailed, useOutboxWaiting, type OutboxEntry } from "@/lib/outbox";
-import { SIMPLE_BUBBLE_TEXT, SIMPLE_USER_BUBBLE, SIMPLE_USER_BUBBLE_MAX } from "./chat-bubble";
+import { SIMPLE_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT, SIMPLE_USER_BUBBLE } from "./chat-bubble";
 
 export function OutboxChatRows({
   threadId,
@@ -35,7 +35,7 @@ export function OutboxChatRows({
               className={cn(
                 "w-fit whitespace-pre-wrap [overflow-wrap:anywhere] text-ink",
                 simple
-                  ? cn(SIMPLE_USER_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT, SIMPLE_USER_BUBBLE, bubbleStyle && "user-bubble-colored antialiased")
+                  ? cn(SIMPLE_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT, SIMPLE_USER_BUBBLE, bubbleStyle && "user-bubble-colored antialiased")
                   : cn("max-w-[min(var(--chat-bubble-max),var(--chat-bubble-pct))] rounded-2xl bg-bubble-user px-4 py-2.5 text-body leading-relaxed", bubbleStyle && "user-bubble-colored"),
               )}
               style={bubbleStyle}

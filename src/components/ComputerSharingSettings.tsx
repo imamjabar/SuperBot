@@ -50,7 +50,7 @@ export function ComputerSharingSettings({ workspace, own = false, onClose }: { w
         <button type="button" aria-label={t("computerSharing.close")} onClick={onClose} className="rounded p-1 text-ink-secondary hover:bg-control"><X size={16} /></button>
       </div>
       <p className="text-ink-secondary">{own ? t("computerSharing.ownIntro", { name: workspace.name }) : "Choose what this workspace’s bots can use. Shared files and screen content may be sent to its AI provider. Access stays on when you switch workspaces, until you stop sharing or close the desktop app."}</p>
-      {own && state?.enabled && <div data-sharing-pause className="flex items-center gap-3 rounded-lg bg-inset px-3 py-2">
+      {own && state?.enabled && bridge.pause && <div data-sharing-pause className="flex items-center gap-3 rounded-lg bg-inset px-3 py-2">
         <p className="min-w-0 flex-1 text-[12px] text-ink-secondary">{t(state.paused ? "computerSharing.paused" : "computerSharing.pauseHint")}</p>
         <button type="button" disabled={busy} onClick={() => void perform(async () => {
           await (state.paused ? bridge.resume?.() : bridge.pause?.());

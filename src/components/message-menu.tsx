@@ -1,7 +1,6 @@
-import { BookmarkPlus, Code, Copy, Eye, Pencil, Pin, PinOff, RefreshCw, Reply, Square, Volume2 } from "lucide-react";
+import { Code, Copy, Eye, Pencil, Pin, PinOff, RefreshCw, Reply, Square, Volume2 } from "lucide-react";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
-import { useContext } from "react";
 import type { ConfigStatus, Group, Message, useStore } from "@/state/store";
 import { ACTION_ICON, type MessageMenuItem } from "@/components/MessageActions";
 import { useSpeakAction } from "@/components/SpeakButton";
@@ -41,7 +40,7 @@ function idItem(messageId: string): MessageMenuItem {
 }
 
 /** "Save to team memory" on a message of a team bot's conversation; nothing in a group chat or off a team. */
-function useTeamMemoryItem(text: string, messageId: string, botId?: string, threadId?: string): MessageMenuItem[] {
+function useTeamMemoryItem(_text: string, _messageId: string, _botId?: string, _threadId?: string): MessageMenuItem[] {
   return [];
 }
 

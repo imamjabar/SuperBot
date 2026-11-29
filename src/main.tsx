@@ -12,6 +12,7 @@ import { applyFont, readFont } from "./lib/fonts";
 import { applySoftwareRendering } from "./lib/software-rendering";
 import { loadTheme, startTheme } from "./lib/theme/runtime";
 import { settleInterfaceMode } from "./lib/new-look";
+import { PairPage } from "./pair/PairPage";
 import { PageBoundary } from "./components/PageBoundary";
 import { endedBeforeReload, forgetEndedSession } from "./lib/session-ended";
 import { signInGateShown } from "./lib/sign-in-gate";
@@ -29,21 +30,19 @@ const pageLanguage = loadPageLanguage();
 
 // The app is its own chunk, so these pages don't parse it. Everywhere else its fetch starts now, alongside the session
 // read, instead of after it. A failed fetch renders as a throw, so PageBoundary offers a reload.
-const PAGES_WITHOUT_THE_APP = new Set(["/pair", "/desktop-viewer", "/local-app"]);
+const PAGES_WITHOUT_THE_APP: Record<string, true> = { "/pair": true, "/desktop-viewer": true, "/local-app": true };
 const loadApp = () => import("./App").catch((error: unknown) => ({ default: (): never => { throw error; } }));
-const loadPair = () => import("./pair/PairPage").then((m) => m.PairPage);
-const appPage = PAGES_WITHOUT_THE_APP.has(location.pathname) ? null : loadApp();
+const appPage = PAGES_WITHOUT_THE_APP[location.pathname] ? null : loadApp();
 if (appPage) startDesktopLaunchMarks();
 
 async function chooseRoot(): Promise<React.ReactNode> {
   if (location.pathname === "/pair") {
-    const PairPage = await loadPair();
     await pageLanguage;
     return <PairPage initialCode={takePairingCodeFromLocation()} initialEmail={takeInvitedEmailFromLocation()} />;
   }
   const session = await readSessionState();
   if (session.kind === "unauthenticated") {
-    const [PairPage] = await Promise.all([loadPair(), pageLanguage]);
+    await pageLanguage;
     signInGateShown(endedBeforeReload() ? "session_ended" : "signed_out");
     return <PairPage initialCode={null} reason={endedBeforeReload() ? t("pair.sessionEnded") : session.error} />;
   }
@@ -51,7 +50,7 @@ async function chooseRoot(): Promise<React.ReactNode> {
   if (session.kind === "session") rememberTeamSignIn(session.teamSignIn);
   if (session.kind === "loopback" && session.trust === "service") {
     signInGateShown("service_trust");
-    const [PairPage] = await Promise.all([loadPair(), pageLanguage]);
+    await pageLanguage;
     return <PairPage initialCode={null} reason={t("pair.serviceTrust")} />;
   }
   if (location.pathname === "/desktop-viewer") {

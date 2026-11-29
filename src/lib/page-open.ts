@@ -8,16 +8,17 @@ import { openAppPreview, type AppPreview } from "./app-preview";
 import { browserAvailable, builtInBrowserEnabled, type FeatureFlagConfig } from "./feature-flags";
 import { knownPublishedApp, showable } from "./published-apps";
 
-export const PAGES_DOMAIN = "mausbot.page";
-
-/** A link to a page a bot published: https://<page id>.mausbot.page/… Never an app, chat or prompt link. */
-export function isPublishedPageUrl(value: string | null | undefined): value is string {
-  if (typeof value !== "string") return false;
-  let url: URL;
-  try { url = new URL(value); } catch { return false; }
-  if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
-  const host = url.hostname.toLowerCase(), suffix = `.${PAGES_DOMAIN}`;
-  return host.endsWith(suffix) && PAGE_ID.test(host.slice(0, -suffix.length));
+/** A link to a page this server published: `<pagesUrl>/p/<page id>/…`, on the pages origin exactly. Never an app, chat or prompt link. */
+export function isPublishedPageUrl(value: string | null | undefined, pagesUrl: string | undefined): value is string {
+  if (typeof value !== "string" || !pagesUrl) return false;
+  let url: URL, origin: string;
+  try {
+    url = new URL(value);
+    origin = new URL(pagesUrl).origin;
+  } catch { return false; }
+  if (url.username || url.password || url.origin !== origin) return false;
+  const id = /^\/p\/([^/]+)\//.exec(url.pathname)?.[1];
+  return id !== undefined && PAGE_ID.test(id);
 }
 
 export interface PageOpenFacts {
@@ -35,7 +36,7 @@ export interface PageOpenFacts {
  * bot chat whose browser is on and installed; never a room, and never the remote client, which has no such panel.
  */
 export function pagePanelBot(url: string, facts: PageOpenFacts): string | null {
-  if (!facts.desktop || facts.desktop.remoteClient?.active || !isPublishedPageUrl(url)) return null;
+  if (!facts.desktop || facts.desktop.remoteClient?.active || !isPublishedPageUrl(url, facts.config?.pagesUrl)) return null;
   if (facts.groups.some((group) => group.id === facts.selectedId)) return null;
   const bot = facts.bots.find((candidate) => candidate.id === facts.selectedId);
   const engine = facts.config?.browserEngine;
@@ -72,12 +73,12 @@ export function usePanelPage(botId: string, open: (page: PanelPage) => void): vo
 }
 
 /** A link to something a bot put online: an app in the loaded Published apps list, a Netlify site's own address, or a
- * published page. */
-export function publishedLink(href: string | null | undefined): AppPreview | null {
+ * published page on the pages origin. */
+export function publishedLink(href: string | null | undefined, pagesUrl?: string): AppPreview | null {
   if (typeof href !== "string") return null;
   const app = knownPublishedApp(href);
   if (app) return { url: href, title: app.title, ...(app.access === "netlify-team" ? { loginOnly: true } : {}) };
-  return isNetlifySiteUrl(href) || isPublishedPageUrl(href) ? { url: href, title: new URL(href).host } : null;
+  return isNetlifySiteUrl(href) || isPublishedPageUrl(href, pagesUrl) ? { url: href, title: new URL(href).host } : null;
 }
 
 const SIDE_PANELS = ["toggleComputer", "toggleSettings", "toggleInspector", "toggleActivity"] as const;
@@ -96,8 +97,8 @@ export function showAppBesideChat(dispatch: SidePanelDispatch, preview: AppPrevi
 }
 
 /** Opens a link the way a published page's Open does: a page in the bot's browser panel when the desktop app has one,
- * anything else outside the chat. It never sends a message, starts a turn or opens a chat. With `beside`, a link in a
- * message to something a bot put online opens in the preview beside the chat instead of leaving it. */
+ * anything else outside the chat. It never sends a message, starts a turn or opens a chat. With `beside`, a link to
+ * something a bot put online opens in the preview beside the chat instead of leaving it. */
 export function usePageOpener(options: { beside?: boolean } = {}): (url: string) => void {
   // Outside the app's store (a message drawn on its own) there is no panel: the page opens outside the chat.
   const store = useOptionalStoreRef();
@@ -112,15 +113,20 @@ export function usePageOpener(options: { beside?: boolean } = {}): (url: string)
       app.dispatch({ type: "toggleComputer", open: true });
       return;
     }
-    const preview = app && beside && showable(url, window.location.origin) ? publishedLink(url) : null;
+    const preview = app && beside && showable(url, window.location.origin) ? publishedLink(url, state?.config?.pagesUrl) : null;
     if (app && preview) return showAppBesideChat(app.dispatch, preview);
     void openExternalLink(url).catch(() => {});
   }, [beside]);
 }
 
+/** Where this server's pages are served, read when the link is drawn; undefined outside the app's store or before its owner sets one. */
+export function usePagesUrl(): string | undefined {
+  return useOptionalStoreRef()?.state().config?.pagesUrl;
+}
+
 /** A page link's click opens it like the card's Open; a click its hover card already took stays taken. */
-export function withPageOpen<T extends { onClick?: (event: MouseEvent<HTMLElement>) => void }>(href: string | undefined, open: (url: string) => void, anchor: T): T {
-  if (!publishedLink(href)) return anchor;
+export function withPageOpen<T extends { onClick?: (event: MouseEvent<HTMLElement>) => void }>(href: string | undefined, open: (url: string) => void, anchor: T, pagesUrl: string | undefined): T {
+  if (!publishedLink(href, pagesUrl)) return anchor;
   const link = href as string;
   return { ...anchor, onClick: (event: MouseEvent<HTMLElement>) => {
     anchor.onClick?.(event);

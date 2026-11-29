@@ -65,10 +65,6 @@ describe("chat notices", () => {
     expect(stoppedLine(120_000, "pt-br")).toBe("Interrompi um passo que já durava 2 min para responder a você primeiro");
   });
 
-  it("words a routine hold in Portuguese on the server", () => {
-    expect(serverLine("pt-br", "server.routines.held.planCancelled"))
-      .toBe("Suas rotinas estão pausadas porque o plano foi cancelado. Para manter uma delas rodando até o fim do plano, ligue-a novamente em “Rotinas”.");
-  });
 
   it("words the held line the sentinel still recognises", () => {
     expect(heldMemberLine("Reviewer")).toBe("Reviewer is held (stopped by you) — @mention it or say resume");

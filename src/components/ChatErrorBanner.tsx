@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { X } from "lucide-react";
-import { lazyComponent } from "@/components/lazy-component";
+import { ConnectAiDialog } from "@/components/onboarding/ConnectAi";
 import { useWelcomeAi } from "@/components/onboarding/welcome-ai";
 import { t } from "@/lib/i18n";
 import { plainErrorLine } from "@/lib/plain-error";
 import { useStore, type AppState } from "@/state/store";
-
-const ConnectAiDialog = lazyComponent(async () => (await import("@/components/onboarding/ConnectAi")).ConnectAiDialog);
+import { useTeamPeople } from "@/state/team-people";
 
 function NoAiConnectDialog({ onClose }: { onClose: () => void }) {
   const { state } = useStore();
@@ -16,7 +15,6 @@ function NoAiConnectDialog({ onClose }: { onClose: () => void }) {
 export function ChatNotice({ notice }: { notice: AppState["notice"] }) {
   const [connectOpen, setConnectOpen] = useState(false);
   if (!notice && !connectOpen) return null;
-  const prefetch = () => { void ConnectAiDialog.preload().catch(() => {}); };
   return (
     <>
       {notice && (
@@ -32,14 +30,7 @@ export function ChatNotice({ notice }: { notice: AppState["notice"] }) {
                     : notice.botName ? t("thread.goneShowing", { name: notice.botName }) : t("thread.gone")}
             </span>
             {notice.kind === "no-ai" && (
-              <button
-                type="button"
-                data-no-ai-connect=""
-                onPointerEnter={prefetch}
-                onFocus={prefetch}
-                onClick={() => setConnectOpen(true)}
-                className="ui-button ui-button-primary shrink-0"
-              >
+              <button type="button" data-no-ai-connect="" onClick={() => setConnectOpen(true)} className="ui-button ui-button-primary shrink-0">
                 {t("onboarding.meet.connectAi")}
               </button>
             )}
@@ -52,8 +43,9 @@ export function ChatNotice({ notice }: { notice: AppState["notice"] }) {
 }
 
 export function ChatErrorBanner({ message, onDismiss }: { message: string | null; onDismiss: () => void }) {
+  const member = useTeamPeople()?.admin === false;
   if (!message) return null;
-  const plain = plainErrorLine(message);
+  const plain = plainErrorLine(message) ?? (member && message.startsWith("forbidden:") ? t("serverError.chat.ownerOrAdmin") : undefined);
   return (
     <div className="w-full px-5">
       <div role="alert" className="mb-2 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-[13px] text-danger">
