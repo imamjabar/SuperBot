@@ -70,25 +70,9 @@ export function webhooksLine(count: number): string {
   return count === 0 ? t("botApi.webhooksNone") : count === 1 ? t("botApi.webhooksOne") : t("botApi.webhooks", { count });
 }
 
-/** Starter: one line and the usual Upgrade (its preview, then the person's confirmation). Where this page has no way to change the
- * plan, a browser tab on the Cloud's own address, the line stands alone. */
-function BotApiStarter({ className }: { className?: string }) {
-  return (
-    <div className={cn("rounded-xl bg-card p-4", className)} data-testid="bot-api">
-      <div className="text-[15px] font-medium text-ink">{t("botApi.title")}</div>
-      <div className="mt-0.5 text-[13px] text-ink-secondary" data-testid="bot-api-starter">{t("botApi.starter")}</div>
-      {bridge && usage && (
-        <button type="button" onClick={() => upgrade.start()} disabled={upgrade.busy !== null} className={cn(buttonCls, "mt-3")} data-testid="bot-api-upgrade">{t("roomCard.upgrade")}</button>
-      )}
-      {upgrade.dialog}
-    </div>
-  );
-}
-
 /** The Bot API, the same in the bot panel and in Bot settings: a switch, the key once, the command to paste. */
 export function BotApiCard(props: { bot: Bot; webhooksLink?: boolean; className?: string }) {
-  const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
-  return state.config?.cloudStarter === true ? <BotApiStarter className={props.className} /> : <BotApiSection {...props} />;
+  return <BotApiSection {...props} />;
 }
 
 function BotApiSection({ bot, webhooksLink = false, className }: { bot: Bot; webhooksLink?: boolean; className?: string }) {

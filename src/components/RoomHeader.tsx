@@ -186,7 +186,6 @@ export function RoomHeader({
             {group.description && <p className="max-w-full truncate text-[12px] leading-4 text-ink-secondary">{group.description}</p>}
           </div>
           <div data-roomhead-controls className="flex shrink-0 items-center gap-1.5">
-            {!feed && null}
             {!feed && pinned}
             <button
               ref={membersTriggerRef}
@@ -235,7 +234,6 @@ export function RoomHeader({
           data-roomhead-controls
           className="flex items-center gap-1.5 @max-3xl/roomhead:ml-auto @max-3xl/roomhead:flex-wrap @max-3xl/roomhead:justify-end"
         >
-          
           {!feed && pinned}
           {!feed && <button
             type="button"
