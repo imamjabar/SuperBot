@@ -5,9 +5,8 @@ import { ArrowDown, ArrowUp, Check, Copy, Download, Maximize2, Search, WrapText,
 import { isTableNumber, tableCsv, tableRowOrder, type TableSort } from "@/lib/table-data";
 import { t } from "@/lib/i18n";
 import { copyText } from "@/lib/copy-text";
-import { columnMinimums, fitsColumns } from "@/lib/table-fit";
+import { CELL_PADDING_PX, columnMinimums, fitsColumns } from "@/lib/table-fit";
 import { cn } from "@/lib/cn";
-import { BELOW_SM, useMediaQuery } from "@/lib/use-media-query";
 import { useAdvancedMode } from "@/lib/interface-mode";
 
 export interface TableCell { text: string; content?: ReactNode; align?: TableAlign; vAlign?: "top" | "middle" | "bottom" }
@@ -166,13 +165,10 @@ function TableViewport({ columns, rows, order, name, wrap, large, sort, onSort, 
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const belowSm = useMediaQuery(BELOW_SM);
-  const isNarrow = belowSm || (available !== null && available < 520);
-  const phoneFit = isNarrow && wrap && !virtual && columns.length <= 6;
-  const fit = phoneFit || fitsColumns({ wrap, virtual, minimums, available });
-  const widths = useMemo(() => columns.map((column, index) => column.width ?? Math.min(320, Math.max(140,
-    Math.max(column.text.length, ...rows.slice(0, 100).map((row) => Math.min(40, row[index]?.text.length ?? 0))) * 7 + 40,
-  ))), [columns, rows]);
+  const fit = fitsColumns({ wrap, virtual, minimums, available });
+  const widths = useMemo(() => columns.map((column, index) => column.width ?? Math.min(280, Math.max(64, minimums[index]! + CELL_PADDING_PX,
+    Math.max(column.text.length, ...rows.slice(0, 100).map((row) => Math.min(34, row[index]?.text.length ?? 0))) * 8 + 36,
+  ))), [columns, rows, minimums]);
   const numeric = useMemo(() => columns.map((_, index) => {
     const nonempty = rows.slice(0, 200).map((row) => row[index]?.text.trim() ?? "").filter(Boolean);
     return nonempty.length > 0 && nonempty.every(isTableNumber);
@@ -191,12 +187,12 @@ function TableViewport({ columns, rows, order, name, wrap, large, sort, onSort, 
   return <div ref={scroll} tabIndex={0} role="region" aria-label={name}
     className={cn("overflow-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60", card && !fit && "[mask-image:linear-gradient(90deg,#000_calc(100%-40px),transparent)]")}
     style={{ maxHeight: large ? "65dvh" : virtual || !wrap ? 400 : undefined }} data-fit={fit || undefined}>
-    <table dir={direction} aria-label={name} aria-rowcount={order.length + 1} className={cn("w-full border-separate border-spacing-0 text-small sm:text-body-sm", fit && !phoneFit ? "table-auto" : "table-fixed", card && "leading-5")} style={fit ? undefined : { minWidth: widths.reduce((a, b) => a + b, 0) }}>
+    <table dir={direction} aria-label={name} aria-rowcount={order.length + 1} className={cn("w-full border-separate border-spacing-0", fit ? "table-auto" : "table-fixed", card ? "text-body-sm leading-6" : "text-small sm:text-body-sm")} style={fit ? undefined : { minWidth: widths.reduce((a, b) => a + b, 0) }}>
       {!fit && <colgroup>{widths.map((width, index) => <col key={index} style={{ width }} />)}</colgroup>}
       <thead ref={heading} hidden={headless} className={cn("sticky top-0 z-10", look === "panel" ? "bg-raised" : "bg-composer")}><tr aria-rowindex={1}>
         {columns.map((column, index) => <th key={index} scope="col" aria-sort={sort?.column === index ? sort.descending ? "descending" : "ascending" : "none"}
-          className={card ? "px-1.5 py-2 align-bottom font-semibold sm:px-4 sm:py-2.5" : "h-9 border-b border-hairline/60 px-1.5 py-1.5 font-medium sm:h-10 sm:px-3 sm:py-2"} style={{ textAlign: alignment(column, index) }}>
-          <div className="break-words [overflow-wrap:anywhere]" style={fit && !phoneFit ? { minWidth: minimums[index] } : undefined}>
+          className={card ? "px-3 py-2.5 align-bottom font-semibold sm:px-4" : "h-9 border-b border-hairline/60 px-1.5 py-1.5 font-medium sm:h-10 sm:px-3 sm:py-2"} style={{ textAlign: alignment(column, index) }}>
+          <div className="break-words [overflow-wrap:anywhere]" style={fit ? { minWidth: minimums[index] } : undefined}>
             {card ? (
               <button type="button" className="group/th inline-flex max-w-full items-center gap-1 text-start font-semibold [text-align:inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60" aria-label={sortLabel(column, index)} title={sortLabel(column, index)} onClick={() => onSort(index)}>
                 <span dir="auto" className="min-w-0 [overflow-wrap:anywhere]">{header(column, index)}</span>
@@ -215,7 +211,7 @@ function TableViewport({ columns, rows, order, name, wrap, large, sort, onSort, 
           className={card ? undefined : item.index % 2 ? cn(look === "quiet" ? "bg-ink/[0.03]" : "bg-inset/35", "hover:bg-raised/70") : "hover:bg-raised/70"}>
           {columns.map((column, index) => {
             const cell = rows[order[item.index]!]![index];
-            return <td key={index} className={card ? "border-t-[0.5px] border-ink/[0.07] px-1.5 py-2 align-top tabular-nums sm:px-4 sm:py-2.5" : "border-b border-hairline/20 px-1.5 py-1.5 align-top tabular-nums sm:px-3 sm:py-2.5"} style={{ textAlign: cell?.align ?? alignment(column, index), verticalAlign: cell?.vAlign }}>
+            return <td key={index} className={card ? "border-t-[0.5px] border-ink/[0.07] px-3 py-3 align-top tabular-nums sm:px-4" : "border-b border-hairline/20 px-1.5 py-1.5 align-top tabular-nums sm:px-3 sm:py-2.5"} style={{ textAlign: cell?.align ?? alignment(column, index), verticalAlign: cell?.vAlign }}>
               <div dir="auto" title={!wrap ? cell?.text : undefined} className={wrap ? "whitespace-normal break-words [overflow-wrap:anywhere]" : "truncate"}>{cell?.content ?? cell?.text}</div>
             </td>;
           })}
