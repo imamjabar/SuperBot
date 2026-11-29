@@ -1,20 +1,15 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   BotAvatar,
   InitialsAvatar,
   MausAvatar,
-  preloadCarvedAvatar,
   resolveBotAvatarOutcome,
   type BotAvatarProps,
   type MausAvatarProps,
 } from "./Avatar";
-
-beforeAll(async () => {
-  await preloadCarvedAvatar();
-});
 import { MASCOT_BODIES } from "../../shared/mascot-bodies";
 
 const render = (props: Partial<MausAvatarProps>) =>

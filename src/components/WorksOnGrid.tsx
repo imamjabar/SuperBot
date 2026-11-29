@@ -5,7 +5,7 @@ import type { PlaceView } from "../../shared/place-view";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { pageOnRemoteServer } from "@/lib/local-computer";
-import type { Place } from "@/lib/place";
+import { placeOffered, type Place } from "@/lib/place";
 import type { LocaleKey } from "@/locales";
 
 export type WorksOnMode = Place | "off" | null;
@@ -19,12 +19,13 @@ const WORKS_ON_CHOICES = [
   ["off", "vm.dest.off", "computer.dest.offDesc", Power],
 ] as const satisfies ReadonlyArray<readonly [WorksOnMode, LocaleKey, LocaleKey, LucideIcon]>;
 
-export function worksOnChoices(_config: ConfigStatus | null | undefined, capabilities: DesktopCapabilities) {
-  return WORKS_ON_CHOICES.filter(([mode]) => mode === null || mode === "off" || !(mode === "local" && pageOnRemoteServer(capabilities)));
+export function worksOnChoices(config: Parameters<typeof placeOffered>[1], capabilities: DesktopCapabilities) {
+  return WORKS_ON_CHOICES.filter(([mode]) => mode === null || mode === "off" || (placeOffered(mode, config) && !(mode === "local" && pageOnRemoteServer(capabilities))));
 }
 
 /** A page on a remote server can't offer the desktop's own computer, so its line says how a shared one is used instead. */
-export function worksOnHintKey(_config: ConfigStatus | null | undefined, capabilities: DesktopCapabilities): LocaleKey {
+export function worksOnHintKey(config: Parameters<typeof placeOffered>[1], capabilities: DesktopCapabilities): LocaleKey {
+  if (config?.cloudHome) return "computer.worksOnHintCloudHome";
   return pageOnRemoteServer(capabilities) ? "computer.worksOnHintServer" : "computer.worksOnHint";
 }
 
