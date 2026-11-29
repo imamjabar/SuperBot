@@ -18,7 +18,7 @@ function fakeElevenLabs(answers: Record<string, () => Response> = {}) {
 }
 
 const create = (fetchImpl: typeof fetch, endpoint = elevenLabsLiveEndpoint("agent_1", {}), key = " eleven-secret ") =>
-  createElevenLabsLiveSession({ key, endpoint, bot: { name: "Rigel" }, history: [{ role: "user", text: "hi there" }], cloudHome: false, fetchImpl, now: () => NOW });
+  createElevenLabsLiveSession({ key, endpoint, bot: { name: "Rigel" }, history: [{ role: "user", text: "hi there" }], fetchImpl, now: () => NOW });
 
 describe("ElevenLabs Live endpoint", () => {
   it("talks to ElevenLabs' Agents API with the saved agent, or none yet", () => {
@@ -123,7 +123,7 @@ describe("an ElevenLabs Live call's session", () => {
 describe("an ElevenLabs Live call's voice", () => {
   const VOICE = "Kysvuk17R9MDAP9l089v";
   const withVoice = (fetchImpl: typeof fetch, voice: string | undefined, endpoint = elevenLabsLiveEndpoint("agent_1", {})) =>
-    createElevenLabsLiveSession({ key: "k", endpoint, bot: { name: "Rigel", voice }, history: [], cloudHome: false, fetchImpl, now: () => NOW });
+    createElevenLabsLiveSession({ key: "k", endpoint, bot: { name: "Rigel", voice }, history: [], fetchImpl, now: () => NOW });
   const agentWith = (voiceOverride: boolean) => () => Response.json({ platform_settings: { overrides: { conversation_config_override: { tts: { voice_id: voiceOverride } } } } });
 
   it("sets up new agents so a conversation may bring its own voice", async () => {
