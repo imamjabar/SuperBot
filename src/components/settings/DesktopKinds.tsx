@@ -54,7 +54,7 @@ function PrivateSetup({ status, onCheck, onClose }: { status: PrivateStatus; onC
           </li>
         ))}
       </ol>
-      {details && <div data-desktop-details="" className="max-h-[40vh] overflow-y-auto"><LocalComputerSection privateOnly /></div>}
+      {details && <div data-desktop-details="" className="max-h-[40vh] overflow-y-auto"><LocalComputerSection /></div>}
     </SettingsDialog>
   );
 }
@@ -83,7 +83,7 @@ export function DesktopKinds() {
   const cloudKind: Kind = cloudHome ? "elsewhere" : onMyCloud ? "elsewhere" : cloud?.configured ? (cloud.available ? "ready" : "attention") : "none";
   const serversKind: Kind = vps?.configured ? (vps.available ? "ready" : "attention") : "none";
   const row = (kind: Kind, title: string, line: string, icon: React.ReactNode, onSetUp: () => void, data: string) => {
-    const status = statusLine(kind, onMyCloud && data === "cloud" ? myCloud?.name ?? t("cloudSetup.myCloud") : place.name);
+    const status = statusLine(kind, onMyCloud && data === "cloud" ? myCloud?.name ?? place.name : place.name);
     if (kind === "elsewhere" && onMyCloud && data === "cloud") {
       return (
         <div data-desktop-kind={data} className="contents">

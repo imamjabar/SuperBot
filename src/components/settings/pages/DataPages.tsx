@@ -2,7 +2,6 @@ import { t } from "@/lib/i18n";
 import { ActivitySection } from "../../ActivitySection";
 import { AdminOnly } from "../../AdminOnly";
 import { AttachmentStorageSettings } from "../../AttachmentStorageSettings";
-import { AccessOverview } from "../../bot-access/AccessOverview";
 import { CompanyBackupSettings } from "../../CompanyBackupSettings";
 import { ImportSettings } from "../../ImportSettings";
 import { PeopleSection } from "../../PeopleSection";
@@ -54,8 +53,6 @@ export function PeoplePage() {
   const { ctx } = useSettingsShell();
   return <>
     {!ctx.desktop && !ctx.cloud && <SettingsGroup label={t("settings.people.members")} block="members"><PeopleSection /></SettingsGroup>}
-    {ctx.team && <SettingsGroup label={t("settings.section.botAccess")} block="bot-access"
-      footnote={!ctx.desktop ? t("settings.people.activityIn") : undefined}><AccessOverview /></SettingsGroup>}
   </>;
 }
 

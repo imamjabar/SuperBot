@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from "react";
 import { settleSeen, storageBand, storageBotNames, storageFullness, storageScope } from "@/lib/storage-report";
 import { measureStorage, rememberStorageSeen, useStorageReport, useStorageSeen } from "@/lib/use-storage-report";
 import { useStoreSelector } from "@/state/store-select";
-import { useTeamPeople } from "@/state/team-people";
 import { StorageView } from "../StorageView";
 import { useSettingsShell } from "../settings-shell";
 
@@ -14,9 +13,7 @@ export function StoragePage() {
   const { ctx } = useSettingsShell();
   const read = useStorageReport({ enabled: ctx.admin && !ctx.client, everyMs: WHILE_RUNNING_MS, whileRunning: true });
   const bots = useStoreSelector((state) => state.bots);
-  const teamPeople = useTeamPeople();
-  const me = teamPeople?.me?.email ?? null;
-  const names = useMemo(() => storageBotNames(bots, ctx.team ? { me } : null), [bots, ctx.team, me]);
+  const names = useMemo(() => storageBotNames(bots, ctx.team ? { me: null } : null), [bots, ctx.team]);
   const [measuring, setMeasuring] = useState(false);
   const [now, setNow] = useState(Date.now);
   const answer = read.status === "ready" ? read.answer : null;

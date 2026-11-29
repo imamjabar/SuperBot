@@ -24,9 +24,9 @@ export function useSettingsContext(): SettingsContext {
   const team = Boolean(config?.team);
   const desktop = Boolean(ogb);
   const here = pageIsThisComputer();
-  const home = here || Boolean(ogb?.home);
+  const home = here;
   const placesShown = known > 1 || (!ogb?.environments && railShown(places));
-  const plan = desktop ? Boolean(ogb?.cloudAccount || (ogb?.cloudPlan && cloud)) : cloud && !team && admin;
+  const plan = false;
   const organization = Boolean(ogb?.organization) && !client;
   const environments = Boolean(ogb?.environments);
   const installations = workspacesAvailable(config);
@@ -80,7 +80,7 @@ export function useOtherPlaces(page?: string): OtherPlace[] {
   }, [environments, places.length]);
   const open = typeof window === "undefined" ? undefined : window.ogb?.workspaces?.open;
   if (places.length > 0) {
-    return places.filter((place) => !place.active).map((place) => ({
+    return places.filter((place: RailPlace) => !place.active).map((place: RailPlace) => ({
       key: place.id, name: place.name, kind: place.kind, color: place.color ?? null, open: () => void open?.(place.id),
     }));
   }
