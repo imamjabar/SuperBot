@@ -303,6 +303,7 @@ See [Run SuperBot from scripts and CI](docs/headless-cli.md).
 
 See the [Ubuntu Desktop guide](docs/linux-desktop.md) for installation, capabilities, and troubleshooting.
 Any desktop build can also pair as a client to another Windows, macOS, or Ubuntu host over Tailscale; see [desktop-to-desktop companion mode](docs/desktop-companion.md).
+To deploy SuperBot on a fresh Ubuntu or Debian VPS with one command, see [Quick install in docs/deploy-vps.md](docs/deploy-vps.md#quick-install-recommended).
 
 
 **From source:**
