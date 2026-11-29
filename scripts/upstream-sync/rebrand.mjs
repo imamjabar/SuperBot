@@ -44,6 +44,7 @@ const RULES = [
   [/\/\.well-known\/openmausbot/g, "/.well-known/superbot"],
   [/OPENMAUSBOT_/g, "SUPERBOT_"],
   [/app: "openmausbot"/g, 'app: "superbot"'],
+  [/app (!|=)== "openmausbot"/g, 'app $1== "superbot"'],
   [/"app":"openmausbot"/g, '"app":"superbot"'],
   [/includes\((['"])openmausbot\1\)/g, "includes($1superbot$1)"],
   [/COMPOSE_PROJECT_NAME:-openmausbot/g, "COMPOSE_PROJECT_NAME:-superbot"],
