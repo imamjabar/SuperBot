@@ -37,7 +37,10 @@ function render(component: () => ReactNode) {
     return tree;
   }
   const html = renderToStaticMarkup(createElement(Capture));
-  return { html, tree: tree as Node | null };
+  const element = tree as Node | null;
+  const type = element?.type;
+  const resolved = typeof type === "function" && "resolved" in type ? (type as { resolved: () => unknown }).resolved() : type;
+  return { html, tree: element ? { ...element, type: resolved } as Node : null };
 }
 const gate = (viewer: WelcomeViewer | null) => render(() => WelcomeGate({ viewer }));
 const flush = async () => {
@@ -163,6 +166,16 @@ describe("who gets the welcome flow", () => {
     store.state = { ...store.state, appSettingsOpen: true, appSettingsSection: "organization" };
     expect(gate(LOCAL_VIEWER).tree).toBeNull();
     store.state = { ...store.state, appSettingsOpen: false };
+    expect(gate(LOCAL_VIEWER).tree?.type).toBe(WelcomeFlow);
+  });
+
+  it("steps aside while Settings is open on API keys or AI setup from Connect an AI, and returns after", () => {
+    vi.stubGlobal("window", LOCAL_PAGE);
+    for (const section of ["connections", "engines"] as const) {
+      store.state = { ...store.state, appSettingsOpen: true, appSettingsSection: section };
+      expect(gate(LOCAL_VIEWER).tree, section).toBeNull();
+    }
+    store.state = { ...store.state, appSettingsOpen: false, appSettingsSection: "connections" };
     expect(gate(LOCAL_VIEWER).tree?.type).toBe(WelcomeFlow);
   });
 });

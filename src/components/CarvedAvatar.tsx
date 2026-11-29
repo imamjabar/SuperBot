@@ -13,7 +13,7 @@ import { HALLOWEEN_BODIES, type HalloweenBody, type HalloweenBodyId } from "../.
 import type { CursorAvatarHandle } from "./CursorAvatar";
 import { mascotClock, usePrefersReducedMotion } from "./mascot-clock";
 import { frameFloorMs, nextFrameAt } from "./mascot-motion";
-import { mascotFaceInk, type MascotFaceColor } from "../../shared/bot-avatar";
+import { mascotFaceInk, type MascotFaceColor } from "../../shared/bot-avatar-runtime";
 
 /** Where the face looks and how it feels. */
 export type CarvedPose = {

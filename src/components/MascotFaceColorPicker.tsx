@@ -1,6 +1,6 @@
 import { t } from "@/lib/i18n";
 import type { Bot } from "@/state/store";
-import { MASCOT_FACE_COLORS } from "../../shared/bot-avatar";
+import { MASCOT_FACE_COLORS } from "../../shared/bot-avatar-runtime";
 import type { AvatarPatch } from "./avatar-editing";
 import { Segmented } from "./bot-panel/rows";
 

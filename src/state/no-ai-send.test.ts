@@ -46,3 +46,32 @@ it("shows any other refusal as the error it is", async () => {
   await vi.waitFor(() => expect(store.state.error).toBe("this thread is already working"));
   expect(store.state.notice).toBeNull();
 });
+
+it("restores an open onboarding intro card when Send fails with no_ai, and never persists dismissed", async () => {
+  const line = "Connect an AI in Settings → AI before sending a message.";
+  const patched: string[] = [];
+  vi.stubGlobal("fetch", async (path: unknown, init?: RequestInit) => {
+    const url = String(path);
+    if (init?.method === "PATCH") { patched.push(url); return new Response("{}", { status: 200 }); }
+    if (url.endsWith("/messages")) return new Response(JSON.stringify({ error: line, code: "no_ai" }), { status: 409 });
+    return new Response(JSON.stringify({ bots: [], groups: [], instances: [] }));
+  });
+  flushSync(() => {
+    store.dispatch({
+      type: "hydrate",
+      bots: [{
+        id: "maus", threadId: "t", name: "MausBot", title: "", description: "", notifications: true, color: "chrome",
+        unread: false, modelSelection: { instanceId: "", model: "" },
+        messages: [{ id: "intro-1", role: "bot", kind: "options", helperIntro: true, at: 1, card: { title: "Intro", options: [] } }],
+      } as never],
+      groups: [],
+      computerControl: {},
+    });
+  });
+  const onError = vi.fn();
+  store.dispatch({ type: "send", botId: "maus", threadId: "t", text: "Hello", onError });
+  await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce());
+  expect(patched).toEqual([]);
+  const intro = store.state.bots[0]!.messages.find((m) => m.id === "intro-1");
+  expect(intro?.card?.dismissed).toBeUndefined();
+});

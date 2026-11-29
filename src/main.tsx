@@ -10,7 +10,6 @@ import { applyChatWidth, readChatWidth } from "./lib/chat-width";
 import { applyFont, readFont } from "./lib/fonts";
 import { installIosTextScale } from "./lib/ios-text-scale";
 import { settleAdvancedModeDefault } from "./lib/interface-mode";
-import { PairPage } from "./pair/PairPage";
 import { PageBoundary } from "./components/PageBoundary";
 import { endedBeforeReload, forgetEndedSession, SESSION_ENDED_REASON } from "./lib/session-ended";
 import { finishedNotificationsEnabled } from "./lib/notification-preferences";
@@ -38,14 +37,19 @@ const appPage = PAGES_WITHOUT_THE_APP.has(location.pathname) ? null : loadApp();
 
 async function chooseRoot(): Promise<React.ReactNode> {
   if (location.pathname === "/pair") {
+    const { PairPage } = await import("./pair/PairPage");
     return <PairPage initialCode={takePairingCodeFromLocation()} initialEmail={takeInvitedEmailFromLocation()} />;
   }
   const session = await readSessionState();
   if (session.kind === "unauthenticated") {
+    const { PairPage } = await import("./pair/PairPage");
     return <PairPage initialCode={null} reason={endedBeforeReload() ? SESSION_ENDED_REASON : session.error} />;
   }
   forgetEndedSession();
-  if (session.kind === "loopback" && session.trust === "service") return <PairPage initialCode={null} reason={SERVICE_TRUST_REASON} />;
+  if (session.kind === "loopback" && session.trust === "service") {
+    const { PairPage } = await import("./pair/PairPage");
+    return <PairPage initialCode={null} reason={SERVICE_TRUST_REASON} />;
+  }
   if (location.pathname === "/desktop-viewer") {
     const { DesktopViewer } = await import("./components/DesktopViewer");
     return <DesktopViewer />;

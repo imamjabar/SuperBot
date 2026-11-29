@@ -1,12 +1,19 @@
 import type { ReactNode } from "react";
 import type { Bot, Message } from "@/state/store";
-import { ApprovalCard } from "./ApprovalCard";
-import { HelperIntro } from "./HelperIntro";
 import { MessageBoundary } from "./MessageBoundary";
-import { OptionCard, shouldHideOnboardingCard } from "./OptionCard";
-import { QuestionCard } from "./QuestionCard";
+import { shouldHideOnboardingCard } from "@/lib/onboarding-card";
 import { isQuestionCard } from "@/lib/question-card";
 import type { Asker } from "./AskCard";
+import { lazyComponent } from "./lazy-component";
+
+const ApprovalCard = lazyComponent(async () => (await import("./ApprovalCard")).ApprovalCard);
+const HelperIntro = lazyComponent(async () => (await import("./HelperIntro")).HelperIntro);
+const OptionCard = lazyComponent(async () => (await import("./OptionCard")).OptionCard);
+const QuestionCard = lazyComponent(async () => (await import("./QuestionCard")).QuestionCard);
+
+export function preloadOptionsCards(): Promise<unknown> {
+  return Promise.all([ApprovalCard.preload(), HelperIntro.preload(), OptionCard.preload(), QuestionCard.preload()]);
+}
 
 /**
  * Called, not mounted: a quiz that dropped out must come back as null so the transcript draws no row and no day

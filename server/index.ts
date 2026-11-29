@@ -7445,7 +7445,7 @@ async function beginTurn(
   const instance = registry.get(bot.modelSelection.instanceId);
   if (!instance) {
     if (removedComputerInstanceIds(cfg.instances).has(bot.modelSelection.instanceId)) void retryComputerEngineMove();
-    throw Object.assign(new Error(`provider instance "${bot.modelSelection.instanceId}" is unavailable — pick another model in settings`), { status: 409 });
+    throw Object.assign(new Error(bot.modelSelection.instanceId ? `provider instance "${bot.modelSelection.instanceId}" is unavailable — pick another model in settings` : serverLine(conversationLanguage(threadId), "server.chat.noAi")), { status: 409, ...(bot.modelSelection.instanceId ? {} : { code: "no_ai" }) });
   }
   const policyRefusal = policyModelRefusal(instance);
   if (policyRefusal) throw Object.assign(new Error(policyRefusal), { status: 409, code: "managed_policy" });

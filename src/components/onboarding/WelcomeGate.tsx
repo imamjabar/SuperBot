@@ -3,7 +3,9 @@ import { emailGateDone } from "@/lib/analytics";
 import { clearWelcomeDraft } from "@/lib/welcome-draft";
 import { LOCAL_VIEWER, welcomeDue, welcomeViewer, type WelcomeViewer } from "@/lib/onboarding";
 import { api, useStore } from "@/state/store";
-import { WelcomeFlow } from "./WelcomeFlow";
+import { lazyComponent } from "@/components/lazy-component";
+
+const WelcomeFlow = lazyComponent(async () => (await import("./WelcomeFlow")).WelcomeFlow);
 
 /**
  * Security: a remote page the desktop app loads gets a reduced but truthy window.ogb without remoteClient, and is no
@@ -50,7 +52,7 @@ export function WelcomeGate({ viewer }: { viewer: WelcomeViewer | null }) {
       legacyDone: emailGateDone(),
       canSave: viewer.canSave,
     });
-  if (state.appSettingsOpen && ["desktopWorkspaces", "organization"].includes(state.appSettingsSection)) return null;
+  if (state.appSettingsOpen && ["desktopWorkspaces", "organization", "connections", "engines"].includes(state.appSettingsSection)) return null;
   if (!state.welcomeOpen && !due) return null;
   const fallback = state.bots.find((b) => !b.hidden && b.chiefOfStaff) ?? state.bots.find((b) => !b.hidden) ?? null;
   const replay = state.welcomeOpen && !due;

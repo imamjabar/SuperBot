@@ -215,5 +215,29 @@ describe("the OpenAI-compatible server row", () => {
     flushSync(() => setConfig({ ...fx.config, openaiCompat: { url: "" } }));
     expect(waitFor()).toBeNull();
   });
+
+  it("excludes rejected API keys from the connected count and labels install vs key check distinctly", async () => {
+    fx.instances = [{
+      instanceId: "claudeApi",
+      driverKind: "claudeAgent",
+      access: "api",
+      displayName: "Claude (API key)",
+      snapshot: { state: "unavailable" },
+      install: { platform: "linux", command: { linux: "npm install -g @anthropic-ai/claude-code" } },
+      models: { default: "m", options: [] },
+    }];
+    fx.api.mockImplementation(async (path: string) =>
+      path === "/api/keys/test"
+        ? { ok: false, reason: "rejected" }
+        : { ...fx.config, anthropic: { configured: true, last4: "0000" } });
+    page();
+    const input = row("anthropic")!.querySelector<HTMLInputElement>("[data-key-input]")!;
+    type(input, "sk-ant-api03-invalidkeyfortesting0000");
+    flushSync(() => row("anthropic")!.querySelector<HTMLButtonElement>("[data-key-save]")!.click());
+    await vi.waitFor(() => expect(row("anthropic")!.textContent).toContain("Didn't work"));
+    expect(section("ai").textContent).not.toContain("1 connected");
+    expect(row("anthropic")!.querySelector("[data-key-engine-check]")?.textContent).toBe("Check installation");
+    expect(row("anthropic")!.querySelector("[data-key-check]")?.textContent).toBe("Test key again");
+  });
 });
 

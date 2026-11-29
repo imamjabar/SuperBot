@@ -37,7 +37,7 @@ vi.mock("./Avatar", () => ({
   BotAvatar: ({ bot, state }: { bot: Bot; state?: string }) => createElement("span", { "data-avatar": bot.id, "data-state": state }),
 }));
 
-const { VoiceSetupDialog } = await import("./VoiceSetupDialog");
+const { VoiceSetupDialog } = await import("./VoiceSetupDialogBody");
 const { VoiceSection } = await import("./bot-settings/VoiceSection");
 const { useBotSettingsDerived } = await import("./bot-settings/useBotSettingsDerived");
 

@@ -42,7 +42,9 @@ vi.mock("@/state/store", async (importOriginal) => {
 
 import { initialState } from "@/state/store";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { ArchivedBotsPanel, BotContextMenu, Sidebar } from "./Sidebar";
+import { ArchivedBotsPanel } from "./ArchivedBotsPanel";
+import { BotContextMenu } from "./SidebarBotMenu";
+import { BotListItem, Sidebar } from "./Sidebar";
 
 const left = (id: string, extra: Partial<Bot> = {}): Bot => ({
   id, threadId: `${id}-left`, mainThreadId: `${id}-main`, name: id, title: "", description: "", notifications: true,
@@ -55,7 +57,10 @@ type Props = { children?: ReactNode; onClick?: () => void; onRestore?: () => voi
 function nodes(value: ReactNode): ReactElement<Props>[] {
   return Children.toArray(value).flatMap((child) => {
     if (!isValidElement<Props>(child)) return [];
-    return [child, ...nodes(child.props.children)];
+    const type = typeof child.type === "function" && "resolved" in child.type
+      ? ((child.type as { resolved: () => ReactElement<Props>["type"] | undefined }).resolved() ?? child.type)
+      : child.type;
+    return [type === child.type ? child : { ...child, type }, ...nodes(child.props.children)];
   });
 }
 function render(component: () => ReactNode) {
@@ -100,6 +105,7 @@ describe("opening a bot", () => {
     fixture.state = { ...initialState, bots: [left("scout"), left("atlas")], selectedId: "scout", activeView: "chat" };
     fixture.api.mockImplementation(async (_path: string, init: RequestInit) => ({ bot: { ...left("scout"), ...JSON.parse(String(init.body)) } }));
     const sidebar = () => render(() => Sidebar({ open: false, onClose: () => {} }));
+    (sidebar().find((node) => node.type === BotListItem && (node.props.bot as Bot).id === "scout")!.props.onMenu as (menu: { botId: string; x: number; y: number }) => void)({ botId: "scout", x: 0, y: 0 });
     sidebar().find((node) => node.type === BotContextMenu)!.props.onArchive!(fixture.state.bots[0]!);
     sidebar().find((node) => node.type === ConfirmDialog && node.props.open)!.props.onConfirm!();
     await flush();

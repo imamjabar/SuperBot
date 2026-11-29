@@ -6,7 +6,9 @@ import { anchorFor, cardAnswered, nextSpotlight, placementFor, tourComplete, typ
 import { t } from "@/lib/i18n";
 import type { MausState } from "@/lib/mascot";
 import { api, useStore } from "@/state/store";
-import { Spotlight } from "./Spotlight";
+import { lazyComponent } from "@/components/lazy-component";
+
+const Spotlight = lazyComponent(async () => (await import("./Spotlight")).Spotlight);
 
 const COPY: Record<SpotlightId, { key: "onboarding.spot.composer" | "onboarding.spot.model" | "onboarding.spot.approval" | "onboarding.spot.connector"; mascot: MausState }> = {
   "spot.composer": { key: "onboarding.spot.composer", mascot: "happy" },

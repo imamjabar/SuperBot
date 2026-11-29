@@ -43,7 +43,10 @@ function render(quiet: boolean) {
     return tree;
   }
   renderToStaticMarkup(createElement(Capture));
-  return tree as { type?: unknown } | null;
+  const element = tree as { type?: unknown } | null;
+  const type = element?.type;
+  const resolved = typeof type === "function" && "resolved" in type ? (type as { resolved: () => unknown }).resolved() : type;
+  return element ? { ...element, type: resolved } : null;
 }
 
 beforeEach(() => {

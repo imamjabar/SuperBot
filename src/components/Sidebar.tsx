@@ -17,22 +17,23 @@ import { botPreview, groupPreview } from "./sidebar-preview"; import { searchMat
 import { activeLocale, t } from "@/lib/i18n";
 import { copyText } from "@/lib/copy-text";
 import type { LocaleKey } from "@/locales";
-import { ConfirmDialog } from "./ConfirmDialog";
- 
+import { lazyComponent } from "./lazy-component";
+const ConfirmDialog = lazyComponent(async () => (await import("./ConfirmDialog")).ConfirmDialog);
+const MIN_QUERY = 2;
+const SearchResults = lazyComponent(async () => (await import("./SearchResults")).SearchResults);
+import { GroupView, ShareTeamDialog, TeamLibraryPanel } from "./lazy-screens";
+const SidebarNewChatPanel = lazyComponent(async () => (await import("./SidebarNewChatPanel")).SidebarNewChatPanel);
+import { openCommandPalette } from "./command-palette-event";
+const TeamSettingsDialog = lazyComponent(async () => (await import("./TeamSettingsDialog")).TeamSettingsDialog);
+const TeamDialog = lazyComponent(async () => (await import("./TeamDialog")).TeamDialog);
 import { StackedMauses } from "./StackedMauses";
 import { nextRename } from "@/lib/rename";
 import { useDesktopCapabilities, windowFramed } from "./DesktopCapabilities";
-import { MIN_QUERY, SearchResults } from "./SearchResults";
-import { ShareTeamDialog, TeamLibraryPanel } from "./lazy-screens";
-import { SidebarNewChatPanel } from "./SidebarNewChatPanel";
-import { openCommandPalette } from "./CommandPalette";
-import { TeamSettingsDialog } from "./TeamSettingsDialog";
-import { TeamDialog } from "./TeamDialog";
 import { RenameTitle } from "./RenameTitle";
-import { navigateThreadMenu } from "./BotProjects";
-import { GroupThreadList } from "./SidebarGroupThreadList";
+import { navigateThreadMenu } from "@/lib/thread-menu-nav";
+const GroupThreadList = lazyComponent(async () => (await import("./SidebarGroupThreadList")).GroupThreadList);
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
-import { useRelativeNow } from "./SidebarThreadRow";
+import { useRelativeNow } from "@/lib/sidebar-threads";
 import { setSidebarDensity, useSidebarDensity, usePinnedCircles, useUniversalPins, type SidebarDensity } from "@/lib/sidebar-preferences";
 import {
   ATTENTION_SECTION_ID,
@@ -66,10 +67,9 @@ import { PullToRefreshIndicator, usePullToRefresh } from "./PullToRefresh";
 import { DesktopWorkspaceSwitcher } from "./DesktopWorkspaceSwitcher"; import { PlaceTint } from "./PlaceTint"; import { ChromeRailToggle } from "./ChromeRailToggle";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { SidebarActiveThreads } from "./SidebarActiveThreads"; import { setAttentionPinned, useAttentionPinned } from "./inbox/attention-pinned"; import { useInboxSupport } from "@/state/inbox";
-import { TeamMenuItems } from "./SidebarTeamMenu";
+const TeamMenuItems = lazyComponent(async () => (await import("./SidebarTeamMenu")).TeamMenuItems);
 import { MENU_ITEM, MENU_SHEET } from "./menu-recipe";
 import { ELEVATED_CONTROL } from "./elevated";
-export { TeamMenuItems };
 import { SidebarResizeHandle, useSidebarWidth } from "./SidebarResizeHandle";
 import { PHONE_TOP_BUTTON, SIMPLE_CORNER_BUTTON, SIMPLE_ROW_FOCUS, SIMPLE_TOP_BUTTON, SidebarSearchPill, SidebarSearchToggle } from "./SidebarSimpleTop";
 import { isSidebarToggle } from "@/lib/keyboard-shortcuts";
@@ -77,13 +77,12 @@ import { SidebarRailSeparator, SimpleRailFooter } from "./SidebarSimpleRail";
 import { useBotUnread } from "./unread-notice";
 import { attentionJumpAction, attentionUnpinAction, crossBotAttentionThreads, crossBotPinnedThreads, runningRoutineRun, SidebarBotActivity, sidebarBotActivityTasks, sidebarBotStatus } from "./SidebarBotActivity";
 import { SidebarNoBots, SidebarTileGrid } from "./SidebarTiles";
-import { BotContextMenu } from "./SidebarBotMenu";
-export { BotContextMenu };
+const LazyBotContextMenu = lazyComponent(async () => (await import("./SidebarBotMenu")).BotContextMenu);
 import { AvatarActivityDot, RowDot, RowStatusText, rowSurface } from "./SidebarRowMarkers";
 
 
-import { SidebarAttentionPanel } from "./SidebarAttentionPanel";
-import { SidebarPinnedThreadsPanel } from "./SidebarPinnedThreadsPanel";
+const SidebarAttentionPanel = lazyComponent(async () => (await import("./SidebarAttentionPanel")).SidebarAttentionPanel);
+const SidebarPinnedThreadsPanel = lazyComponent(async () => (await import("./SidebarPinnedThreadsPanel")).SidebarPinnedThreadsPanel);
 import { useLiveMedia } from "@/lib/live-call-media";
 import { LiveCallPill, liveBadgeFor } from "./LiveCallPill";
 import { ShortcutHint } from "./ShortcutHint";
@@ -92,12 +91,13 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { myDefaultBot, useViewerEmail, useWelcomingBot } from "@/lib/default-bot";
 import { PinnedBotRoster, PinnedCircleThreadSection } from "./PinnedCircleThreads";
 import { archiveBotWithNotice, onArchiveNotice } from "./bot-archive";
-import { ArchivedBotsPanel, botConfirmProps, type BotConfirmKind } from "./ArchivedBotsPanel";
-import { NewRoomPanel } from "./SidebarNewRoomPanel";
-import { SectionPicker } from "./SidebarSectionPicker";
+import { botConfirmProps, type BotConfirmKind } from "./bot-confirm";
+const LazyArchivedBotsPanel = lazyComponent(async () => (await import("./ArchivedBotsPanel")).ArchivedBotsPanel);
+const NewRoomPanel = lazyComponent(async () => (await import("./SidebarNewRoomPanel")).NewRoomPanel);
+const SectionPicker = lazyComponent(async () => (await import("./SidebarSectionPicker")).SectionPicker);
 
 export { PinnedBotCircle, PinnedCircleThreadSection } from "./PinnedCircleThreads";
-export { ArchivedBotRow, ArchivedBotsPanel, archivedDeleteAllCopy, botConfirmCopy, type BotConfirmKind } from "./ArchivedBotsPanel";
+export { botConfirmCopy, type BotConfirmKind } from "./bot-confirm";
 import { roomDeleteCopy } from "./room-delete-copy"; export { roomDeleteCopy };
 
 /** The centre of macOS's traffic lights (14px tall) with the window's frame off, where the window puts them at 16,16. */
@@ -160,6 +160,8 @@ export function GroupListItem({
     <button
       data-sidebar-group-row={group.id}
       aria-current={selected && !expanded ? "page" : undefined}
+      onPointerEnter={() => void GroupView.preload().catch(() => {})}
+      onFocus={() => void GroupView.preload().catch(() => {})}
       onClick={() => dispatch({ type: "select", id: group.id })}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -1122,7 +1124,7 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
         />
       )}
 
-      {density !== "icons" && (
+      {density !== "icons" && pinnedThreads.length > 0 && (
         <SidebarPinnedThreadsPanel
           entries={pinnedThreads}
           now={now}
@@ -1279,7 +1281,7 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
       </GlassBar>
       </GlassScrollFrame>
 
-      <BotContextMenu
+      {menu && <LazyBotContextMenu
           menu={menu}
           onClose={() => setMenu(null)}
           onArchive={requestArchive}
@@ -1290,10 +1292,10 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
           }}
           onRename={(botId) => setRenameRequest((current) => ({ botId, nonce: (current?.nonce ?? 0) + 1 }))}
           onNewSection={density === "icons" ? undefined : (botId) => botDrag.startNew([botId])}
-        />
-      <ConfirmDialog {...botConfirmProps(confirm, state.bots, { archive: (bot) => { setConfirm(null); void archiveBot(bot); }, remove: (bot) => { setConfirm(null); dispatch({ type: "deleteBot", botId: bot.id }); },
+        />}
+      {confirm !== null && <ConfirmDialog {...botConfirmProps(confirm, state.bots, { archive: (bot) => { setConfirm(null); void archiveBot(bot); }, remove: (bot) => { setConfirm(null); dispatch({ type: "deleteBot", botId: bot.id }); },
         archiveInstead: (chief) => { setConfirm(null); void archiveBotWithNotice(chief, { bots: state.bots, selectedId: state.selectedId, dispatch, notify: setTeamFeedback }); } })}
-        onCancel={cancelConfirm} returnFocusRef={sidebarRef} />
+        onCancel={cancelConfirm} returnFocusRef={sidebarRef} />}
       {newTeam && <TeamDialog onClose={() => setNewTeam(false)} />}
       {renameTeam && <TeamDialog section={renameTeam} rename onRenamed={sections.renamed} onClose={() => setRenameTeam(null)} />}
       {teamMotion.shown && teamMotion.value && createPortal(<div className={cn("fixed inset-0 z-40", teamMotion.closing && "pointer-events-none")} onMouseDown={closeTeamMenu}>
@@ -1312,7 +1314,7 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
           />
         </div>
       </div>, document.body)}
-      <ConfirmDialog open={deletingTeam !== null} title={t("team.deleteTitle", { name: deletingTeam ?? "" })}
+      {deletingTeam !== null && <ConfirmDialog open title={t("team.deleteTitle", { name: deletingTeam })}
         body={t(advanced ? "team.deleteKeepBotsDescription" : "team.deleteKeepBotsSimple")} confirmLabel={t("team.delete")} returnFocusRef={sidebarRef}
         pending={teamDeletePending}
         onCancel={() => { if (!teamDeleteRunning.current) setDeletingTeam(null); }} onConfirm={() => {
@@ -1324,16 +1326,16 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
             .then(({ sections }) => { dispatch({ type: "sectionDeleted", section: name, sections }); setDeletingTeam(null); })
             .catch(cause => setTeamFeedback({ error: true, text: cause instanceof Error ? cause.message : String(cause) }))
             .finally(() => { teamDeleteRunning.current = false; setTeamDeletePending(false); });
-        }} />
+        }} />}
       {moveToTeam && <TeamDialog section={moveToTeam} onClose={() => setMoveToTeam(null)} />}
       {shareTeam !== null && <ShareTeamDialog team={shareTeam} onClose={() => setShareTeam(null)} />}
       {teamSettings !== null && <TeamSettingsDialog team={teamSettings} onClose={() => setTeamSettings(null)} />}
-      <SectionPicker
-          current={sectionPicker ? state.bots.find((b) => b.id === sectionPicker.botId)?.section : undefined}
+      {sectionPicker && <SectionPicker
+          current={state.bots.find((b) => b.id === sectionPicker.botId)?.section}
           anchor={sectionPicker}
           onClose={() => setSectionPicker(null)}
-          onAssign={(section) => { if (sectionPicker) moveBotsToSection(dispatch, [sectionPicker.botId], section); }}
-        />
+          onAssign={(section) => moveBotsToSection(dispatch, [sectionPicker.botId], section)}
+        />}
       <RoomContextMenu
           menu={roomMenu}
           onClose={() => setRoomMenu(null)}
@@ -1346,9 +1348,9 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
             setDeletingRoomId(groupId);
           }}
         />
-      <ConfirmDialog
-        open={deletingRoom !== undefined}
-        {...roomDeleteCopy(deletingRoom ?? { name: "" })}
+      {deletingRoom !== undefined && <ConfirmDialog
+        open
+        {...roomDeleteCopy(deletingRoom)}
         icon={<Trash2 size={18} />}
         returnFocusRef={sidebarRef}
         onCancel={() => setDeletingRoomId(null)}
@@ -1358,16 +1360,15 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
           setDeletingRoomId(null);
           if (groupId) dispatch({ type: "deleteGroup", groupId });
         }}
-      />
-      <SectionPicker
-          current={roomSectionPicker ? state.groups.find((g) => g.id === roomSectionPicker.groupId)?.section : undefined}
+      />}
+      {roomSectionPicker && <SectionPicker
+          current={state.groups.find((g) => g.id === roomSectionPicker.groupId)?.section}
           anchor={roomSectionPicker}
           onClose={() => setRoomSectionPicker(null)}
           onAssign={(section) => {
-            if (!roomSectionPicker) return;
             dispatch({ type: "patchGroup", groupId: roomSectionPicker.groupId, patch: { section } });
           }}
-        />
+        />}
       {newRoom && <NewRoomPanel onClose={() => setNewRoom(false)} />}
       {/* Portaled: below md the sidebar's translate makes it the containing block for fixed children. */}
       {newChatOpen && createPortal(
@@ -1381,7 +1382,7 @@ export function Sidebar({ open, onClose, collapseToIcons = false }: {
         document.body,
       )}
       {!remoteClient && archivedBotsOpen && (
-        <ArchivedBotsPanel
+        <LazyArchivedBotsPanel
           bots={archivedBots}
           onClose={() => setArchivedBotsOpen(false)}
           onRestored={(message) => setTeamFeedback({ error: false, text: message })}

@@ -30,6 +30,7 @@ import { BotEditorStore, initialState, StoreProvider } from "@/state/store";
 import { setLocale } from "@/lib/i18n";
 import { ThreadRefsContext } from "./ThreadRefs";
 import * as AttachmentPreview from "./AttachmentPreview";
+import * as LocalFileSave from "@/lib/local-file-save";
 
 // Most of this file pins Advanced mode's chrome; the Simple code block has its own tests below.
 const mode = vi.hoisted(() => ({ advanced: true }));
@@ -814,7 +815,7 @@ describe("ChatMarkdown attachments", () => {
   });
 
   it("keeps delivered-file downloads scoped alongside GitHub reference pills", () => {
-    const save = vi.spyOn(AttachmentPreview, "useLocalFileSave");
+    const save = vi.spyOn(LocalFileSave, "useLocalFileSave");
     const message = { threadId: "thread-1", messageId: "message-1" };
     try {
       const html = renderToStaticMarkup(createElement(ChatMarkdown, {
@@ -834,7 +835,7 @@ describe("ChatMarkdown attachments", () => {
   });
 
   it("routes a backslash Windows path through the scoped file handlers, every backslash intact", () => {
-    const save = vi.spyOn(AttachmentPreview, "useLocalFileSave");
+    const save = vi.spyOn(LocalFileSave, "useLocalFileSave");
     const preview = vi.spyOn(AttachmentPreview, "MarkdownImagePreview");
     try {
       const html = renderToStaticMarkup(createElement(ChatMarkdown, {
@@ -853,7 +854,7 @@ describe("ChatMarkdown attachments", () => {
   });
 
   it("preserves dollar signs in Windows file destinations", () => {
-    const save = vi.spyOn(AttachmentPreview, "useLocalFileSave");
+    const save = vi.spyOn(LocalFileSave, "useLocalFileSave");
     const filePath = "C:\\Users\\Maus\\R$5\\receipt.pdf";
     try {
       renderToStaticMarkup(createElement(ChatMarkdown, {
@@ -877,7 +878,7 @@ describe("ChatMarkdown attachments", () => {
   });
 
   it("lists the files of a linked folder under the link", () => {
-    const save = vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
+    const save = vi.spyOn(LocalFileSave, "useLocalFileSave").mockReturnValue({
       state: "idle",
       reason: "",
       savedTo: "",
@@ -904,7 +905,7 @@ describe("ChatMarkdown attachments", () => {
   describe("a file link outside the conversation's workspace", () => {
     const filePath = "C:\\Users\\Maus\\_draft\\ollama-gen.js";
     const render = (outsideWorkspace: boolean, href = filePath) => {
-      const save = vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
+      const save = vi.spyOn(LocalFileSave, "useLocalFileSave").mockReturnValue({
         state: "failed",
         reason: "the linked file is outside this conversation's workspace",
         savedTo: "",

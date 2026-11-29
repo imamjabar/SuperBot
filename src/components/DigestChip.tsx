@@ -6,7 +6,9 @@ import { formatDuration } from "@/lib/usage-trace";
 import type { Message } from "@/state/store";
 import { traceRootId } from "../../shared/usage-trace";
 import { EXCERPT_SUMMARY_HEADER } from "../../shared/wire";
-import { TraceDialog } from "./usage/TraceView";
+import { lazyComponent } from "./lazy-component";
+
+const TraceDialog = lazyComponent(async () => (await import("./usage/TraceView")).TraceDialog);
 
 export function DigestChip({ message }: { message: Message }) {
   const [tracing, setTracing] = useState(false);
@@ -28,7 +30,14 @@ export function DigestChip({ message }: { message: Message }) {
       >
         <ClipboardList size={12} />
         <span className="truncate">{label}</span>
-        <button type="button" onClick={() => setTracing(true)} className="shrink-0 text-accent hover:underline" data-testid="view-trace">
+        <button
+          type="button"
+          onPointerEnter={() => void TraceDialog.preload().catch(() => {})}
+          onFocus={() => void TraceDialog.preload().catch(() => {})}
+          onClick={() => setTracing(true)}
+          className="shrink-0 text-accent hover:underline"
+          data-testid="view-trace"
+        >
           {t("trace.view")}
         </button>
       </span>

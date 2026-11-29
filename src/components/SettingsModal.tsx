@@ -29,7 +29,7 @@ import { LoginsSettings } from "./LoginsSettings";
 import { RemoteComputerSection } from "./RemoteComputerSection";
 import { ConnectedWorkspacesSettings } from "./ConnectedWorkspacesSettings";
 import { PlaceLookCard } from "./PlaceLookCard";
-import { ChromeRailRow } from "./ChromeRailToggle";
+import { ChromeRailRow } from "./ChromeRailRow";
 import { WindowFrameRow } from "./WindowFrameRow";
 import { OrganizationSettings } from "./OrganizationSettings";
 import { Card, SettingsGroup, SIMPLE_BUTTONS } from "./SettingsPrimitives";
@@ -460,7 +460,7 @@ export function SettingsModal() {
           aria-labelledby="app-settings-title"
           tabIndex={-1}
           style={{ outline: "none" }}
-          className="glass-surface glass-popup animate-pop-in relative flex overflow-hidden rounded-2xl text-ink"
+          className="glass-surface glass-popup animate-pop-in relative flex overflow-clip rounded-2xl text-ink"
         >
           <span id="app-settings-title" className="sr-only">{t("settings.title")}</span>
           <nav aria-label={t("settings.title")} className="glass-rail hidden min-h-0 w-[198px] shrink-0 flex-col gap-0.5 overflow-y-auto px-3 py-4 sm:flex">
@@ -568,7 +568,7 @@ export function SettingsModal() {
         aria-modal="true"
         aria-labelledby="app-settings-title"
         tabIndex={-1}
-        className="glass-surface glass-popup animate-pop-in relative flex overflow-hidden rounded-2xl outline-none"
+        className="glass-surface glass-popup animate-pop-in relative flex overflow-clip rounded-2xl outline-none"
       >
         <span id="app-settings-title" className="sr-only">{t("settings.title")}</span>
         <nav className="glass-rail hidden min-h-0 w-[200px] shrink-0 flex-col gap-1 overflow-y-auto border-r border-hairline/30 p-3 sm:flex">

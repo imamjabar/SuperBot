@@ -13,7 +13,7 @@ const ais = vi.hoisted(() => ({ instances: [] as unknown[] }));
 vi.mock("@/lib/notify", () => ({ setNotificationPlace: (name: string | null) => place.set.push(name) }));
 vi.mock("@/state/store", () => ({ useStore: () => ({ state: { instances: ais.instances } }) }));
 vi.mock("@/components/onboarding/ConnectAi", () => ({ ConnectAiDialog: () => createElement("div", { "data-connect-ai": "" }) }));
-vi.mock("@/components/EngineLibrary", () => ({ engineReady: (instance: { ready?: boolean }) => instance.ready === true }));
+vi.mock("@/lib/engine-ready", () => ({ engineReady: (instance: { ready?: boolean }) => instance.ready === true }));
 const mount = async (line: ReturnType<typeof vi.fn>, remote = false, state: Record<string, unknown> = { local: false, name: "My Cloud" }) => {
   window.ogb = { workspaces: { state: vi.fn().mockResolvedValue(state), menu: vi.fn(), line }, ...(remote ? { remoteClient: { active: true } } : {}) } as unknown as typeof window.ogb;
   flushSync(() => root.render(createElement(HomeLine)));

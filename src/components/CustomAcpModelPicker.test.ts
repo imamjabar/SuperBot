@@ -34,7 +34,7 @@ vi.mock("@/state/store", async (original) => ({
   useStore: () => ({ state: { instances: fixture.instances, bots: [], modelVariantSessions: fixture.modelVariantSessions }, dispatch: fixture.dispatch,
     refreshInstances: vi.fn(() => Promise.resolve()), refreshModels: vi.fn(() => Promise.resolve()) }),
 }));
-const { ModelPicker, ModelVariantRow, modelSelectionForPick } = await import("./ModelPicker");
+const { ModelPicker, ModelVariantRow, modelSelectionForPick } = await import("./ModelPickerImpl");
 const { SimpleModelMenu } = await import("./SimpleModelMenu");
 let nativeDirectory: string;
 let discovered: InstanceInfo["models"];

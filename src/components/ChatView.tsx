@@ -31,11 +31,13 @@ import {
   awayFromMainThread,
   openBot,
 } from "@/state/store";
-import { EngineSetup } from "./EngineSetup";
-import { CHATGPT_USAGE_URL, ManageUsageLink } from "./ChatGptPlanStatus";
+import { lazyComponent } from "./lazy-component";
+const EngineSetup = lazyComponent(async () => (await import("./EngineSetup")).EngineSetup);
+const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
+const ManageUsageLink = lazyComponent(async () => (await import("./ChatGptPlanStatus")).ManageUsageLink);
 import { CODEX_USAGE_URL, codexUsageLimitReached } from "../../shared/codex-usage-limit";
-import { ClaudeUpdatePrompt } from "./ClaudeUpdatePrompt";
-import { MacCuaRecoveryActions } from "./MacCuaRecoveryActions";
+const ClaudeUpdatePrompt = lazyComponent(async () => (await import("./ClaudeUpdatePrompt")).ClaudeUpdatePrompt);
+const MacCuaRecoveryActions = lazyComponent(async () => (await import("./MacCuaRecoveryActions")).MacCuaRecoveryActions);
 import { macCuaPermissionMessage, missingMacCuaPermissions } from "@/lib/mac-cua-permissions";
 import { claudeUpdateTarget, failedTurnCause, signedOutEngine } from "@/lib/failed-turn";
 import { plainErrorLine } from "@/lib/plain-error";
@@ -59,8 +61,8 @@ import { lastNonReceipt } from "@/lib/receipts";
 import { useTurnLive } from "@/state/turn-status"; import { useTurnNow } from "./NowCard"; import { useThreadRoutineRun } from "@/state/older-routine-runs";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { LiveToolsContext, useLiveToolIds } from "@/hooks/use-live-tool-ids";
-import { VoiceNoteBubble, type VoiceNoteAttachment } from "./VoiceNoteBubble";
-import { RawMarkdownView, RawToggleAction } from "./RawMarkdownToggle";
+import type { VoiceNoteAttachment } from "./VoiceNoteBubble";
+import { RawToggleAction } from "./RawMarkdownToggle";
 import { ThreadChip } from "./ThreadChip";
 import { HandoffChip } from "./HandoffReply"; import { TeammateChip } from "./TeammateChip"; import type { MentionPeer } from "@/lib/mentions";
 import { VerifyCard } from "./VerifyCard";
@@ -69,37 +71,35 @@ import { useShowRunCard } from "@/lib/run-card-preferences";
 import { useColorUserBubbles } from "@/lib/user-bubble-preference";
 import { userBubbleStyle } from "@/lib/user-bubble-tone";
 import { ToolActivity } from "./ToolActivity";
-import { DataResultChip } from "./DataResultChip"; import { PublishedPageCard } from "./PublishedPageCard";
+import { DataResultChip } from "./DataResultChip";
 import { ThreadRefText } from "./ThreadRefs";
 import { optionsCardRow } from "./OptionsCardRow";
 import { MessageBoundary } from "./MessageBoundary";
-import { RichMessageRow, UserLineNote, richRowKind } from "./RichMessageRow"; import { SetupOffer } from "./SetupOffer"; import { SavedStepsChip } from "./SavedStepsChip";
+import { RichMessageRow, UserLineNote, richRowKind } from "./RichMessageRow";
 import { Composer } from "./Composer"; import { JobViewFooter } from "./JobViewFooter";
 import { ChatErrorBanner, ChatNotice } from "./ChatErrorBanner";
 import { ThreadContextWarning } from "./ContextWarning";
 import { UsageAlert, useLimitResetContinue } from "./EngineUsage";
-import { ChatFindBar } from "./ChatFindBar";
 import { ReplyQuote } from "./ReplyQuote"; import { JobPresence, ownRunningJobs } from "./JobPresence"; import { botChatTarget } from "@/lib/bot-chat"; import { openBotChat } from "@/state/bot-chat-sheet";
-import { ConnectorCard } from "./ConnectorCard";
-import { SecretRequestCard } from "./SecretRequestCard";
-import { SignInRequestCard } from "./SignInRequestCard";
-import { AutomationCaption, RoutineRunRow } from "./RoutineRunCard"; import { InboxAnswers, InboxCaption, RelayLabel } from "./InboxLine"; import { InboxCardSlot } from "./inbox/InboxCard";
-import { CallRecordRow } from "./CallRecordRow";
-import { AttachmentGallery, collectMessageFiles, replyAttachmentGroup, splitMessageAttachments } from "./AttachmentGallery";
+import { InboxAnswers, InboxCaption, RelayLabel } from "./InboxLine";
+import { collectMessageFiles, replyAttachmentGroup, splitMessageAttachments } from "@/lib/attachment-gallery-utils";
 import { ScreenFrame } from "./ScreenFrame";
 import { CompactionChip, DigestChip } from "./DigestChip";
 import { RenameTitle } from "./RenameTitle"; import { ChatHeadRole, chiefOfStaffBadge } from "./BotRole";
-import { BotActivityPicker } from "./TaskPicker"; import { ChatHeadPill } from "./ChatHeadPill"; import { useStoreRef } from "@/state/store-ref";
+import { ChatHeadPill } from "./ChatHeadPill"; import { useStoreRef } from "@/state/store-ref";
 import { ELEVATED_FLOAT, ELEVATED_HOVER } from "./elevated";
 import { ModelPicker } from "./ModelPicker";
 import { ChatHeaderMenu, ChatMoreMenu } from "./ChatMoreMenu";
 import { useChatFindRequests } from "@/lib/chat-find";
-import { CitationSelectionToolbar, SentCitations } from "./CitationUI";
 import { AskSelectionPill } from "./AskSelectionPill";
 import { OutboxChatRows } from "./OutboxUI";
 import { SpeakButton } from "./SpeakButton";
 import { CallOverlay } from "./CallView";
-import { LiveCallBar } from "./LiveCallBar";
+import {
+  AttachmentGallery, AutomationCaption, BotActivityPicker, BubbleEditor, CallRecordRow, ChatFindBar,
+  CitationSelectionSlot, ConnectorCard, InboxCardSlot, LiveCallBarSlot, PublishedPageCard, RawMarkdownView,
+  RoutineRunRow, SavedStepsChip, SecretRequestCard, SentCitations, SetupOffer, SignInRequestCard, VoiceNoteBubble,
+} from "./ChatLiveSlots";
 import { LiveCallChip } from "./LiveCallPill";
 import { effectivePlace, toolPlace, type EffectivePlace } from "@/lib/place";
 import { cn } from "@/lib/cn";
@@ -112,7 +112,6 @@ import { StatusActivityRow } from "@/components/StatusActivityRow";
 import { CancelledTurnRow } from "./CancelledTurnRow";
 import { ActivityRun } from "./ActivityRun";
 import { TurnNarrationRun } from "./TurnNarrationRun";
-import { BubbleEditor } from "./BubbleEditor";
 import { ReplyBlocks } from "./ReplyBlocks";
 import { webhookMessageView } from "@/lib/webhook-message";
 import { splitTranscriptAttachments } from "@/lib/composer-attachments";
@@ -134,7 +133,7 @@ import { highlightCitationSource } from "@/lib/citations-dom";
 import { formattedReplySurface, isFormattedReply, splitReplyBlocks } from "@/lib/formatted-reply";
 import { otherSpeaker } from "@/lib/own-profile";
 import { latestFailure, latestReply, type TranscriptSnapshot } from "@/lib/transcript-announcer";
-import { pendingApprovals } from "./PendingApproval";
+import { pendingApprovals } from "@/lib/pending-approvals";
 import { TranscriptAnnouncer } from "./TranscriptAnnouncer";
 import { JumpToLatestButton } from "./JumpToLatestButton";
 import { isBotTextRow, joinedCorners, needsStamp, quietRow, simpleRowLayout, SIMPLE_BOT_BUBBLE, SIMPLE_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT, SIMPLE_STACKED, SIMPLE_USER_BUBBLE, SIMPLE_USER_BUBBLE_MAX, type BubbleJoin } from "./chat-bubble";
@@ -1261,7 +1260,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
           <JumpToLatestButton onClick={jumpToLatest} className="pointer-events-auto bottom-2" />
         </div>
       )}
-      <LiveCallBar bot={bot} />
+      <LiveCallBarSlot bot={bot} />
       {jobView ? (
         <JobViewFooter onBackToMain={() => openBot(dispatch, profile)} />
       ) : (
@@ -1281,7 +1280,7 @@ export function ChatView({ bot: profile }: { bot: Bot }) {
       {!jobView && (
       <>
       <AskSelectionPill viewportRef={scrollRef} onAsk={replyById} />
-      <CitationSelectionToolbar
+      <CitationSelectionSlot
         key={`${bot.id}:${bot.threadId}`}
         viewportRef={scrollRef}
         onAdd={(citation) => appendDraftAttachments(`bot:${citation.source.ownerId}:${citation.source.threadId}`, [citation])}

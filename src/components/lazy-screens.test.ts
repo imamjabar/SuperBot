@@ -165,7 +165,7 @@ describe("preloadScreens", () => {
   it("a page on this machine fetches nothing ahead: each screen loads when it opens", () => {
     vi.useFakeTimers();
     const preloads = stubPreloads();
-    expect(preloads.length).toBe(18);
+    expect(preloads.length).toBe(26);
     for (const host of ["127.0.0.1", "localhost", "[::1]"]) preloadScreens(host);
     vi.runAllTimers();
     for (const preload of preloads) expect(preload).not.toHaveBeenCalled();
@@ -210,7 +210,11 @@ describe("preloadScreens", () => {
     preloadScreens("cloud.example");
     for (const preload of preloads) expect(preload).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(60_000);
-    const rarelyOpened = [screens.GrokMoveDialog, screens.PhoneAppDialog, screens.ShareTeamDialog, screens.TeamLibraryPanel];
+    const rarelyOpened = [
+      screens.BotChatSheet, screens.EmptyChatShell, screens.GrokMoveDialog, screens.GroupView, screens.GuidedTour,
+      screens.NoEngines, screens.NotificationsPanel, screens.PairPage, screens.PhoneAppDialog, screens.ShareTeamDialog,
+      screens.TeamLibraryPanel, screens.WebPanelPage,
+    ];
     const stubbed = Object.values(screens).filter((value): value is ReturnType<typeof lazyScreen> => typeof value === "function" && "preload" in value);
     for (const screen of stubbed) expect(screen.preload).toHaveBeenCalledTimes(rarelyOpened.includes(screen as never) ? 0 : 1);
     expect(preloads.length).toBe(stubbed.length);
@@ -271,17 +275,24 @@ describe("launch bundle", () => {
     expect(reached.has("App.tsx")).toBe(true);
     expect(reached.has("components/Sidebar.tsx")).toBe(true);
     const deferred = [
-      "ActivityPanel", "BotSettingsDialog", "ComputerPanel", "InspectorPanel", "KeyboardShortcutsModal",
-      "LocalVmWorkspace", "NewBotDialog", "PhoneAppDialog", "PhoneSetupFlow", "PluginsPanel", "RemoteAgentSettingsPanel", "remote-desktop-panel", "RoutineCalendarPage",
-      "RoutinesPage", "SettingsModal", "ShareTeamDialog", "TeamLibraryPanel", "TeamMapPage", "TriggersPage", "WebhookTrigger", "room-panel/RoomPanel",
+      "ActivityPanel", "ApprovalModeSelector", "ArchivedBotsPanel", "BotChatSheet", "BotProjects", "BotSettingsDialog",
+      "BulkSelectBar", "CallRecordRow", "CallSheet", "CarvedAvatar", "CitationUI", "CommandPalette", "ComputerPanel",
+      "EmptyChatShell", "GroupView", "GuidedTour", "InspectorPanel", "KeyboardShortcutsModal", "LiveCallBar",
+      "LocalVmWorkspace", "ModelPickerImpl", "NewBotDialog", "NoEngines", "NotificationsPanel", "PhoneAppDialog",
+      "PhoneSetupFlow", "PlacesRail", "PluginsPanel", "RemoteAgentSettingsPanel", "remote-desktop-panel",
+      "RoutineCalendarPage", "RoutineRunCard", "RoutinesPage", "SettingsModal", "SettingsPrimitives", "ShareTeamDialog",
+      "SidebarBotMenu", "SidebarGroupThreadList", "SidebarTeamMenu", "SidebarThreadRow", "TeamLibraryPanel",
+      "TeamMapPage", "TriggersPage", "UpdateBanner", "UpdateIndicatorBody", "VoiceSetupDialogBody", "WebPanelPage",
+      "WebhookTrigger", "room-panel/RoomPanel",
     ].map((name) => `components/${name}.tsx`);
     expect(deferred.filter((file) => reached.has(file))).toEqual([]);
     expect(reached.has("lib/team-import.ts"), "the team library brings the YAML parser in").toBe(false);
   });
 
   it("the sign-in page leaves the app out", () => {
-    const page = launchModules("main.tsx");
-    expect(page.has("pair/PairPage.tsx")).toBe(true);
+    const entry = launchModules("main.tsx");
+    expect(["App.tsx", "pair/PairPage.tsx", "state/store.tsx", "components/Sidebar.tsx", "components/ChatView.tsx"].filter((file) => entry.has(file))).toEqual([]);
+    const page = launchModules("pair/PairPage.tsx");
     expect(["App.tsx", "state/store.tsx", "components/Sidebar.tsx", "components/ChatView.tsx"].filter((file) => page.has(file))).toEqual([]);
   });
 

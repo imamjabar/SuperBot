@@ -50,7 +50,7 @@ vi.mock("@/state/store", async (importOriginal) => ({
   }),
 }));
 
-const { ModelPicker, ModelVariantRow, SIMPLE_POPOVER_WIDTH } = await import("./ModelPicker");
+const { ModelPicker, ModelVariantRow, SIMPLE_POPOVER_WIDTH } = await import("./ModelPickerImpl");
 const { FollowBotModelRow, ModelEngineRail, ModelRow } = await import("./ModelPickerFull");
 const { SimpleModelMenu } = await import("./SimpleModelMenu");
 const { EngineSetup } = await import("./EngineSetup");
@@ -233,6 +233,9 @@ describe("the model picker in Simple mode", () => {
     const chip = render(forBot).nodes.find((node) => node.props["data-tour"] === "model")!;
     expect(String(chip.props.title)).toContain("Claude · Claude Sonnet 5");
     expect(renderToStaticMarkup(chip)).toContain(">Claude Sonnet 5</span>");
+    const emptyChip = render(bot(undefined, "", "")).nodes.find((node) => node.props["data-tour"] === "model")!;
+    expect(String(emptyChip.props.title)).toContain("Connect an AI");
+    expect(renderToStaticMarkup(emptyChip)).toContain(">Connect an AI</span>");
   });
 
   it("names models without a second line; a blurb is only the row's tooltip", () => {

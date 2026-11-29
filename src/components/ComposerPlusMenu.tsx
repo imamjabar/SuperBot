@@ -20,7 +20,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { TOUCH_DEVICE, useMediaQuery } from "@/lib/use-media-query";
 import { useDesktopCapabilities } from "./DesktopCapabilities";
-import { liveLineHeldElsewhere } from "./LiveCallBar";
+import { liveLineHeldElsewhere } from "@/lib/live-call-media";
 import { useMenuMotion } from "./MenuMotion";
 import { nextMenuIndex, SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
 import type { ApprovalChoice } from "./thread-approval";

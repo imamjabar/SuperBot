@@ -1,16 +1,12 @@
 import Papa from "papaparse";
+export { TABLE_FILE_MAX_BYTES, tableDelimiter } from "./table-meta";
 
-export const TABLE_FILE_MAX_BYTES = 10 * 1024 * 1024;
 const MAX_ROWS = 100_000;
 const MAX_COLUMNS = 200;
 const MAX_CELLS = 500_000;
 
 export interface TextTable { headers: string[]; rows: string[][] }
 export type TableSort = { column: number; descending: boolean } | null;
-
-export function tableDelimiter(name: string): "," | "\t" | null {
-  return /\.csv$/i.test(name) ? "," : /\.tsv$/i.test(name) ? "\t" : null;
-}
 
 /** Strings stay strings: leading zeroes and long IDs must never be coerced. */
 export function parseTableFile(text: string, delimiter: "," | "\t"): TextTable {

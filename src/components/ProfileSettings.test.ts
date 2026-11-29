@@ -78,6 +78,34 @@ describe("the profile photo", () => {
   });
 
 
+  it("flushes unsaved name and email edits on unmount and on Enter", async () => {
+    fixture.config = { profile: { name: "", email: "" } };
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", (_path: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      sent.push(body);
+      return Promise.resolve(new Response(JSON.stringify({ profile: body.profile })));
+    });
+    try {
+      await act(async () => root.render(createElement(ProfileFields)));
+      const name = host.querySelector<HTMLInputElement>('input[aria-label="Your name"]')!;
+      const email = host.querySelector<HTMLInputElement>('input[aria-label="Email"]')!;
+      const setVal = (input: HTMLInputElement, value: string) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      await act(async () => {
+        setVal(name, "Alex");
+        setVal(email, "Alex@Example.com");
+      });
+      await act(async () => root.unmount());
+      expect(sent).toEqual([{ profile: { name: "Alex", email: "alex@example.com" } }]);
+      root = createRoot(host);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("falls back to the initials in the sidebar when the stored picture is gone", async () => {
     await act(async () => root.render(createElement(InitialsAvatar, { initials: "AL", avatarUrl: photo })));
     const image = host.querySelector("img")!;

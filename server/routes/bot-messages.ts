@@ -37,6 +37,7 @@ import { noteTypedSend } from "../typed-sends.ts";
 import { parseMentionPicks } from "../../shared/room-mentions.ts";
 import { pinnedClientThreadGuard } from "./pinned-client-thread.ts";
 import { PASS, type RouteHandler } from "./table.ts";
+import { conversationLanguage, serverLine } from "../server-lines.ts";
 import { logTiming } from "../timing-marks.ts";
 
 type RunningInstance = ReturnType<ProviderRegistry["get"]>;
@@ -502,6 +503,9 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
       if (!registry.get(rerunSelection.instanceId)) {
         const noAi = deps.noAiRefusal?.(bot.threadId, messageSender(auth), rerunSelection.instanceId);
         if (noAi) throw noAi;
+        if (!rerunSelection.instanceId) {
+          return json(res, 409, { error: serverLine(conversationLanguage(bot.threadId), "server.chat.noAi"), code: "no_ai" });
+        }
         return json(res, 409, {
           error: `provider instance "${rerunSelection.instanceId}" is unavailable — pick another model in settings`,
         });

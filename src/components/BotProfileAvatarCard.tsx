@@ -10,7 +10,7 @@ import {
   type MausMotion,
   type MausState,
 } from "@/lib/mascot";
-import { BOT_AVATAR_CROPS } from "../../shared/bot-avatar";
+import { BOT_AVATAR_CROPS } from "../../shared/bot-avatar-runtime";
 import { MASCOT_BODIES, MASCOT_BODY_IDS } from "../../shared/mascot-bodies";
 import { HALLOWEEN_BODIES, HALLOWEEN_BODY_IDS } from "../../shared/halloween-bodies";
 import type { BotBodyId } from "../../shared/bot-body";

@@ -3,7 +3,7 @@ import type { Routine } from "./routines";
 import type { BotCreationDraft } from "./bot-creation-draft";
 import { imageAttachmentFromFile } from "./composer-attachments";
 import type { BotVisibility } from "../../shared/wire";
-import { botAvatarUrlFromStoredPath } from "../../shared/bot-avatar";
+import { botAvatarUrlFromStoredPath } from "../../shared/bot-avatar-runtime";
 
 export async function preparedBotTemplate(draft: BotCreationDraft) {
   const template = draft.export();

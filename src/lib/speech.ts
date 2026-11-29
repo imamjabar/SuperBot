@@ -1,4 +1,3 @@
-import { keyEntry, savedState } from "@/components/keys/key-catalog";
 import type { ConfigStatus } from "@/state/store";
 import { desktopCapabilitiesNow } from "./desktop";
 import { fishSpeech, type SpeechBridge } from "./fish-speech";
@@ -9,7 +8,10 @@ export function speechBridge(): SpeechBridge | Window["ogb"] {
 }
 
 export function fishListeningReady(config: ConfigStatus | null | undefined): boolean {
-  return savedState(keyEntry("fishAudio"), config).configured;
+  if (!config) return false;
+  const entry = config.savedKeys?.fishAudioKey;
+  if (entry) return Boolean(entry.configured);
+  return Boolean(config.tts?.provider === "fish" && config.tts.configured);
 }
 
 /** Whether speech can be heard here: the engine is there and, through Fish Audio, so is a saved key. */

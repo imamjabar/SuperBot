@@ -45,7 +45,9 @@ vi.mock("@/state/store", async (importOriginal) => {
 import { initialState } from "@/state/store";
 import { BOTS_SECTION_ID, CHANNELS_SECTION_ID, userSectionId } from "@/lib/sidebar-layout";
 import { PHONE_LAYOUT } from "@/lib/use-media-query";
-import { BotContextMenu, BotListItem, Sidebar, TeamMenuItems } from "./Sidebar";
+import { BotContextMenu } from "./SidebarBotMenu";
+import { TeamMenuItems } from "./SidebarTeamMenu";
+import { BotListItem, Sidebar } from "./Sidebar";
 import { NEW_DEPARTMENT } from "./SidebarBotDrag";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -66,7 +68,10 @@ type HeaderProps = Parameters<typeof SidebarSectionHeader>[0];
 function nodes(value: ReactNode): ReactElement<Props>[] {
   return Children.toArray(value).flatMap((child) => {
     if (!isValidElement<Props>(child)) return [];
-    return [child, ...nodes(child.props.children)];
+    const type = typeof child.type === "function" && "resolved" in child.type
+      ? ((child.type as { resolved: () => ReactElement<Props>["type"] | undefined }).resolved() ?? child.type)
+      : child.type;
+    return [type === child.type ? child : { ...child, type }, ...nodes(child.props.children)];
   });
 }
 function render() {
@@ -434,7 +439,13 @@ describe("a bot's menu in Simple", () => {
 
 describe("deleting a Chief of Staff", () => {
   type MenuProps = Parameters<typeof BotContextMenu>[0];
-  const askToDelete = (target: Bot) => (render().find((node) => node.type === BotContextMenu)!.props as unknown as MenuProps).onDelete(target);
+  const askToDelete = (target: Bot) => {
+    const tree = render();
+    const opener = (tree.find((node) => typeof node.props.onMenu === "function" && node.props.bot)?.props.onMenu as ((menu: { botId: string; x: number; y: number }) => void) | undefined)
+      ?? (tree.find((node) => typeof node.props.row === "function")?.props.row as ((bot: Bot) => RowProps) | undefined)?.(target).onMenu;
+    opener!({ botId: target.id, x: 0, y: 0 });
+    (render().find((node) => node.type === BotContextMenu)!.props as unknown as MenuProps).onDelete(target);
+  };
   const openDialog = () => render().find((node) => node.type === ConfirmDialog && node.props.open === true);
 
   it("offers Archive first, which keeps its chats, and archives it as an ordinary bot", async () => {

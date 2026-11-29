@@ -3,7 +3,7 @@ import { api, useStore, type ConfigStatus } from "@/state/store";
 import { t } from "@/lib/i18n";
 import { IMAGE_MAX_BYTES, imageAttachmentFromFile, isImageFile } from "@/lib/composer-attachments";
 import type { LocaleKey } from "@/locales";
-import { botAvatarUrlFromStoredPath } from "../../shared/bot-avatar";
+import { botAvatarUrlFromStoredPath } from "../../shared/bot-avatar-runtime";
 import { AboutMeSettings } from "./AboutMeSettings";
 import { profileInitials } from "./SidebarProfileMenu";
 import { User } from "lucide-react";
@@ -149,15 +149,27 @@ export function ProfileFields() {
   const { state, dispatch } = useStore();
   const [name, setName] = useState(state.config?.profile?.name ?? "");
   const [email, setEmail] = useState(state.config?.profile?.email ?? "");
+  const draftRef = useRef({ name, email });
+  draftRef.current = { name, email };
+  const savedRef = useRef({
+    name: (state.config?.profile?.name ?? "").trim(),
+    email: (state.config?.profile?.email ?? "").trim().toLowerCase(),
+  });
   useEffect(() => {
-    setName(state.config?.profile?.name ?? "");
-    setEmail(state.config?.profile?.email ?? "");
+    const nextName = state.config?.profile?.name ?? "";
+    const nextEmail = state.config?.profile?.email ?? "";
+    setName(nextName);
+    setEmail(nextEmail);
+    savedRef.current = { name: nextName.trim(), email: nextEmail.trim().toLowerCase() };
   }, [state.config?.profile?.name, state.config?.profile?.email]);
-  const save = () => {
+  const persist = (force: boolean) => {
+    const next = { name: draftRef.current.name.trim(), email: draftRef.current.email.trim().toLowerCase() };
+    if (!force && next.name === savedRef.current.name && next.email === savedRef.current.email) return;
+    savedRef.current = next;
     void fetch("/api/config", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ profile: { name: name.trim(), email: email.trim().toLowerCase() } }),
+      body: JSON.stringify({ profile: next }),
     })
       .then((r) => { if (!r.ok) throw new Error("Profile save failed"); return r.json(); })
       .then((config: ConfigStatus) => {
@@ -165,19 +177,22 @@ export function ProfileFields() {
       })
       .catch(() => {});
   };
+  useEffect(() => () => persist(false), []);
+  const save = () => persist(true);
 
   const inputClass =
     "w-full rounded-lg border border-hairline/40 bg-inset px-3 py-2 text-body-sm text-ink placeholder:text-ink-secondary focus:outline-none";
   return (
     <div className="flex flex-col gap-3">
       <ProfilePhoto />
-      <input aria-label={t("settings.profile.name")} value={name} onChange={(e) => setName(e.target.value)} onBlur={save} placeholder={t("settings.profile.name")} className={inputClass} />
+      <input aria-label={t("settings.profile.name")} value={name} onChange={(e) => setName(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") save(); }} placeholder={t("settings.profile.name")} className={inputClass} />
       <input
         type="email"
         aria-label={t("phone.signIn.email")}
         value={email}
         onChange={(e) => setEmail(e.target.value)}
         onBlur={save}
+        onKeyDown={(e) => { if (e.key === "Enter") save(); }}
         placeholder="you@example.com"
         className={inputClass}
       />
