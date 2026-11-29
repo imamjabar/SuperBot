@@ -3,6 +3,7 @@ import type { Message } from "@/state/store";
 import { t } from "@/lib/i18n";
 import { AppMessage } from "./app/AppMessage";
 import { BugReportNote } from "./BugReportNote";
+import { EmailCheckSuggestion } from "./EmailCheckSuggestion";
 import { GoalRunRow } from "./GoalRunCard";
 import { HelperKeySuggestion } from "./HelperKeySuggestion";
 import { MessageBoundary } from "./MessageBoundary";
@@ -21,7 +22,9 @@ export function RichMessageRow({ botId, botName, threadId, message }: { botId: s
   return (
     <MessageBoundary fallbackText={message.text ?? ""}>
       {message.setupSuggestion
-        ? <HelperKeySuggestion threadId={threadId} message={message} />
+        ? message.setupSuggestion.kind === "emailCheck"
+          ? <EmailCheckSuggestion threadId={threadId} message={message} />
+          : <HelperKeySuggestion threadId={threadId} message={message} />
         : message.kind === "goal.run"
           ? <GoalRunRow botId={botId} threadId={threadId} message={message} />
           : message.kind === "app"

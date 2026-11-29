@@ -82,7 +82,7 @@ export function createHelperSuggestion(deps: HelperSuggestionDeps) {
     notNow(threadId: string, messageId: string, auth: RequestAuth, inboxes: readonly string[]): "kept" | "refused" | "unknown" {
       const offer = state.offers.find((one) => one.threadId === threadId && one.messageId === messageId);
       const row = offer ? deps.store.messagesFor(threadId).find((one) => one.id === messageId) : undefined;
-      if (!offer || !row?.setupSuggestion) return "unknown";
+      if (!offer || row?.setupSuggestion?.kind !== "helperKey") return "unknown";
       if (!ownerOrAdmin(auth)) return "refused";
       const known = [...new Set([...inboxes, ...state.offers.flatMap((one) => (one.inbox ? [one.inbox] : []))].map((one) => one.toLowerCase()))].slice(0, 20);
       state.notNow = { at: now(), inboxes: known };

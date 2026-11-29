@@ -20,6 +20,8 @@ import type { InboxTriage } from "./inbox-triage.ts";
 
 const MINUTE = 60_000;
 const CHECK_MS = 15 * MINUTE;
+const SEVEN_DAYS_MS = 7 * 24 * 60 * MINUTE;
+const MAX_CHECK_TIMES = 2_500;
 const MAX_JUDGED = 1_000;
 const MAIL_READ_LIMIT = 100;
 /** A run that took items and was never heard of again gives them back after this long. */
@@ -47,6 +49,7 @@ const routineStateSchema = z.object({
   runsCursor: at.optional(),
   githubSeen: z.string().max(64).optional(),
   address: z.string().max(320).optional(),
+  checkTimes: z.array(at).max(MAX_CHECK_TIMES).optional(),
   pending: z.record(id, pendingSchema).optional(),
   failures: z.object({ gmail: failureSchema.optional(), googlecalendar: failureSchema.optional(), github: failureSchema.optional() }).optional(),
 });
@@ -124,6 +127,8 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
   items(key: string): { mail: EmailHeader[]; prep: Array<{ key: string; event: CalendarEvent }> } | null;
   pendingKeys(): string[];
   forget(routineId: string): void;
+  /** How many checks ran for this routine at or after `sinceMs` (kept for 7 days). */
+  checkCount(routineId: string, sinceMs: number): number;
   /** The person's own Gmail address, once a check has read it. */
   address(): string | undefined;
 } {
@@ -367,6 +372,10 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
             : checkedPrompt({ instructions: routine.prompt, items, timeZone: deps.timeZone() }),
         };
       }
+      if (checks.length > 0) {
+        const cutoff = at - SEVEN_DAYS_MS;
+        entry.checkTimes = [...(entry.checkTimes ?? []).filter((stamp) => stamp >= cutoff), at].slice(-MAX_CHECK_TIMES);
+      }
       save();
       if (brief) await deps.report(report);
       const sentence = [troubleSentence(trouble), probeEval.trouble].filter(Boolean).join(" ") || undefined;
@@ -404,6 +413,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
     },
     items: (key) => handed.get(key) ?? null,
     address: () => Object.values(state.routines).find((entry) => entry.address)?.address,
+    checkCount: (routineId, sinceMs) => (state.routines[routineId]?.checkTimes ?? []).filter((stamp) => stamp >= sinceMs).length,
     pendingKeys: () => Object.values(state.routines).flatMap((entry) => Object.keys(entry.pending ?? {})),
     forget(routineId) {
       probes.forget(routineId);

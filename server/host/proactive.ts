@@ -29,6 +29,7 @@ import type { Extractor } from "../extractor/index.ts";
 import { createBrief, type BriefDeps, type MorningDeps } from "./brief.ts";
 import { briefCommitmentsForBots } from "../memory-commitments.ts";
 import { WATCH_EVERY_MINUTES, WATCH_INSTRUCTIONS, WATCH_NAME } from "./default-watch.ts";
+import { createEmailCheck, emailCheckRecordSchema } from "./email-check.ts";
 import { createHelperSuggestion } from "./helper-suggestion.ts";
 import { createInboxTriage } from "./inbox-triage.ts";
 import { mainChief, proactiveOwner } from "./proactive-owner.ts";
@@ -50,6 +51,7 @@ const watchSchema = z.object({
   /** Each briefing routine, by id, and the proactive bot it was placed on: it is handed to a bot once, so one the person
    * moves off it later is left where they put it. */
   handed: z.record(z.string().max(512), z.string().max(512)).optional(),
+  emailCheck: emailCheckRecordSchema.optional(),
 });
 type WatchRecord = Omit<z.infer<typeof watchSchema>, "version">;
 const isWatch = (routine: Routine): boolean => routine.target === "bot" && routine.deliver === "brief" && Boolean(routine.checks?.length);
@@ -99,6 +101,7 @@ export interface ProactiveDeps {
     guard: EmailGuard;
     session?: (account: EmailAccount) => ReadSession;
   };
+  now?: () => number;
 }
 
 export function createProactive(deps: ProactiveDeps) {
@@ -239,6 +242,7 @@ export function createProactive(deps: ProactiveDeps) {
   });
   const checks = createRoutineChecks({
     dataDir: deps.dataDir, reads, mayRead, fenced, runs, timeZone: brief.timeZone, dismissedFrom: brief.dismissedFrom,
+    ...(deps.now ? { now: deps.now } : {}),
     report: async (found) => {
       await brief.report(found);
       if (found.gmail) suggestion.consider({ gmailConnected: found.gmail.connected, ...(found.gmail.address ? { inbox: found.gmail.address } : {}) });
@@ -288,6 +292,28 @@ export function createProactive(deps: ProactiveDeps) {
     }
   };
 
+  const emailCheck = createEmailCheck({
+    store,
+    team: deps.team,
+    ...(deps.frozen ? { frozen: deps.frozen } : {}),
+    owner,
+    routines: deps.routines,
+    owned: deps.owned,
+    builtInAccount,
+    address: checks.address,
+    calendarConnected: async () => {
+      if (!composio.configured(cfg)) return false;
+      const services = await composio.connectedServices(cfg).catch(() => null);
+      return services?.googlecalendar?.connected === true;
+    },
+    checkCount: checks.checkCount,
+    watchRecord,
+    remember,
+    mainThread: deps.mainThread,
+    threadBusy: deps.threadBusy,
+    ...(deps.now ? { now: deps.now } : {}),
+  });
+
   /** The watch the main Chief holds becomes the proactive bot's, once: the same routine, so its switch, the instructions
    * the person edited, its checks' cursors and seen ids and its daily cap stay as they are. Never while one of its runs
    * is queued or working. A briefing routine newly on the bot, handed over or arrived with it, is the one: every other is
@@ -326,7 +352,10 @@ export function createProactive(deps: ProactiveDeps) {
       console.warn(`watch: not handed over yet: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     }
-    if (!composio.configured(cfg) || watchRecord().createdAt) return null;
+    if (!composio.configured(cfg) || watchRecord().createdAt) {
+      emailCheck.considerSuggestion();
+      return null;
+    }
     const existing = manager.listRoutines().find((routine) => routine.botId === bot.id && isWatch(routine));
     const routine = existing ?? manager.create({
       name: WATCH_NAME, prompt: WATCH_INSTRUCTIONS, botId: bot.id, enabled: true, timeoutMinutes: 15,
@@ -340,7 +369,7 @@ export function createProactive(deps: ProactiveDeps) {
 
   let timer: ReturnType<typeof setInterval> | null = null;
   return {
-    checks: routineChecks, fence, brief,
+    checks: routineChecks, fence, brief, emailCheck,
     /** The brief is on: the proactive bot's briefing routine is. */
     briefOn: watching,
     /** Only the owner dreams, and only while its brief is on: at most one model call a night, with no switch of its own. */

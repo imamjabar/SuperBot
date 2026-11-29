@@ -4,6 +4,7 @@ import { Check, Loader2, Mail, MoreHorizontal } from "lucide-react";
 import { api } from "@/state/store";
 import { t } from "@/lib/i18n";
 import type { EmailConnectAnswer, EmailServerFields, EmailStatus } from "../../shared/email";
+import { EmailCheckSetting } from "./EmailCheckSetting";
 import { SidebarPopoverMenu } from "./SidebarPopoverMenu";
 
 const pill = "inline-flex h-7 min-w-[64px] shrink-0 items-center justify-center gap-2 rounded-full bg-control/80 px-3 text-small font-medium leading-5 text-ink transition-colors hover:bg-raised-hover disabled:opacity-40";
@@ -132,6 +133,9 @@ export function EmailCard({ refreshKey = 0, onConnection }: {
         {done && <p role="status" className="mt-1.5 text-caption text-ink-secondary">{done}</p>}
         {problem && !open && <p role="alert" className="mt-1.5 text-caption text-warning">{problem}</p>}
         {error && <p role="alert" className="mt-1.5 text-caption text-danger">{error}</p>}
+        {connected && !open && (
+          <EmailCheckSetting variant="embedded" refreshKey={`${refreshKey}:${accounts.map((account) => account.address).join(",")}`} />
+        )}
         {open && (
           <form data-email-form className="mt-2 flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
             <input type="email" autoComplete="off" spellCheck={false} dir="ltr" aria-label={t("email.address")} placeholder={t("email.address")} value={address} onChange={(event) => setAddress(event.target.value)} className={field} />

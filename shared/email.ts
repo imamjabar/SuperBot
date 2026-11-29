@@ -50,3 +50,19 @@ export interface EmailStatus {
 export type EmailConnectAnswer =
   | { ok: true; account: EmailAccountView; inbox: { messages: number; newest?: { from: string; subject: string } }; sending: { ok: boolean; problem?: string } }
   | { ok: false; error: string; needsServer?: true };
+
+export const EMAIL_CHECK_INTERVALS = [15, 30, 60, 120] as const;
+export type EmailCheckInterval = (typeof EMAIL_CHECK_INTERVALS)[number];
+export const DEFAULT_EMAIL_CHECK_MINUTES: EmailCheckInterval = 30;
+
+/** GET/PUT /api/email-check: the opt-in scheduled email check and its last 7 days of activity. */
+export interface EmailCheckStatus {
+  enabled: boolean;
+  everyMinutes: number;
+  account?: string;
+  lastWeek: {
+    checks: number;
+    aiRuns: number;
+    costUsd: number | null;
+  };
+}
