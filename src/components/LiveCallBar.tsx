@@ -4,9 +4,10 @@ import { ExternalLink, Mic, MicOff, PhoneOff, RotateCcw, Settings, X } from "luc
 import { t } from "@/lib/i18n";
 import { isMacPlatform } from "@/lib/keyboard-shortcuts";
 import {
-  dismissLiveNotice, hangUpLiveCall, isLiveCallRunning, liveCallChord, setLiveMuted, takeLiveCallAction, useLiveMedia,
+  dismissLiveNotice, hangUpLiveCall, isLiveCallRunning, liveCallChord, liveLineHeldElsewhere, setLiveMuted, takeLiveCallAction, useLiveMedia,
   type LiveCallAction, type LiveMediaState,
 } from "@/lib/live-call-media";
+export { liveLineHeldElsewhere };
 import { api, liveCallFromFrame, nextLiveCallLookup, useStore, type Action, type Bot } from "@/state/store";
 import { cn } from "@/lib/cn";
 import type { LiveCallState, LiveClient } from "../../shared/wire";
@@ -59,10 +60,6 @@ export function liveCallBarView({ bot, media, server, now }: {
     return { kind: "remote", title: t("call.live.onPhone", { name: bot.name, device: t(DEVICE_KEY[server.client]) }), callId: server.callId };
   }
   return null;
-}
-
-export function liveLineHeldElsewhere(media: LiveMediaState, server: LiveCallState | null): boolean {
-  return Boolean(server && server.status !== "ended") && !isLiveCallRunning(media.phase);
 }
 
 export async function hangUpRemoteCall(

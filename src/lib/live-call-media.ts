@@ -501,3 +501,7 @@ function iceGathered(connection: RTCPeerConnection, timeoutMs: number): Promise<
     connection.addEventListener("icegatheringstatechange", onState);
   });
 }
+
+export function liveLineHeldElsewhere(media: LiveMediaState, server: LiveCallState | null): boolean {
+  return Boolean(server && server.status !== "ended") && !isLiveCallRunning(media.phase);
+}

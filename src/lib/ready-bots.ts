@@ -322,7 +322,7 @@ export const READY_BOTS: ReadyBot[] = [
   },
 ];
 
-export const CLASSIC_ROLE_IDS = ["assistant", "inbox", "research", "coder", "community", "ops"] as const;
+export { CLASSIC_ROLE_IDS } from "./classic-role-ids";
 
 export function readyBot(id: string): ReadyBot | undefined {
   return READY_BOTS.find((bot) => bot.id === id);

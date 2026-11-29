@@ -7,11 +7,19 @@ import { useSimpleModePromptSeen } from "@/lib/simple-mode-prompt";
 import { welcomeFinishedThisLaunch, type WelcomeViewer } from "@/lib/onboarding";
 import { launchDialogShown, markLaunchDialog } from "@/lib/launch-dialogs";
 import { useUpdaterState } from "@/lib/updater";
-import { GrokMovePopup, reportGrokMovePopup, type GrokMovePopupAction } from "./GrokMovePopup";
+import { track } from "@/lib/analytics";
+import { readAdvancedMode } from "@/lib/interface-mode";
+import type { GrokMovePopupAction } from "./GrokMovePopup";
 import { GrokMoveDialog } from "./lazy-screens";
+import { lazyComponent } from "./lazy-component";
 import { useDesktopNotices, useOtherDialogOpen } from "./notice-dialogs";
-import { useMausBotWelcomeDue } from "./MausBotWelcome";
-import { reportSimpleModePrompt, SimpleModePrompt } from "./SimpleModePrompt";
+import { useMausBotWelcomeDue } from "./mausbot-welcome-due";
+
+const GrokMovePopup = lazyComponent(async () => (await import("./GrokMovePopup")).GrokMovePopup);
+const SimpleModePrompt = lazyComponent(async () => (await import("./SimpleModePrompt")).SimpleModePrompt);
+const reportGrokMovePopup = (action: GrokMovePopupAction | "shown") => track("grok_move_popup", { action });
+const reportSimpleModePrompt = (action: "shown" | "toggled" | "closed", advanced = readAdvancedMode()) =>
+  track("simple_mode_prompt", { action, mode: advanced ? "advanced" : "simple" });
 
 const FIRST_MESSAGES_MS = 6_000;
 export function AppNotices({ quiet = false, viewer = null }: { quiet?: boolean; viewer?: WelcomeViewer | null }) {

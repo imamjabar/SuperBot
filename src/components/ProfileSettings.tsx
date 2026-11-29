@@ -3,7 +3,7 @@ import { api, useStore, type ConfigStatus } from "@/state/store";
 import { t } from "@/lib/i18n";
 import { IMAGE_MAX_BYTES, imageAttachmentFromFile, isImageFile } from "@/lib/composer-attachments";
 import type { LocaleKey } from "@/locales";
-import { botAvatarUrlFromStoredPath } from "../../shared/bot-avatar";
+import { botAvatarUrlFromStoredPath } from "../../shared/bot-avatar-runtime";
 import { AboutMeSettings } from "./AboutMeSettings";
 import { profileInitials } from "./SidebarProfileMenu";
 import { User } from "lucide-react";

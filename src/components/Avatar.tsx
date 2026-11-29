@@ -11,12 +11,28 @@ import {
 import { cn } from "@/lib/cn";
 import { CHROME_EYES, CHROME_GRADIENT, MAUS_COLORS, type MausColor, type MausMotion, type MausState } from "@/lib/mascot";
 import { CursorAvatar, type CursorAvatarHandle } from "./CursorAvatar";
-import { avatarCropRadius, botAvatarProfile, clampAvatarFocus, clampAvatarZoom, mascotFaceInk, type BotAvatarCrop, type MascotFaceColor } from "../../shared/bot-avatar";
+import { avatarCropRadius, botAvatarProfile, clampAvatarFocus, clampAvatarZoom, mascotFaceInk, type BotAvatarCrop, type MascotFaceColor } from "../../shared/bot-avatar-runtime";
 import { MASCOT_BODIES, botMascotBody } from "../../shared/mascot-bodies";
-import { isHalloweenBody, type BotBodyId } from "../../shared/bot-body";
+import { isHalloweenBody, type BotBodyId } from "../../shared/bot-body-runtime";
+import type { HalloweenBodyId } from "../../shared/halloween-body-ids";
 import { useHalloweenDressed, wornBody } from "@/lib/halloween-dress";
-import { CarvedAvatar } from "./CarvedAvatar";
+import type { CarvedAvatar as CarvedAvatarComponent } from "./CarvedAvatar";
 import { steelBodyImage } from "@/lib/steel-body";
+
+type LoadedCarvedAvatar = typeof CarvedAvatarComponent;
+let carvedAvatarModule: LoadedCarvedAvatar | undefined;
+let carvedAvatarPromise: Promise<LoadedCarvedAvatar> | undefined;
+
+export function preloadCarvedAvatar(): Promise<LoadedCarvedAvatar> {
+  return (carvedAvatarPromise ??= import("./CarvedAvatar").then((mod) => {
+    carvedAvatarModule = mod.CarvedAvatar;
+    return mod.CarvedAvatar;
+  }));
+}
+
+if (typeof document !== "undefined" && document.documentElement?.dataset?.skin === "halloween") {
+  void preloadCarvedAvatar().catch(() => {});
+}
 
 export const EYE_SCALE = 1.12;
 export const MOUTH_WEIGHT = 11;
@@ -98,11 +114,45 @@ export type MausAvatarProps = {
   faceColor?: MascotFaceColor | null;
 };
 
+const LazyCarvedAvatar = forwardRef<
+  MausAvatarHandle,
+  {
+    body: HalloweenBodyId;
+    color: MausColor;
+    faceColor?: MascotFaceColor | null;
+    size?: number;
+    state?: MausState;
+    motion?: MausMotion;
+    motionKey?: number;
+    gaze?: { x?: number; y?: number };
+    trackPointer?: boolean;
+    animated?: boolean;
+    label?: string;
+  }
+>(function LazyCarvedAvatar(props, ref) {
+  const [Loaded, setLoaded] = useState<LoadedCarvedAvatar | undefined>(() => carvedAvatarModule);
+  useEffect(() => {
+    if (Loaded) return;
+    let live = true;
+    void preloadCarvedAvatar().then((component) => {
+      if (live) setLoaded(() => component);
+    }).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [Loaded]);
+  if (!Loaded) {
+    const dim = props.size ?? 44;
+    return <span className="inline-flex shrink-0" style={{ width: dim, height: dim }} aria-hidden />;
+  }
+  return <Loaded ref={ref} {...props} />;
+});
+
 function MausAvatarComponent(props: MausAvatarProps, ref: React.Ref<MausAvatarHandle>) {
   const { bodyId, color, size, state, motion, motionKey, gaze, trackPointer, animated, label } = props;
   if (isHalloweenBody(bodyId)) {
     return (
-      <CarvedAvatar
+      <LazyCarvedAvatar
         ref={ref}
         body={bodyId}
         color={color}

@@ -44,7 +44,8 @@ vi.mock("@/state/store", async (importOriginal) => {
 import { initialState } from "@/state/store";
 import { BOTS_SECTION_ID, CHANNELS_SECTION_ID, PINNED_SECTION_ID, userSectionId } from "@/lib/sidebar-layout";
 import { SIDEBAR_COLLAPSED_SECTIONS_KEY, SIDEBAR_DENSITY_KEY, SIDEBAR_SECTION_ORDER_KEY, SIDEBAR_WIDTH_KEY, SIMPLE_SIDEBAR_SECTION_ORDER_KEY, SIMPLE_SIDEBAR_WIDTH_KEY, setSidebarDensity } from "@/lib/sidebar-preferences";
-import { Sidebar, TeamMenuItems } from "./Sidebar";
+import { TeamMenuItems } from "./SidebarTeamMenu";
+import { Sidebar } from "./Sidebar";
 import { PinnedBotRoster } from "./PinnedCircleThreads";
 import { SidebarFooter } from "./SidebarFooter";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
@@ -67,7 +68,10 @@ type Props = { children?: ReactNode; className?: string; style?: Record<string, 
 function nodes(value: ReactNode): ReactElement<Props>[] {
   return Children.toArray(value).flatMap((child) => {
     if (!isValidElement<Props>(child)) return [];
-    return [child, ...nodes(child.props.children)];
+    const type = typeof child.type === "function" && "resolved" in child.type
+      ? ((child.type as { resolved: () => ReactElement<Props>["type"] | undefined }).resolved() ?? child.type)
+      : child.type;
+    return [type === child.type ? child : { ...child, type }, ...nodes(child.props.children)];
   });
 }
 function render(collapseToIcons = false) {

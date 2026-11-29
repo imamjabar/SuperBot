@@ -11,7 +11,7 @@ import {
   clampAvatarFocus,
   clampAvatarZoom,
   type BotAvatarCrop,
-} from "../../shared/bot-avatar";
+} from "../../shared/bot-avatar-runtime";
 import { BotAvatar } from "./Avatar";
 import { useBotEditor } from "./bot-settings/BotEditorContext";
 

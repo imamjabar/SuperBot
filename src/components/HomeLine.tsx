@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Cloud, Users } from "lucide-react";
 import { freeFallback } from "../../shared/ai-ranking";
-import { engineReady } from "@/components/EngineLibrary";
-import { ConnectAiDialog } from "@/components/onboarding/ConnectAi";
+import { engineReady } from "@/lib/engine-ready";
+import { lazyComponent } from "@/components/lazy-component";
+
+const ConnectAiDialog = lazyComponent(async () => (await import("@/components/onboarding/ConnectAi")).ConnectAiDialog);
 import { t } from "@/lib/i18n";
 import { setNotificationPlace } from "@/lib/notify";
 import { useStore } from "@/state/store";
@@ -21,8 +23,9 @@ function ConnectAiLink() {
   const { state } = useStore();
   const [open, setOpen] = useState(false);
   if (state.instances.some((instance) => engineReady(instance) && !freeFallback(instance))) return null;
+  const prefetch = () => { void ConnectAiDialog.preload().catch(() => {}); };
   return <>
-    <button type="button" data-home-line-ai className="underline underline-offset-2 hover:text-ink" onClick={() => setOpen(true)}>{t("onboarding.meet.connectAi")}</button>
+    <button type="button" data-home-line-ai className="underline underline-offset-2 hover:text-ink" onPointerEnter={prefetch} onFocus={prefetch} onClick={() => setOpen(true)}>{t("onboarding.meet.connectAi")}</button>
     {open && <ConnectAiDialog tested={null} onClose={() => setOpen(false)} />}
   </>;
 }

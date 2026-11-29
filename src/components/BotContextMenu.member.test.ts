@@ -14,7 +14,7 @@ vi.mock("@/state/store", async (importOriginal) => {
   return { ...original, useStore: () => ({ state: { ...original.initialState, bots: [chief, scout] }, dispatch: vi.fn() }) };
 });
 
-const { BotContextMenu } = await import("./Sidebar");
+const { BotContextMenu } = await import("./SidebarBotMenu");
 const base = { threadId: "thread", title: "", description: "", notifications: true, color: "green", unread: false, messages: [], modelSelection: { instanceId: "test", model: "test" } } as const;
 const scout = { ...base, id: "scout", name: "Scout", tasks: [{ threadId: "thread", title: "a" }, { threadId: "t2", title: "b" }] } as unknown as Bot;
 const chief = { ...base, id: "luna", name: "Luna", chiefOfStaff: true } as unknown as Bot;

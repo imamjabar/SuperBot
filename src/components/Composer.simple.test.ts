@@ -38,7 +38,7 @@ vi.mock("./CallView", () => ({ CallButton: (props: Record<string, unknown>) => {
   fixture.call = props;
   return null;
 } }));
-vi.mock("./GroupCallView", () => ({ GroupCallButton: (props: Record<string, unknown>) => {
+vi.mock("./GroupCallButton", () => ({ GroupCallButton: (props: Record<string, unknown>) => {
   fixture.groupCall = props;
   return null;
 } }));

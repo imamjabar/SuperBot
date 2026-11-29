@@ -5,7 +5,6 @@ import { Loader2, PhoneOff, X } from "lucide-react";
 
 import { currentCall, deferCallCleanup, endCall, useOnCall } from "@/lib/call";
 import { routeSpokenGroupMessage } from "@/lib/group-call";
-import { track } from "@/lib/analytics";
 import { normalizeState } from "@/lib/mascot";
 import { speaker } from "@/lib/tts";
 import { useSpeech } from "@/lib/tts/useSpeech";
@@ -13,43 +12,16 @@ import { pushToTalkKeys, usePushToTalk } from "@/lib/push-to-talk";
 import { useStore, type Bot, type Group, type Message } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { BotAvatar } from "./Avatar";
-import { CallTargetButton, type CallButtonPlacement } from "./CallView";
-import { useAdvancedMode } from "@/lib/interface-mode";
 import { speechBridge } from "@/lib/speech";
-import { useDesktopCapabilities } from "./DesktopCapabilities";
 import { isRoutineApproval, isSkillApproval, pendingApprovals, spokenApprovalPrompt } from "./PendingApproval";
+
+export { GroupCallButton, RoomHeaderCallButton } from "./GroupCallButton";
 
 const YES = /^(yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|allow|approve|approved|fine|please do)\b/i;
 const NO = /^(no|nope|don'?t|do not|stop|deny|denied|cancel|never|skip it)\b/i;
 const CALL_ENDPOINT_MS = 850;
 
 type Phase = "listening" | "sending" | "working" | "speaking";
-
-/** `fill` (Simple composer): a round button in that colour, with its glyph in `ink`. */
-export function GroupCallButton({ group, members, placement, fill, ink }: { group: Group; members: Bot[]; placement?: CallButtonPlacement; fill?: string; ink?: string }) {
-  const { capabilities, ready } = useDesktopCapabilities();
-  if (group.dm) return null;
-  if (ready && !capabilities.dictation.available) return null;
-  return (
-    <CallTargetButton
-      placement={placement}
-      fill={fill}
-      ink={ink}
-      targetId={group.id}
-      targetName={group.name}
-      voices={members.map((member) => member.voice)}
-      setupBotId={members.find((member) => !member.voice)?.id ?? members[0]?.id}
-      requireExplicitVoices
-      onStart={() => track("group_call_started", { memberCount: members.length })}
-    />
-  );
-}
-
-/** The room header's call button: in Simple mode the room calls from its composer instead. */
-export function RoomHeaderCallButton({ group, members }: { group: Group; members: Bot[] }) {
-  const advanced = useAdvancedMode();
-  return advanced ? <GroupCallButton group={group} members={members} /> : null;
-}
 
 export function GroupCallOverlay({ group, members }: { group: Group; members: Bot[] }) {
   const active = useOnCall() === group.id;

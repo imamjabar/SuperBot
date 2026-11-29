@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
 import { usePlaceLook } from "@/lib/place-look";
-import { PlaceMark } from "./PlacesRail";
+import { PlaceMark } from "./PlaceMark";
 
 type WorkspaceState = Awaited<ReturnType<NonNullable<NonNullable<typeof window.ogb>["workspaces"]>["state"]>>;
 

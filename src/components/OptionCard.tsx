@@ -6,20 +6,11 @@ import { t } from "@/lib/i18n";
 import { isPersistentQuestionCard, parseChoices } from "../../shared/ask-question";
 import { ASK_QUIET_BUTTON, AskCard, AskChoices, AskReply, AskSettledLine, returnFocusToComposer, settledAnswer } from "./AskCard";
 import { ExpandableText } from "./ExpandableText";
+import { isOnboardingCard, shouldHideOnboardingCard } from "@/lib/onboarding-card";
+
+export { isOnboardingCard, shouldHideOnboardingCard };
 
 const MAX_CHOICES = 6;
-
-export function isOnboardingCard(message: Message): boolean {
-  return message.kind === "options" && !!message.card && !message.card.requestId;
-}
-
-export function shouldHideOnboardingCard(message: Message, transcript: Message[]): boolean {
-  if (!isOnboardingCard(message) || !message.card) return false;
-  if (message.card.dismissed || message.card.answered) return true;
-  const index = transcript.findIndex((entry) => entry.id === message.id);
-  if (index < 0) return false;
-  return transcript.slice(index + 1).some((later) => later.role === "user" && later.kind === "text");
-}
 
 export function canDismissOptionCard(card: NonNullable<Message["card"]>): boolean {
   if (card.requestId && isPersistentQuestionCard(card)) return card.answered === "answer" && !card.dismissed;

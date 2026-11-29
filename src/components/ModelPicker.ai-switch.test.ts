@@ -23,7 +23,7 @@ vi.mock("@/state/store", async (importOriginal) => ({
   }),
 }));
 
-const { ModelPicker } = await import("./ModelPicker");
+const { ModelPicker } = await import("./ModelPickerImpl");
 const { resetAiSwitch, requestAiSwitch } = await import("@/lib/ai-switch");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

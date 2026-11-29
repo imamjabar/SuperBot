@@ -26,7 +26,8 @@ async function page(rail: ChromeRailBridge | undefined) {
   Object.assign(window, { ogb: rail ? { rail } : undefined });
   const { setLocale } = await import("@/lib/i18n");
   setLocale("en");
-  const { ChromeRailRow, ChromeRailToggle } = await import("./ChromeRailToggle");
+  const { ChromeRailToggle } = await import("./ChromeRailToggle");
+  const { ChromeRailRow } = await import("./ChromeRailRow");
   root = createRoot(host);
   await act(async () => {
     root!.render(createElement("div", null, createElement(ChromeRailToggle, { advanced: true, icons: false }),

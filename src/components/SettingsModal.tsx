@@ -29,7 +29,7 @@ import { LoginsSettings } from "./LoginsSettings";
 import { RemoteComputerSection } from "./RemoteComputerSection";
 import { ConnectedWorkspacesSettings } from "./ConnectedWorkspacesSettings";
 import { PlaceLookCard } from "./PlaceLookCard";
-import { ChromeRailRow } from "./ChromeRailToggle";
+import { ChromeRailRow } from "./ChromeRailRow";
 import { WindowFrameRow } from "./WindowFrameRow";
 import { OrganizationSettings } from "./OrganizationSettings";
 import { Card, SettingsGroup, SIMPLE_BUTTONS } from "./SettingsPrimitives";

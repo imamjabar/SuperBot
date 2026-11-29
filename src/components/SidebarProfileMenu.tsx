@@ -23,7 +23,8 @@ import {
 
 import { InitialsAvatar } from "./Avatar";
 import { DiscordIcon } from "./DiscordIcon";
-import { AboutDialog } from "./AboutDialog";
+import { lazyComponent } from "./lazy-component";
+const AboutDialog = lazyComponent(async () => (await import("./AboutDialog")).AboutDialog);
 import { PhoneAppDialog } from "./lazy-screens";
 import type { WorkspacePlace } from "./DesktopWorkspaceSwitcher";
 import { railShown, usePlaces } from "@/lib/places";

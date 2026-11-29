@@ -9,7 +9,7 @@ import { callConversation, type CallConversationEntry, type CallRecordLine } fro
 import { t } from "@/lib/i18n";
 import { activityStepLabel } from "@/lib/live-activity";
 import type { Message } from "@/state/store";
-import { approvalCardOutcome, toolLabel } from "./ApprovalCard";
+import { approvalCardOutcome, toolLabel } from "@/lib/approval-outcome";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { WorkingDots } from "./WorkingIndicator";
 

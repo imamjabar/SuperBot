@@ -46,7 +46,16 @@ const include = [
 export default defineConfig({
   plugins: [react(), tailwindcss(), railPage()],
   build: {
-    rollupOptions: { input: { index: page("./index.html"), rail: page("./rail.html") } },
+    rolldownOptions: {
+      input: { index: page("./index.html"), rail: page("./rail.html") },
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "icons", test: /node_modules[\\/].*lucide-react/, minShareCount: 2 },
+          ],
+        },
+      },
+    },
   },
   define: {
     __APP_VERSION__: JSON.stringify(version),
@@ -56,7 +65,7 @@ export default defineConfig({
     include,
     // OMB_VITEST_E2E=host (CI's Windows and macOS shards) leaves the e2e files that run on Linux only.
     exclude: [...configDefaults.exclude, ...(hostE2eOnly() ? portableE2eFiles(root, include) : [])],
-    setupFiles: ["server/testing/setup.ts", "src/testing/all-locales.ts"],
+    setupFiles: ["server/testing/setup.ts", "src/testing/all-locales.ts", "src/testing/preload-lazy.ts"],
     // One file at a time by default: the suite spawns fake provider CLIs and real
     // harness servers, which a laptop feels. CI sets its runner's count (scripts/ci-scope.mjs).
     fileParallelism: workers > 1,

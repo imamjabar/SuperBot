@@ -2,7 +2,9 @@ import { useId, useState } from "react";
 import { ArrowUpRight, ChartNoAxesCombined, ChevronRight, Table2 } from "lucide-react";
 import { useStore, type Message } from "@/state/store";
 import { t } from "@/lib/i18n";
-import { InlineDataChart } from "./data/InlineDataChart";
+import { lazyComponent } from "./lazy-component";
+
+const InlineDataChart = lazyComponent(async () => (await import("./data/InlineDataChart")).InlineDataChart);
 
 export function DataResultChip({ message }: { message: Message }) {
   const { state, dispatch } = useStore();

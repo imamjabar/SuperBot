@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { ZoomIn } from "lucide-react";
 
-import { AttachmentPreviewDialog, type MessageAttachmentContext, type PreviewImage } from "@/components/AttachmentPreview";
+import type { MessageAttachmentContext, PreviewImage } from "@/lib/local-file-save";
+import { lazyComponent } from "./lazy-component";
+const AttachmentPreviewDialog = lazyComponent(async () => (await import("./AttachmentPreviewDialog")).AttachmentPreviewDialog);
 import { t } from "@/lib/i18n";
 import type { Message } from "@/state/store";
 
