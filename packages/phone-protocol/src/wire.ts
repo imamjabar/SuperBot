@@ -32,7 +32,7 @@ import type { NotificationLogEntry } from "./notification.ts";
 import type { Routine, RoutineRun } from "./routines.ts";
 import type { WebhookAttempt, WebhookTrigger } from "./webhooks.ts";
 import type { PublishedPageCard } from "./published-page.ts";
-import type { InboxItem, InboxTask } from "./inbox.ts";
+import type { InboxItem, InboxTask } from "./inbox.ts"; import type { TaskBrief } from "./task-brief.ts"; import type { McpToolHintCardField } from "./mcp-tool-hints.ts";
 import type { LiveCallRecord, LiveCallState } from "./live-call-wire.ts";
 import type { ForkOrigin, TaskClosedBy, TaskOpenedBy } from "./task-provenance.ts"; import type { RoomThreadCloser } from "./room-threads.ts";
 import type { CompanionEndpointsSnapshot } from "./responses.ts";
@@ -40,7 +40,7 @@ import type { CompanionEndpointsSnapshot } from "./responses.ts";
 export const SHARED_CHAT_TITLE = "Shared chat";
 
 export type { LiveCallRecord, LiveCallState, LiveCallStatus, LiveClient, LiveElevenLabsSession, LiveElevenLabsTransport, LiveEndReason, LiveFishRelayCommand, LiveFishRelayEvent, LiveFishSessionToken, LiveFishTransport, LiveGeminiSession, LiveGeminiTransport, LiveKeySource, LiveProvider, LiveSettings, LiveSpokenLine } from "./live-call-wire.ts";
-export type { ForkOrigin, TaskClosedBy, TaskOpenedBy } from "./task-provenance.ts";
+export type { ForkOrigin, TaskClosedBy, TaskOpenedBy } from "./task-provenance.ts"; export type { TaskBrief, TaskStep, TaskUpdate } from "./task-brief.ts";
 export type { AuthPairResponse, AuthSessionResponse, BotCreateResponse, BotsResponse, BotUpdateResponse, CompanionE2EDescriptor, CompanionEndpointsSnapshot, InstancesResponse, LoopbackSessionResponse, PairedDevice, PairedSession, PairRequest, PairResponse, RoomCreateResponse, RoomTaskCreateResponse, RoomTaskUpdateResponse, RoomUpdateResponse, SearchHit, SearchResponse, SignedInSessionResponse, TaskResponse, WireComputerControl, WireInstance, WireMessagePage, WireModelOption } from "./responses.ts";
 
 /** Reasoning-effort levels, ascending: a union of what any engine accepts;
@@ -133,7 +133,8 @@ export interface WireTask extends InboxTask, HandoffStatusField {
   /** Detached routine execution, reachable through its visible results card. */ routineRunId?: string;
   /** Work from outside (a webhook, an app's event) reached this conversation: what it starts or runs stays confined, for good. */ outside?: true;
   /** An outside caller opened this thread through the bot's API, so only it may continue it; such a thread is outside too. */ botApi?: true; /** Opened with a key its owner marked as acting for them: at the bot's own level, not outside, while that key still does (server/bot-api-host.ts). */ botApiAsOwner?: true;
-  /** Set when a bot, not a person, opened this thread. */ openedBy?: TaskOpenedBy;
+  /** Set when a bot, not a person, opened this thread. */ openedBy?: TaskOpenedBy; /** This thread is a task, separate from the bot's main chat. */ task?: true;
+  /** Epoch ms when this task was resolved; absent = Working. */ resolvedAt?: number; /** Set alongside resolvedAt and cleared with it. */ resolvedBy?: "person" | "bot"; /** What this task is for and how far it has got, written by its bot. */ brief?: TaskBrief;
   /** On a team's server: one person's conversation, seen by them alone (never by another member or an admin). */
   private?: true;
   /** On a team's server: a private conversation its person shared, never private again. `sharedWith`: shared with one person,
@@ -434,10 +435,11 @@ export type CardAnswerer = (
 
 /** Opens every compaction summary written without a model (recent excerpts only); the chat labels stored records by it. */
 export const EXCERPT_SUMMARY_HEADER = "Historical excerpts in chronological order; newer corrections override older requests. These excerpts may omit earlier details.";
-
+/** How a piece of work's result reached the chat that asked for it: `delivered` only when the work completed and its result is in the row;
+ * `interrupted` when the person stopped it or a restart cut it; `failed` otherwise. */ export type MainChatDelivery = "delivered" | "failed" | "interrupted";
 /** One transcript line, serialized as stored. */
 export interface WireMessage extends ServerTextLine, HelperIntroField, SetupCardFields, WaitLineField, CheckBackLineField, HandoffStatusField, BugReportField {
-  roomRequest?: { id: string; phase: "request" | "result" };
+  roomRequest?: { id: string; phase: "request" | "result"; delivery?: MainChatDelivery };
   id: string;
   role: "bot" | "user";
   kind: "text" | "options" | "activity" | "screen" | "connector" | "secret" | "signin" | "routine.run" | "goal.run" | "burst" | "digest" | "compaction" | "call" | "widget" | "app";
@@ -465,8 +467,8 @@ export interface WireMessage extends ServerTextLine, HelperIntroField, SetupCard
    * bots' work) rather than the bot: replayed to the bot only as labelled
    * data, never as its own words, and never edited by a bot. */
   serverCard?: true;
-  /** A setup suggestion the device renders in its own words (server/host/helper-suggestion.ts); `text` is the English. */
-  setupSuggestion?: { kind: "helperKey"; answer?: "notNow" };
+  /** A setup suggestion the device renders in its own words (server/host/helper-suggestion.ts, server/host/email-check.ts). */
+  setupSuggestion?: { kind: "helperKey"; answer?: "notNow" } | { kind: "emailCheck"; answer?: "enabled" | "notNow" };
   /** A setting's own control, drawn in chat by a device that has it (app_settings show_card); `text` is the English for
    * every other client. */
   settingsCard?: import("./app-settings.ts").SettingsCardData;
@@ -632,7 +634,7 @@ export function nextOpenThread<T extends OpenThreadCandidate>(tasks: readonly T[
   return [listed, open, own].map((candidates) => orderedThreadList(candidates)[0]).find((task) => task !== undefined);
 }
 
-export interface OptionCardData extends WaitCardField, ComputerAskField, AccessRequestCardField, OutsideWriteCardField, AppSettingCardField {
+export interface OptionCardData extends WaitCardField, ComputerAskField, AccessRequestCardField, OutsideWriteCardField, AppSettingCardField, McpToolHintCardField {
   /** The harness asks the owner to let this line of theirs use the lent computer (server/host/lending-lifts.ts). */ lendingLift?: { requestMessageId: string; memoryToken?: string; outside?: true; botOpened?: true; allowedAt?: number };
   /** calls: one per outbound call the card covers, in subtitle order. */
   outboundRequest?: { tool: string; app: string | null; calls?: Array<{ app: string | null; label: string }> };
