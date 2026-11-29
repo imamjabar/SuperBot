@@ -130,7 +130,7 @@ function landOn(page: HTMLElement | null, request: KeyFocusRequest, section: Key
 /** `bare`: inside AI's Other services, every section is a fold row in one card; `exclude`: sections listed elsewhere
  * (AI providers are AI's own Providers list), unless a search or a link asks for a key in one; `sections`: show only
  * these (Simple Settings → AI's Other keys). */
-export function KeysPage({ bare = false, exclude = [], sections: allowedSections }: { bare?: boolean; exclude?: KeySectionId[]; sections?: readonly KeySectionId[] } = {}) {
+export function KeysPage({ bare = false, exclude = [], sections: allowedSections }: { bare?: boolean; exclude?: KeySectionId[]; sections?: readonly KeySectionId[] }) {
   const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
   const [query, setQuery] = useState("");
   const allowed = (id: KeySectionId) => !allowedSections || allowedSections.includes(id);
