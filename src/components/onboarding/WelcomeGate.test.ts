@@ -130,11 +130,11 @@ describe("who gets the welcome flow", () => {
   });
 
   it("adds nothing for a member of a server, such as the owner's own paired browser", () => {
-    const { tree, html } = gate({ canSave: false });
+    const { tree, html } = gate({ hosted: false, canSave: false });
     expect(tree).toBeNull();
     expect(html).toBe("");
     store.state = { ...store.state, welcomeOpen: true };
-    const replay = gate({ canSave: false }).tree!;
+    const replay = gate({ hosted: false, canSave: false }).tree!;
     expect(replay.type).toBe(WelcomeFlow);
     expect(replay.props).toMatchObject({ replay: true });
   });
@@ -142,7 +142,7 @@ describe("who gets the welcome flow", () => {
   it("shows nothing to a remote client member or while a browser's session is unknown", () => {
     expect(gate(null).tree).toBeNull();
     vi.stubGlobal("window", { ogb: { remoteClient: { active: true } } });
-    expect(gate({ canSave: false }).tree).toBeNull();
+    expect(gate({ hosted: false, canSave: false }).tree).toBeNull();
     expect(gate(LOCAL_VIEWER).tree).toBeNull();
   });
 

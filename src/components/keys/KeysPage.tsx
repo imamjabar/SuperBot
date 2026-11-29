@@ -5,7 +5,6 @@ import { type ConfigStatus } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { scrollParent, scrollWithin } from "@/lib/scroll-within";
 import { t } from "@/lib/i18n";
-import { BoatOfferPanel } from "../BoatOffer";
 import { LiveProviderSettings } from "../LiveProviderSettings";
 import { VoiceEveryReplySetting } from "../VoiceEveryReplySetting";
 import { VoiceHearingSetting } from "../VoiceHearingSetting";
@@ -32,7 +31,6 @@ const PANELS: Partial<Record<KeyId, (visible: boolean) => ReactNode>> = {
 const EXTRAS: Partial<Record<KeyId, () => ReactNode>> = {
   anthropic: () => <AnthropicEveryClaudeBot />,
   openaiCompat: () => <><OpenAiCompatUrl /><BuiltInReplyWait /><OtherOpenAiCompatServers /></>,
-  box: () => <BoatOfferPanel />,
   liveKey: () => <LiveProviderSettings />,
 };
 
@@ -130,12 +128,14 @@ function landOn(page: HTMLElement | null, request: KeyFocusRequest, section: Key
 }
 
 /** `bare`: inside AI's Other services, every section is a fold row in one card; `exclude`: sections listed elsewhere
- * (AI providers are AI's own Providers list), unless a search or a link asks for a key in one. */
-export function KeysPage({ bare = false, exclude = [] }: { bare?: boolean; exclude?: KeySectionId[] } = {}) {
+ * (AI providers are AI's own Providers list), unless a search or a link asks for a key in one; `sections`: show only
+ * these (Simple Settings → AI's Other keys). */
+export function KeysPage({ bare = false, exclude = [], sections: allowedSections }: { bare?: boolean; exclude?: KeySectionId[]; sections?: readonly KeySectionId[] } = {}) {
   const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
   const [query, setQuery] = useState("");
+  const allowed = (id: KeySectionId) => !allowedSections || allowedSections.includes(id);
   const [open, setOpen] = useState<ReadonlySet<KeySectionId>>(() => new Set(
-    KEY_SECTIONS.filter((section) => section.id === "ai" || KEY_CATALOG.some((entry) => entry.section === section.id && connected(entry, state.config)))
+    KEY_SECTIONS.filter((section) => allowed(section.id) && (section.id === "ai" || KEY_CATALOG.some((entry) => entry.section === section.id && connected(entry, state.config))))
       .map((section) => section.id),
   ));
   const pageRef = useRef<HTMLDivElement>(null);
@@ -144,7 +144,8 @@ export function KeysPage({ bare = false, exclude = [] }: { bare?: boolean; exclu
 
   useEffect(() => {
     if (!focus) return;
-    const section = KEY_CATALOG.find((entry) => entry.id === focus.row)?.section ?? "ai";
+    const section = KEY_CATALOG.find((entry) => entry.id === focus.row)?.section ?? allowedSections?.[0] ?? "ai";
+    if (!allowed(section)) return;
     setQuery("");
     setOpen((current) => current.has(section) ? current : new Set([...current, section]));
     let frame = 0;
@@ -155,11 +156,11 @@ export function KeysPage({ bare = false, exclude = [] }: { bare?: boolean; exclu
     };
     frame = window.requestAnimationFrame(attempt);
     return () => window.cancelAnimationFrame(frame);
-  }, [focus]);
+  }, [focus, allowedSections]);
 
-  const rows = KEY_CATALOG.filter((entry) => keyMatches(entry, q, state.config) && !keyHidden(entry.id, state.config));
+  const rows = KEY_CATALOG.filter((entry) => allowed(entry.section) && keyMatches(entry, q, state.config) && !keyHidden(entry.id, state.config));
   const asked = focus ? KEY_CATALOG.find((entry) => entry.id === focus.row)?.section : undefined;
-  const sections = KEY_SECTIONS.filter((section) => !exclude.includes(section.id) || section.id === asked).flatMap((section) => {
+  const sections = KEY_SECTIONS.filter((section) => allowed(section.id) && (!exclude.includes(section.id) || section.id === asked)).flatMap((section) => {
     const own = rows.filter((entry) => entry.section === section.id);
     return own.length > 0 ? [{ id: section.id, rows: own }] : [];
   });
