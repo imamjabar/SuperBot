@@ -12,6 +12,7 @@ allowBuilds:
   esbuild: true # postinstall validates the platform binary
   electron-winstaller: false # unused — Windows builds ship NSIS
   core-js: false # postinstall only prints a funding banner
+  protobufjs: false # onnxruntime-web's dependency; its postinstall only checks the versions of its optional CLI tools
 # Transitive packages whose parents still allow a release with a published advisory: mermaid allows an older dompurify,
 # ajv an older fast-uri, rehype-katex and micromark-extension-math an older katex, electron-builder an older minimatch.
 # Force the patched releases.
