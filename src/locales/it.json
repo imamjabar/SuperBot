@@ -3362,7 +3362,6 @@
   "settings.profiles.builtIn": "Integrato",
   "settings.profiles.myChrome": "Il mio Chrome",
   "settings.profiles.myChromeHint": "I bot su questo profilo agiscono nel tuo Chrome vero, connessi come te, con i tuoi cookie e le tue schede aperte. Usalo per i siti che rifiutano il browser integrato, come l'accesso con Google. Per connetterti, apri chrome://inspect/#remote-debugging in Chrome e attiva il debug remoto; Chrome ti chiede di consentire la connessione. Entra ed esci dai siti in Chrome stesso.",
-  "settings.profiles.myChromeUnavailable": "Il mio Chrome è per l'app desktop, dove i bot girano sul tuo computer. Altrove, come il Cloud, non c'è un tuo Chrome da usare, quindi ogni profilo usa il browser integrato.",
   "settings.sites.title": "Siti con accesso effettuato",
   "logins.site": "Indirizzo della pagina di accesso",
   "logins.sitePlaceholder": "account.example.com",

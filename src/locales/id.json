@@ -3437,7 +3437,7 @@
   "settings.profiles.builtIn": "Bawaan",
   "settings.profiles.myChrome": "Chrome Saya",
   "settings.profiles.myChromeHint": "Bot pada profil ini beroperasi di dalam Chrome asli kamu, masuk sebagai kamu, dengan cookie dan tab terbuka kamu. Gunakan ini untuk situs yang menolak browser bawaan, seperti proses masuk Google. Untuk menghubungkan, buka chrome://inspect/#remote-debugging di Chrome dan aktifkan remote debugging; Chrome akan meminta kamu mengizinkan koneksi tersebut. Masuk dan keluar dari situs di Chrome itu sendiri.",
-  "settings.profiles.myChromeUnavailable": "Chrome Saya ditujukan untuk aplikasi desktop, tempat bot berjalan di komputer kamu sendiri. Di tempat lain, seperti Cloud, tidak ada Chrome milikmu yang dapat digunakan, sehingga setiap profil menggunakan browser bawaan.",
+  "settings.profiles.myChromeUnavailable": "Chrome Saya hanya untuk aplikasi desktop, tempat bot berjalan di komputer kamu sendiri. Di tempat lain tidak ada Chrome milikmu yang bisa dipakai, jadi setiap profil memakai browser bawaan.",
   "settings.profiles.myChromeLent": "Ini adalah Chrome di {name}, {device} kamu. Fitur ini bekerja selama {device} tersebut menyala dengan aplikasi desktop terbuka, dalam percakapan yang kamu mulai sendiri.",
   "settings.profiles.myChromeLentOffline": "{name} sedang offline saat ini.",
   "settings.profiles.myChromeShare": "Untuk menggunakan Chrome Saya, buka aplikasi desktop di Mac atau PC yang memilikinya: perangkat itu akan membagikan Chrome-nya secara otomatis selama menyala. Sebelum itu, bot dengan profil Chrome Saya tidak dapat menjelajah; beralih ke profil Bawaan juga bisa digunakan.",

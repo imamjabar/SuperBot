@@ -2457,7 +2457,6 @@
   "settings.profiles.builtIn": "Встроенный",
   "settings.profiles.myChrome": "Мой Chrome",
   "settings.profiles.myChromeHint": "Боты с этим профилем работают внутри вашего настоящего Chrome, как вы, с вашими cookie и вашими открытыми вкладками. Используйте его для сайтов, которые не пускают встроенный браузер, например для входа в Google. Для подключения откройте в Chrome chrome://inspect/#remote-debugging и включите удалённую отладку; Chrome попросит разрешить подключение. Вход и выход на сайтах выполняйте в самом Chrome.",
-  "settings.profiles.myChromeUnavailable": "«Мой Chrome» доступен только в настольном приложении, где боты работают на вашем компьютере. В остальных местах, например в облаке, вашего Chrome нет, поэтому во всех профилях используется встроенный браузер.",
   "settings.sites.title": "Сайты со входом",
   "logins.site": "Адрес страницы входа",
   "logins.sitePlaceholder": "accounts.example.com",
