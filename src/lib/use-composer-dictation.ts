@@ -81,8 +81,8 @@ export function useComposerDictation({ draftId, text, onText }: {
     }
     setSpeechError(null);
     setLiveTranscript("");
-    const hasLevel = "getLevel" in bridge && typeof bridge.getLevel === "function";
-    setLevelSource(hasLevel ? { read: () => bridge.getLevel() } : null);
+    const getLevel = "getLevel" in bridge && typeof bridge.getLevel === "function" ? bridge.getLevel as () => number : null;
+    setLevelSource(getLevel ? { read: () => getLevel.call(bridge) } : null);
     const base = session.current.base;
     let lastText = base;
     let active = true;

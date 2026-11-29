@@ -112,7 +112,7 @@ describe("DictationBar", () => {
     const raf = vi.fn(() => 1);
     vi.stubGlobal("requestAnimationFrame", raf);
 
-    renderBar({ readLevel: () => 0.5 });
+    act(() => { renderBar({ readLevel: () => 0.5 }); });
 
     expect(raf).not.toHaveBeenCalled();
     const waveform = container.querySelector("[data-dictation-waveform]");
