@@ -1746,6 +1746,8 @@
   "composer.dictation.failed": "Диктовка не запустилась. Попробуйте снова.",
   "composer.dictation.unavailable": "Диктовка недоступна в этой сборке.",
   "composer.dictation.browserPermission": "Разрешите этому сайту доступ к микрофону в браузере и попробуйте ещё раз.",
+  "composer.dictation.noService": "В этом браузере нет службы распознавания речи. Используйте Chrome, Edge или Safari либо дважды нажмите fn для диктовки Mac.",
+  "composer.dictation.failedCode": "Не удалось начать диктовку ({code}). Попробуйте ещё раз.",
   "composer.dictation.start": "Начать диктовку",
   "composer.dictation.stop": "Остановить диктовку",
   "composer.dictation.stopHint": "Остановить диктовку (Esc)",

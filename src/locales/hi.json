@@ -697,6 +697,8 @@
   "composer.dictation.macOnly": "फ़िलहाल श्रुतलेख सिर्फ़ macOS पर उपलब्ध है।",
   "composer.dictation.unavailable": "इस बिल्ड में श्रुतलेख उपलब्ध नहीं है।",
   "composer.dictation.browserPermission": "अपने ब्राउज़र में इस साइट के लिए माइक्रोफ़ोन की अनुमति दें, फिर दोबारा कोशिश करें।",
+  "composer.dictation.noService": "इस ब्राउज़र में वॉइस सेवा नहीं है। Chrome, Edge या Safari इस्तेमाल करें, या Mac डिक्टेशन के लिए fn दो बार दबाएँ।",
+  "composer.dictation.failedCode": "डिक्टेशन शुरू नहीं हो सका ({code})। फिर से कोशिश करें।",
   "composer.dictation.start": "श्रुतलेख शुरू करें",
   "composer.dictation.stop": "श्रुतलेख रोकें",
   "composer.dictation.stopHint": "श्रुतलेख रोकें (Esc)",

@@ -1691,6 +1691,8 @@
   "composer.dictation.failed": "La dettatura non è partita. Riprova.",
   "composer.dictation.unavailable": "La dettatura non è disponibile in questa versione.",
   "composer.dictation.browserPermission": "Consenti l'accesso al microfono per questo sito nel browser, poi riprova.",
+  "composer.dictation.noService": "Questo browser non ha un servizio vocale. Usa Chrome, Edge o Safari, oppure premi due volte fn per la dettatura del Mac.",
+  "composer.dictation.failedCode": "Impossibile avviare la dettatura ({code}). Riprova.",
   "composer.dictation.start": "Avvia la dettatura",
   "composer.dictation.stop": "Interrompi la dettatura",
   "composer.dictation.stopHint": "Interrompi la dettatura (Esc)",

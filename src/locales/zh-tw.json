@@ -1318,6 +1318,8 @@
   "composer.dictation.failed": "無法開始語音輸入，請再試一次。",
   "composer.dictation.unavailable": "此版本不支援語音輸入。",
   "composer.dictation.browserPermission": "請在瀏覽器中允許此網站使用麥克風，然後再試一次。",
+  "composer.dictation.noService": "此瀏覽器沒有語音服務。請使用 Chrome、Edge 或 Safari，或按兩下 fn 使用 Mac 聽寫。",
+  "composer.dictation.failedCode": "無法開始聽寫（{code}）。請再試一次。",
   "composer.dictation.start": "開始語音輸入",
   "composer.dictation.stop": "停止語音輸入",
   "composer.dictation.stopHint": "停止語音輸入（Esc）",

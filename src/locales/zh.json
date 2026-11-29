@@ -1956,6 +1956,8 @@
   "composer.dictation.failed": "听写无法启动，请重试。",
   "composer.dictation.unavailable": "此版本不支持听写。",
   "composer.dictation.browserPermission": "请在浏览器中允许此网站使用麦克风，然后再试一次。",
+  "composer.dictation.noService": "此浏览器没有语音服务。请使用 Chrome、Edge 或 Safari，或按两下 fn 使用 Mac 听写。",
+  "composer.dictation.failedCode": "无法开始听写（{code}）。请重试。",
   "composer.dictation.start": "开始听写",
   "composer.dictation.stop": "停止听写",
   "composer.dictation.stopHint": "停止听写（Esc）",

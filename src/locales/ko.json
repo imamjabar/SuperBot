@@ -1880,6 +1880,8 @@
   "composer.dictation.failed": "받아쓰기를 시작하지 못했어요. 다시 시도하세요.",
   "composer.dictation.unavailable": "이 빌드에서는 받아쓰기를 쓸 수 없어요.",
   "composer.dictation.browserPermission": "브라우저에서 이 사이트의 마이크 접근을 허용한 뒤 다시 시도하세요.",
+  "composer.dictation.noService": "이 브라우저에는 음성 서비스가 없습니다. Chrome, Edge 또는 Safari를 쓰거나 fn을 두 번 눌러 Mac 받아쓰기를 사용하세요.",
+  "composer.dictation.failedCode": "받아쓰기를 시작할 수 없습니다({code}). 다시 시도하세요.",
   "composer.dictation.start": "받아쓰기 시작",
   "composer.dictation.stop": "받아쓰기 중지",
   "composer.dictation.stopHint": "받아쓰기 중지(Esc)",

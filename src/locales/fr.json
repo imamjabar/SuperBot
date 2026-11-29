@@ -697,6 +697,8 @@
   "composer.dictation.macOnly": "La dictée n'est disponible que sur macOS pour l'instant.",
   "composer.dictation.unavailable": "La dictée n'est pas disponible dans cette version.",
   "composer.dictation.browserPermission": "Autorisez l'accès au micro pour ce site dans votre navigateur, puis réessayez.",
+  "composer.dictation.noService": "Ce navigateur n'a pas de service vocal. Utilisez Chrome, Edge ou Safari, ou appuyez deux fois sur fn pour la dictée du Mac.",
+  "composer.dictation.failedCode": "La dictée n'a pas pu démarrer ({code}). Réessayez.",
   "composer.dictation.start": "Démarrer la dictée",
   "composer.dictation.stop": "Arrêter la dictée",
   "composer.dictation.stopHint": "Arrêter la dictée (Échap)",

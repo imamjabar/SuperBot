@@ -2071,6 +2071,8 @@
   "composer.dictation.failed": "Dictation couldn't start. Try again.",
   "composer.dictation.unavailable": "Dictation isn't available in this build.",
   "composer.dictation.browserPermission": "Allow microphone access for this site in your browser, then try again.",
+  "composer.dictation.noService": "This browser has no speech service. Use Chrome, Edge or Safari, or press fn twice for Mac dictation.",
+  "composer.dictation.failedCode": "Dictation couldn't start ({code}). Try again.",
   "composer.dictation.start": "Start dictation",
   "composer.dictation.stop": "Stop dictation",
   "composer.dictation.stopHint": "Stop dictation (Esc)",

@@ -1566,6 +1566,8 @@
   "composer.dictation.failed": "Dikte başlatılamadı. Tekrar deneyin.",
   "composer.dictation.unavailable": "Dikte bu derlemede kullanılamıyor.",
   "composer.dictation.browserPermission": "Tarayıcında bu site için mikrofon erişimine izin ver, sonra tekrar dene.",
+  "composer.dictation.noService": "Bu tarayıcıda konuşma hizmeti yok. Chrome, Edge veya Safari kullan ya da Mac dikte için fn tuşuna iki kez bas.",
+  "composer.dictation.failedCode": "Dikte başlatılamadı ({code}). Tekrar dene.",
   "composer.dictation.start": "Dikteyi başlat",
   "composer.dictation.stop": "Dikteyi durdur",
   "composer.dictation.stopHint": "Dikteyi durdur (Esc)",
