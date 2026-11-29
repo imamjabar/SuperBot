@@ -2,8 +2,14 @@ import { Globe } from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
-import type { RoutineCheck, RoutineProbeConfig, RoutineProbeKind } from "@/lib/routines";
 import { Select } from "../Select";
+
+export type RoutineProbeKind = "page" | "feed" | "price";
+export type RoutineCheck = "calendar" | "mail" | "runs" | "github" | RoutineProbeKind;
+export interface RoutineProbeConfig {
+  url: string;
+  selector?: string;
+}
 
 const PROBE_KINDS: readonly RoutineProbeKind[] = ["page", "feed", "price"];
 

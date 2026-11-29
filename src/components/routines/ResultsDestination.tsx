@@ -23,12 +23,6 @@ export function resultsOfPlace(place: RoutinePlace, botId: string | undefined): 
   return shown && shown.private !== true && !shown.routineRunId ? bot!.mainThreadId ?? null : RESULTS_JUST_ME;
 }
 
-/** Whether a routine reporting here is the person's alone: their own SuperBot's, "Just me", or one of their private chats. */
-function onlyMine(bot: Bot, value: string | null | undefined, madeIn?: string): boolean {
-  const own = (threadId: string | null | undefined) => typeof threadId === "string" && Boolean(bot.tasks?.some((task) => task.threadId === threadId && task.private === true));
-  return Boolean(bot.defaultBot?.person) || value === RESULTS_JUST_ME || own(value) || own(madeIn);
-}
-
 /** On a team's Cloud, always in view in a routine's form: who will see the routine and what it reports, in the words
  * of the label by the message box. `madeIn`: the chat an existing routine was made in. */
 export function RoutineAudience(_props: { team?: { name: string } | null; bot?: Bot; value: string | null | undefined; madeIn?: string }) {

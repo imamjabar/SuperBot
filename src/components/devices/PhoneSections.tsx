@@ -66,7 +66,7 @@ export function OtherPlacesSection({ devices }: { devices: readonly Device[] }) 
 
 /** What a Cloud's or server's Phones and tablets says before its rows: a team member's own phone card, or why this
  * session or place makes no codes. */
-export function ServerPhoneNotes({ session, pairingCodes, team, teamBlocked }: {
+export function ServerPhoneNotes({ session, pairingCodes, team, teamBlocked: _teamBlocked }: {
   session: SessionState | null; pairingCodes: boolean | null; team: string | null; teamBlocked: string | null;
 }) {
   if (team && session?.kind === "session" && session.team) return null;
