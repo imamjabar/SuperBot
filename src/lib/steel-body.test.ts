@@ -4,8 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { CursorAvatar } from "@/components/CursorAvatar";
 import { MASCOT_BODIES } from "../../shared/mascot-bodies";
-import { steelBodyImage } from "./steel-body";
-type SteelImage = Parameters<typeof steelBodyImage>[3][number];
+import { steelBodyImage, type SteelImage } from "./steel-body";
 
 const images: SteelImage[] = [40, 56, 88, 128, 192, 256].map((px) => ({ body: "cursor", px, url: `/steel/cursor-${px}.webp` }));
 
