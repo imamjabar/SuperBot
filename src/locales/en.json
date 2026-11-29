@@ -12214,5 +12214,7 @@
   "cloudAdd.signInStep3Trial": "Connect this app, then start your free trial.",
   "cloudSend.move.homeAgain": "My Cloud has ended, so your bots are back on this computer. What you did on My Cloud is on its way back too.",
   "cloudSend.move.copy": "Moving your bots to My Cloud…",
-  "roomCard.priceTrial.one": "{price} a month once your trial ends."
+  "roomCard.priceTrial.one": "{price} a month once your trial ends.",
+  "policy.teamRemoteBlocked": "Managed by {organization}: opening this Cloud on a phone is turned off. Ask a team admin.",
+  "cloudSend.move.copyChats": "Moving your bots to My Cloud… {done} of {total} chats"
 }
