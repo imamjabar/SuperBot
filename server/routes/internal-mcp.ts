@@ -12,7 +12,7 @@ import { holdsVaultPointer } from "../vault/mcp-keys.ts";
 import type { BotKept, BotMcpServerAdd } from "../mcp-bot-servers.ts";
 import { BOT_STRIPPED_KEYS, botChangeLines, botListing, botMayChange, botServerTarget, isSecretRef, mcpOwner, mergeBotUpdate } from "../mcp-bot-rules.ts";
 import { nameList } from "../mcp-health.ts";
-import type { McpAuthState, McpOAuthManager } from "../mcp-oauth.ts";
+import type { McpAuthState } from "../mcp-oauth.ts";
 import type { McpProbeResult } from "../mcp-probe.ts";
 import { publicMcpUrl, type HostLookup } from "../mcp-public-url.ts";
 import { isRemoteMcpServer, parseMcpServerMutation, parseStoredMcpServer, type StoredMcpServer, type StoredRemoteMcpServer, type StoredStdioMcpServer } from "../mcp-registry.ts";
@@ -26,7 +26,6 @@ type McpAction = (typeof ACTIONS)[number];
 const MAX_TOOL_NAMES = 100;
 
 const OWNER_ONLY = "MCP servers are managed by the owner.";
-const ASK_ADMIN = "Ask a workspace admin to add it.";
 
 /** When a change reaches the bot's tools: a turn's servers are fixed when it starts, and the person's answer to a card
  * resumes the bot with a new turn that already has them. */
@@ -48,21 +47,16 @@ export interface InternalMcpDeps {
   fullAccess(): boolean;
   /** Refuses every action, list included. */
   guestDriven(): boolean;
-  /** True off a Team Cloud; on one, the person this turn acts for is an owner or admin. */
-  teamAdmin(): boolean;
   /** The bot's tool selection reaches this server; never widened here. */
   canUse(name: string): boolean;
   config: McpConfig;
   cfg(): AppConfig;
-  personal(): string[];
   authState(name: string, url: string): McpAuthState;
   managedBy(name: string, server: StoredMcpServer): string | undefined;
   policyRefusal(name: string, server: StoredMcpServer): string | undefined;
   /** A team that uses only the servers its admins add: no server is added from a chat, whoever asks. */
   addRefusal?(): string | undefined;
   signOut(name: string, url: string): Promise<void>;
-  /** The person this turn acts for, testing their own connection to a personal server. */
-  testAs(name: string, url: string): { oauth: McpOAuthManager; key?: { header: string; value: string } } | null;
   /** `server`: the name the redeemed keys are for. A ref kept in the Vault comes back as a `vault:<id>` pointer, never its value. */
   redeem(body: Record<string, unknown>, server: string): { ok: true; value: Record<string, unknown>; commit(): void } | { ok: false; error: string };
   addToBotList(name: string): void;
@@ -174,7 +168,7 @@ async function act(deps: Ctx, body: unknown, signal: AbortSignal): Promise<Outco
   const parsed = parseStoredMcpServer(name, servers[name]);
   if (!parsed.ok) return { status: 400, error: parsed.error };
   const server = parsed.server;
-  const owner = mcpOwner(name, server, deps.sender.id, deps.personal());
+  const owner = mcpOwner(name, server, deps.sender.id);
   const may = botMayChange(owner, server);
   if (owner === "theirs" && !may.ok) return { status: 403, error: may.error };
   if (action === "sign_in") return signIn(deps, name, server, owner);
@@ -183,7 +177,6 @@ async function act(deps: Ctx, body: unknown, signal: AbortSignal): Promise<Outco
   // The person's own answer to the card for a server this bot added turns it on, wherever it runs.
   const theirAnswer = deps.approved === true && action === "enable" && owner === "elsewhere";
   if (!may.ok && !theirAnswer) return { status: 403, error: may.error };
-  if (owner === "shared" && !deps.teamAdmin()) return { status: 403, error: ASK_ADMIN };
   if (action === "disable") return disable(deps, name);
   if (action === "restart") return restart(deps, name, server, signal);
   if (action === "sign_out") return signOut(deps, name, server);
@@ -197,11 +190,10 @@ async function act(deps: Ctx, body: unknown, signal: AbortSignal): Promise<Outco
 }
 
 function list(deps: Deps): Outcome {
-  const personal = deps.personal();
   const rows = Object.entries(deps.cfg().mcpServers ?? {}).flatMap(([name, raw]) => {
     const parsed = parseStoredMcpServer(name, raw);
     if (!parsed.ok) return [];
-    const owner = mcpOwner(name, parsed.server, deps.sender.id, personal);
+    const owner = mcpOwner(name, parsed.server, deps.sender.id);
     if (owner === "theirs") return [];
     const server = parsed.server;
     return [botListing(name, server, {
@@ -218,7 +210,6 @@ function list(deps: Deps): Outcome {
 async function add(deps: Deps, name: string, fields: Record<string, unknown>, signal: AbortSignal, computer?: string): Promise<Outcome> {
   const managed = deps.addRefusal?.();
   if (managed) return { status: 403, error: managed };
-  if (!deps.teamAdmin()) return { status: 403, error: ASK_ADMIN };
   if (Object.hasOwn(deps.cfg().mcpServers ?? {}, name)) return { status: 409, error: `${name} already exists. Use update, or pick another name.` };
   const redeemed = deps.redeem(trimmedRefs({ name, ...fields }), name);
   if (!redeemed.ok) return { status: 400, error: redeemed.error };
@@ -336,12 +327,10 @@ async function restart(deps: Deps, name: string, server: StoredMcpServer, signal
   return { status: 200, text: `Restarted MCP server ${name}. Its saved keys stay. ${outcome.text} ${WHEN.restart}` };
 }
 
-/** A sign-in is the person's own act, so it takes a card at every level; a personal server's card signs in the turn's
- * person. */
+/** A sign-in is the person's own act, so it takes a card at every level. */
 function signIn(deps: Deps, name: string, server: StoredMcpServer, owner: ReturnType<typeof mcpOwner>): Outcome {
   if (server.runsOn) return { status: 409, error: runsElsewhere(server.runsOn) };
   if (!isRemoteMcpServer(server)) return { status: 400, error: "Only servers reached by URL can be signed in to." };
-  if (owner === "shared" && !deps.teamAdmin()) return { status: 403, error: `Ask a workspace admin to sign in to ${name}.` };
   if (!server.enabled) {
     return { status: 403, error: `${name} is off. Call mcp_server with action enable ${deps.fullAccess() ? "first" : "to ask the person to turn it on"}.` };
   }
@@ -384,7 +373,7 @@ export async function applyMcpChange(deps: Deps, request: Pick<McpChangeRequest,
     return { state: "failed", text: `${name} changed since you were asked, so nothing was applied.`, note: serverLine(language, "server.mcp.card.changedSince", { name }) };
   }
   if (fields && !deps.redeem(trimmedRefs(fields), name).ok) return { state: "expired", text: MCP_KEY_EXPIRED, note: serverLine(language, "server.mcp.card.keyExpired") };
-  const approved: Ctx = { ...deps, approved: true, fullAccess: () => true, teamAdmin: () => true, decide: () => {}, activity: () => {} };
+  const approved: Ctx = { ...deps, approved: true, fullAccess: () => true, decide: () => {}, activity: () => {} };
   const outcome = await act(approved, { ...fields, action: request.action, name }, new AbortController().signal);
   if ("error" in outcome) return outcome.busy ? { state: "busy" } : { state: "failed", text: outcome.error };
   return { state: "applied", text: outcome.text };
@@ -446,7 +435,6 @@ async function probe(deps: Deps, name: string, server: StoredMcpServer, signal: 
   const result = await deps.config.test(name, {
     signal,
     asBot: { id: deps.sender.id, cwd: deps.ownCwd() },
-    person: (url) => deps.testAs(name, url),
     lender: deps.lender?.() ?? null,
   });
   if ("error" in result) return { text: `Not tested: ${result.error}`, line: ["server.mcp.testFailed"] };
