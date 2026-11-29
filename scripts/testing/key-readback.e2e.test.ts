@@ -16,10 +16,10 @@ import { waitForExit } from "../../server/testing/cleanup.ts";
 import { hostTimeout } from "../../server/testing/host-timeout.ts";
 
 const view = vi.hoisted(() => ({ config: {} as Record<string, unknown> }));
-vi.mock("@/state/store", async (original) => {
-  const store = await original<typeof import("@/state/store")>();
-  return { ...store, useStore: () => ({ state: { ...store.initialState, config: view.config, instances: [] }, dispatch: () => {} }) };
-});
+vi.mock("@/state/store", () => ({
+  api: vi.fn(),
+  useStore: () => ({ state: { config: view.config, instances: [] }, dispatch: () => {}, refreshInstances: () => {} }),
+}));
 const { KEY_CATALOG, savedState } = await import("@/components/keys/key-catalog");
 const { KeyCatalogRow } = await import("@/components/keys/KeysPage");
 const { setLocale } = await import("@/lib/i18n");
@@ -165,7 +165,7 @@ it("saves every kind of credential, reads it back and shows it masked to its las
       if (storage) expect(readFileSync(join(fixture.info.dataDir, "config.json"), "utf8"), `${entry.id} config.json`).not.toContain(key);
       expect(JSON.stringify(config), entry.id).not.toContain(key);
       view.config = config;
-      const html = renderToStaticMarkup(createElement(KeyCatalogRow, { entry }));
+      const html = renderToStaticMarkup(createElement(KeyCatalogRow, { entry, visible: true }));
       expect(html, entry.id).toContain(`••••••••${last4}`);
       expect(html, entry.id).toMatch(/>(Connected|Saved)</);
       expect(html, entry.id).not.toContain(key);
