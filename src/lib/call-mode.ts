@@ -54,7 +54,7 @@ export function callModeHint(mode: CallMode, where: { cloudHome?: boolean; confi
   if (mode === "live") return `${t("call.mode.liveHint")} ${liveDisclosure(where)}`;
   const capabilities = desktopCapabilitiesNow();
   if (capabilities.dictation.available && scribeChosen(where.config)) return t("call.mode.turnsHintEleven");
-  return t(pageRecords(capabilities, where.config) ? "call.mode.turnsHintFish" : "call.mode.turnsHint");
+  return t(pageRecords(capabilities) ? "call.mode.turnsHintFish" : "call.mode.turnsHint");
 }
 
 export function effectiveCallMode(stored: CallMode, { turnsHere, canLive }: { turnsHere: boolean; canLive: boolean }): CallMode {
