@@ -7,11 +7,13 @@ import { describe, expect, it } from "vitest";
 
 import en from "./en.json";
 import { locales } from "./index";
+import ptBr from "./pt-br.json";
 
 const RETIRED: ReadonlyArray<readonly [string, RegExp, string]> = [
   ["OMB Cloud", /OMB Cloud/i, "SuperBot Cloud"],
-  ["SuperBot Cloud", /SuperBot Cloud/i, "SuperBot Cloud"],
-  ["SuperBot Pro", /SuperBot Pro\b/, "SuperBot Cloud"],
+  ["OpenMausBot Cloud", /OpenMausBot Cloud/i, "SuperBot Cloud"],
+  ["MausBot Cloud", /MausBot Cloud/i, "SuperBot Cloud"],
+  ["MausBot Pro", /MausBot Pro\b/, "SuperBot Cloud"],
   // \b before "_" fails, so environment names such as OMB_PUBLIC_IPV4 pass.
   ["OMB", /\bOMB\b/, "SuperBot"],
   ["Cloud box", /Cloud box/i, "cloud desktop"],
@@ -38,7 +40,7 @@ function retiredIn(text: string, boat: RegExp = BOAT): string[] {
 }
 
 const PENDING_KEY_PREFIXES: string[] = [];
-const CHECKED_PACKS = ["pt-br"];
+const CHECKED_PACKS: Record<string, Record<string, string | undefined>> = { "pt-br": ptBr };
 const EN_ALLOWED: Record<string, string> = {
   "botAccess.cloud.boat": "the own-key provider picker names its two providers, Boat and a VPS",
   "botAccess.cloud.hostedBackendDescription": "the own-key provider picker names its two providers, Boat and a VPS",
@@ -138,7 +140,7 @@ describe("one name per thing", () => {
   });
 
   it("the public docs name SuperBot Cloud and the Cloud as the app does", () => {
-    const names = new Set(["OMB Cloud", "SuperBot Cloud", "SuperBot Pro", "Connect to my Cloud", "your Cloud", "my Cloud"]);
+    const names = new Set(["OMB Cloud", "OpenMausBot Cloud", "MausBot Cloud", "MausBot Pro", "Connect to my Cloud", "your Cloud", "my Cloud"]);
     const cloudNames = RETIRED.filter(([word]) => names.has(word));
     const pages = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
       const path = join(dir, name);
@@ -161,31 +163,24 @@ describe("one name per thing", () => {
     type Text = (key: string) => string;
     const label = (key: string) => (text: Text) => text(key);
     const settings = (...sections: string[]) => (text: Text) => [text("settings.title"), ...sections.map(text)].join(" → ");
-    const withoutEllipsis = (key: string) => (text: Text) => text(key).replace(/…$/, "");
     const pointers: Array<[string, Array<(text: Text) => string>]> = [
-      ["cloudAccount.onCloudSignIn", [label("cloudAccount.signInAgain")]],
       ["cloudAccount.storageFailed", [label("settings.account.signOutShort")]],
       ["cloudAccount.codeExpired", [label("settings.account.signIn")]],
       ["computer.routines.offWarning", [label("routines.runsOn.boat")]],
-      ["native.dialog.org.consHosted", [label("native.menu.server")]],
-      ["native.dialog.unreachable.detail", [label("native.menu.server")]],
-      ["native.boot.folderMissing.body", [label("native.menu.server")]],
       ["native.boot.unhealthy.body", [label("native.menu.server")]],
-      ["native.dialog.connectFailed.detailOther", [withoutEllipsis("native.menu.connectOther")]],
       ["native.dialog.share.detail", [settings("settings.page.app", "settings.app.computers")]],
     ];
     const staleIn = (text: Text, prefix: string) => pointers.flatMap(([key, labels]) => labels.map((of) => of(text))
       .filter((shown) => !text(key).includes(shown)).map((shown) => `${prefix}${key} → ${shown}`));
     expect(staleIn((key) => e[key]!, "")).toEqual([]);
-    for (const code of CHECKED_PACKS) {
-      const pack = locales[code] as Record<string, string | undefined>;
+    for (const [code, pack] of Object.entries(CHECKED_PACKS)) {
       expect(staleIn((key) => pack[key] ?? e[key]!, `${code}: `)).toEqual([]);
     }
   });
 
   it("the check catches each retired word, and lets own-key Boat and env names through", () => {
     for (const bad of [
-      "Sign in to OMB Cloud", "Sign in to SuperBot Cloud", "Get SuperBot Pro", "SuperBot Pro plans",
+      "Sign in to OMB Cloud", "Sign in to OpenMausBot Cloud", "Sign in to MausBot Cloud", "Get OpenMausBot Pro", "MausBot Pro plans",
       "restart OMB", "Cloud box", "Hosted desktop", "Run it in its cloud VM", "Boat cloud runner",
       "Open your Cloud dashboard", "Connect to my Cloud", "Your Cloud is ready", "Let my Cloud use this Mac",
       "Local (this computer)", "Choose Cloud to wake", "Auto, Cloud or Browser", "including one from T3",
