@@ -41,7 +41,6 @@ vi.mock("@/lib/live-events", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/live-events")>(),
   listenLiveFrames: (listener: LiveFrameListener) => { fixture.listeners.add(listener); return () => fixture.listeners.delete(listener); },
 }));
-vi.mock("@/lib/thread-preferences", () => ({ useShowThreads: () => true }));
 vi.mock("./Avatar", () => ({
   BotAvatar: ({ bot: shown }: { bot: Bot }) => createElement("span", { "data-avatar": shown.id }),
   InitialsAvatar: ({ initials }: { initials: string }) => createElement("span", { "data-avatar": initials }),

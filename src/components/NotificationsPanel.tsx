@@ -4,7 +4,6 @@ import { api, useStore, openThread, type Action } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { setNotificationTrayPinned } from "@/lib/notification-preferences";
-import { useShowThreads } from "@/lib/thread-preferences";
 import type { LocaleKey } from "@/locales";
 import { BotAvatar, type BotAvatarProps } from "./Avatar";
 import { threadUpdatedLabel } from "./SidebarThreadRow";
@@ -132,7 +131,7 @@ export function NotificationsPanel() {
     if (!toast) commitClear();
   }, [toast, commitClear]);
   useEffect(() => commitClear, [commitClear]);
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const [now, setNow] = useState(() => Date.now());
   const [botFilter, setBotFilter] = useState(ALL_BOTS);
   const bots = notificationBots(state.notifications);

@@ -2,7 +2,6 @@ import { departmentChoices } from "@/lib/mentions";
 import { memo, useEffect, useMemo, useState } from "react";
 import { formattedReplyWidth, isFormattedReply, splitReplyBlocks } from "@/lib/formatted-reply";
 import { intlLocale, t } from "@/lib/i18n";
-import { useReactor } from "@/lib/cloud-guest";
 import { otherSpeaker } from "@/lib/own-profile";
 import { sameDrawnBots } from "@/lib/drawn-bots";
 import { useAdvancedMode } from "@/lib/interface-mode";
@@ -15,7 +14,6 @@ import { formatTime, type Bot, type Message } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { useStoreRef } from "@/state/store-ref";
 import { isLiveReply, streamedReply, useLiveRow } from "@/state/live-reply";
-import { useTeammates } from "@/state/team-people";
 import { stripLeakedSystemHarnessMessages } from "../../shared/system-message-guard.ts";
 import { ThreadRefText } from "./ThreadRefs";
 import { BugReportNote } from "./BugReportNote";
@@ -95,7 +93,7 @@ export const RoomTextMessage = memo(function RoomTextMessage({
   const profileName = useStoreSelector((state) => state.config?.profile?.name);
   const mentionPerson = useMemo(() => ({ profileName }), [profileName]);
   const user = m.role === "user";
-  const reactor = useReactor();
+  const reactor = "user";
   const speaker = otherSpeaker(m, reactor !== "user" ? reactor : null);
   const rawText = user ? (m.text ?? "") : stripLeakedSystemHarnessMessages(m.text ?? "");
   const cited = user && m.text ? splitTranscriptCitations(m.text) : null;
@@ -110,7 +108,7 @@ export const RoomTextMessage = memo(function RoomTextMessage({
   useEffect(() => { if (focusedSearch && collapsible) setExpanded(true); }, [focusedSearch, collapsible, focusNonce]);
   const simple = !useAdvancedMode();
   const speakerBot = members.find((member) => member.id === m.from?.botId);
-  const botText = rawText; const teammates = useTeammates(); const peers = useMemo(() => [...members, ...(dm ? [] : departmentChoices(members)), ...teammates.peers], [members, dm, teammates]);
+  const botText = rawText; const peers = useMemo(() => [...members, ...(dm ? [] : departmentChoices(members))], [members, dm]);
   const pin = roomPin({ id: groupId, pinnedMessageId: pinned ? m.id : undefined }, m, dispatch);
   const forkAction = !phone && !dm && m.kind === "text" && !m.id.startsWith("optimistic-")
     ? [forkMessageItem({ kind: "group", ownerId: groupId, threadId, messageId: m.id }, dispatch, working)] : [];

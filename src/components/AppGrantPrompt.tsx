@@ -9,7 +9,10 @@ import { useStore, type Action, type Bot, type InstanceInfo } from "@/state/stor
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { EMAIL_SLUG } from "../../shared/email";
 import { BotAvatar } from "./Avatar";
-import { UndoToast } from "./bot-access/ShareBotButton";
+function UndoToast({ text, actionLabel, onUndo, onDone }: { text: string; actionLabel: string; onUndo: () => Promise<void>; onDone: () => void }) {
+  useEffect(() => { const timer = window.setTimeout(onDone, 6_000); return () => window.clearTimeout(timer); }, [onDone]);
+  return <div role="status" className="fixed bottom-4 left-1/2 z-[100] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-hairline/50 bg-card px-3.5 py-2.5 text-[13px] text-ink shadow-xl"><span>{text}</span><button type="button" onClick={() => { void onUndo(); onDone(); }} className="shrink-0 font-medium text-accent hover:underline">{actionLabel}</button></div>;
+}
 import { BotSwitch } from "./bot-panel/rows";
 
 let connectingFromBot: string | null = null;

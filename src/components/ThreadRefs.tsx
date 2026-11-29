@@ -4,7 +4,6 @@ import { openLocalApp } from "@/lib/local-apps";
 import type { MentionPeer } from "@/lib/mentions";
 import { createContext, Fragment, useContext, useMemo, useRef, type ReactNode } from "react";
 import { botOpensTo, openBot, openThread, useStore, type Action, type AppState, type Bot, type Group, type ThreadTarget } from "@/state/store";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { useStoreRef } from "@/state/store-ref";
 import { t } from "@/lib/i18n";
 import { parseBotRefUrl, parseThreadRefUrl, resolveThreadRefAddress, splitThreadRefsForDisplay, type ThreadRefCandidate } from "@/lib/thread-refs";
@@ -61,7 +60,7 @@ export interface ThreadLinkTarget extends ThreadTarget {
 
 export function ThreadLink({ target, ambiguous, children }: { target: ThreadLinkTarget; ambiguous: boolean; children?: ReactNode }) {
   const store = useStoreRef();
-  const showThreads = useShowThreads();
+  const showThreads = false;
   return (
     <button
       type="button"

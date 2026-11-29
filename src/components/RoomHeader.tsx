@@ -26,7 +26,6 @@ import { roomMemberQueueTitle } from "./RoomQueueList";
 import { RoomWorkingFolderChip } from "./RoomWorkingFolder";
 import { Select } from "./Select";
 import { GroupTaskPicker } from "./TaskPicker";
-import { ThreadPresenceFaces } from "./TeamPresence";
 
 export function DefaultResponderSelect({ group, members }: { group: Group; members: Bot[] }) {
   const { state, dispatch } = useStore();
@@ -187,7 +186,7 @@ export function RoomHeader({
             {group.description && <p className="max-w-full truncate text-[12px] leading-4 text-ink-secondary">{group.description}</p>}
           </div>
           <div data-roomhead-controls className="flex shrink-0 items-center gap-1.5">
-            {!feed && <ThreadPresenceFaces threadId={group.threadId} />}
+            {!feed && null}
             {!feed && pinned}
             <button
               ref={membersTriggerRef}
@@ -236,7 +235,7 @@ export function RoomHeader({
           data-roomhead-controls
           className="flex items-center gap-1.5 @max-3xl/roomhead:ml-auto @max-3xl/roomhead:flex-wrap @max-3xl/roomhead:justify-end"
         >
-          {!feed && <ThreadPresenceFaces threadId={group.threadId} />}
+          
           {!feed && pinned}
           {!feed && <button
             type="button"

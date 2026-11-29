@@ -32,7 +32,6 @@ import { CronScheduleFields, CronSchedulePreview } from "@/components/routines/C
 import { cronChoiceFor, cronDraftFor, cronEditorValue, isCronChoice, type CronChoice } from "@/components/routines/cron-editor";
 import { partlyDone, routineRunLabel, routineRunsOn, routineRunText, routineRunTime, routineScheduleState } from "@/lib/routine-display";
 import { useAdvancedMode } from "@/lib/interface-mode";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { openRoomThreadThen } from "@/lib/room-feed";
 import { intlLocale, t } from "@/lib/i18n";
 import { intakeFilesWithNotice } from "@/lib/attach-notice";
@@ -1169,7 +1168,7 @@ export function EventDetails({
 }) {
   const { state, dispatch } = useStore();
   const advanced = useAdvancedMode();
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const [working, setWorking] = useState(false);
   const runNowPending = useRef(false);
   const [starting, setStarting] = useState(false);

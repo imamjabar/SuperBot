@@ -6,7 +6,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Sparkles, X } from "lucide-react";
 
-import { currentReactor, useReactor } from "@/lib/cloud-guest";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
@@ -157,7 +156,7 @@ function waiting(bot: Bot | undefined, threadId: string, viewer: () => string): 
 /** The message box's hint while the bot waits to hear what to set itself up for. Read during the composer's render,
  * so it takes the viewer's key without a hook; the chat view subscribes to it, so it is known by then. */
 export function setupRequestPlaceholder(bot: Bot | undefined, threadId: string): string | undefined {
-  return bot && waiting(bot, threadId, () => currentReactor()) ? t("composer.setupRequest.placeholder", { name: bot.name }) : undefined;
+  return bot && waiting(bot, threadId, () => "user") ? t("composer.setupRequest.placeholder", { name: bot.name }) : undefined;
 }
 
 /** "Ava is ready to be set up ×" above the message box, while this conversation waits. */
@@ -167,7 +166,7 @@ export function SetupRequestChip({ bot, threadId }: { bot: Bot; threadId: string
 
 function WaitingChip({ bot, threadId }: { bot: Bot; threadId: string }) {
   const [stopping, setStopping] = useState(false);
-  const viewer = useReactor();
+  const viewer = "user";
   if (!waiting(bot, threadId, () => viewer)) return null;
   const stop = () => {
     if (stopping) return;

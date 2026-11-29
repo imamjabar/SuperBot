@@ -16,7 +16,6 @@ import { Smartphone } from "lucide-react";
 import { productName } from "@/lib/brand";
 import { Select } from "./Select";
 import { cn } from "@/lib/cn";
-import { TeamPhoneCard } from "./TeamPhoneCard";
 import { ComputerNameRow } from "./ComputerNameRow";
 import { isPrivateHost, serverTransport } from "../../electron/server-address.mjs";
 import { phoneAppAcceptsLink } from "../../packages/phone-protocol/src/pairing-code.ts";
@@ -156,7 +155,7 @@ export function ServerPairingCard({ initialSession = null, initialPairingCodes =
   if (team && session?.kind === "session" && session.team) {
     return (
       <div ref={root} tabIndex={-1} data-phone-pairing="server" className="scroll-mt-4 rounded-xl focus:outline-none">
-        <TeamPhoneCard team={team} blocked={teamPhoneBlocked} />
+        null
       </div>
     );
   }

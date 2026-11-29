@@ -1,6 +1,5 @@
 import { RefreshCw } from "lucide-react";
 import { t } from "@/lib/i18n";
-import { useReactor } from "@/lib/cloud-guest";
 import { shownPersonName } from "../../shared/bot-owner";
 import { PERSON_STOPPED_TURN_NAME } from "../../shared/client-cancel";
 import type { ResolvedSender } from "../../shared/wire";
@@ -13,7 +12,7 @@ export function stoppedWords(name: string | undefined, stoppedBy: ResolvedSender
 
 /** A stopped turn, never an error. `name` is the row's tool name: a turn a person stopped says so, and who. */
 export function CancelledTurnRow({ onRetry, name, stoppedBy }: { onRetry?: () => void; name?: string; stoppedBy?: ResolvedSender }) {
-  const viewer = useReactor();
+  const viewer = "user";
   return (
     <div role="status" className="flex w-fit max-w-full flex-wrap items-center gap-2 text-[13px] text-ink-secondary">
       <span>{stoppedWords(name, stoppedBy, viewer)}</span>

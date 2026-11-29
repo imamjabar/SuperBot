@@ -3,7 +3,6 @@ import { useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { useCopyFeedback } from "@/lib/copy-text";
 import { botUnreadThreadIds, markBotRead } from "@/lib/folder-read";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { api, type Bot } from "@/state/store";
 import { announceArchiveNotice, archiveBotWithNotice } from "../bot-archive";
 import { moveBotsToSection } from "../bot-sections";
@@ -13,7 +12,7 @@ import { useStoreRef } from "@/state/store-ref";
 
 export function useBotActions(bot: Bot) {
   const state = useStoreSelector((s) => ({ deletingBots: s.deletingBots }), sameFields), store = useStoreRef(), dispatch = useStoreDispatch();
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const [confirm, setConfirm] = useState<BotConfirmKind | null>(null);
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);

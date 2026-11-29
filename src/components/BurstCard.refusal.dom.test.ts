@@ -10,7 +10,6 @@ vi.mock("@/state/store", async () => {
   const { ApiError } = await import("@/state/api");
   return { ApiError, api: vi.fn(async () => { throw sent.failure; }), openThread: vi.fn(), useStore: () => ({ state: {}, dispatch: vi.fn() }) };
 });
-vi.mock("@/lib/thread-preferences", () => ({ useShowThreads: () => true }));
 
 const card: BurstCardData = {
   version: 1, burstId: "b1", botId: "bot", task: "Research these companies", phase: "preview", total: 2, requested: 2, parallel: 2, modelName: "Fast 1",

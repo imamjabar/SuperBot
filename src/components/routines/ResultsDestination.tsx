@@ -1,11 +1,8 @@
-import { Lock, Users } from "lucide-react";
 import { useId } from "react";
 import { RESULTS_JUST_ME } from "../../../shared/routines";
 import { t } from "@/lib/i18n";
 import type { Bot } from "@/state/store";
-import { useTeamPeople } from "@/state/team-people";
 import { Select } from "../Select";
-import { sharedChatAudience } from "../TeamPrivateChatsLine";
 
 /** What of the app's state says where a routine's form was opened. */
 export interface RoutinePlace {
@@ -34,12 +31,8 @@ function onlyMine(bot: Bot, value: string | null | undefined, madeIn?: string): 
 
 /** On a team's Cloud, always in view in a routine's form: who will see the routine and what it reports, in the words
  * of the label by the message box. `madeIn`: the chat an existing routine was made in. */
-export function RoutineAudience({ team, bot, value, madeIn }: { team?: { name: string } | null; bot?: Bot; value: string | null | undefined; madeIn?: string }) {
-  if (!team || !bot) return null;
-  const mine = onlyMine(bot, value, madeIn), Icon = mine ? Lock : Users;
-  return <p role="note" data-routine-audience={mine ? "me" : "shared"} className="mt-2 flex items-center gap-1 text-[12px] leading-4 text-ink-secondary">
-    <Icon size={12} aria-hidden="true" className="shrink-0" /><span>{mine ? t("team.privateHeader") : sharedChatAudience(team.name, bot.onlyPeopleAdded)}</span>
-  </p>;
+export function RoutineAudience(_props: { team?: { name: string } | null; bot?: Bot; value: string | null | undefined; madeIn?: string }) {
+  return null;
 }
 
 export function ResultsDestination({ bot, value, allowCurrent = false, team, onChange }: {
@@ -50,8 +43,8 @@ export function ResultsDestination({ bot, value, allowCurrent = false, team, onC
   team?: boolean;
   onChange: (threadId: string | null | undefined) => void;
 }) {
-  const id = useId(), people = useTeamPeople();
-  if (team ?? people !== null) return <TeamResultsDestination id={id} bot={bot} value={value} allowCurrent={allowCurrent} onChange={onChange} />;
+  const id = useId();
+  if (team) return <TeamResultsDestination id={id} bot={bot} value={value} allowCurrent={allowCurrent} onChange={onChange} />;
   const tasks = (bot?.tasks ?? []).filter((task) => !task.routineRunId);
   const selectedMissing = typeof value === "string" && !tasks.some((task) => task.threadId === value);
   const groups = [...(bot?.projects ?? []), { id: "", name: t("folder.none") }];

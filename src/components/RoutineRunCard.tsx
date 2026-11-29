@@ -4,7 +4,6 @@ import { cn } from "@/lib/cn";
 import { routineDateTime } from "@/lib/routine-display";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { liveCardKind } from "../../shared/live-approval";
 import type { AutomationLine, RoutineRunCardData } from "../../shared/routine-run";
 import { formatTime, openThread, useStore, type Message } from "@/state/store";
@@ -126,7 +125,7 @@ export function RoutineRunCard({
 
 export function RoutineRunRow({ message, botId }: { message: Message; botId: string }) {
   const { state, dispatch } = useStore();
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const executionThreadId = message.routineRun?.executionThreadId;
   const canOpen = executionThreadId && state.bots.some((candidate) =>
     candidate.threadId === executionThreadId || hasRoutineExecutionTask(candidate.tasks, executionThreadId)
@@ -144,7 +143,7 @@ export function RoutineRunRow({ message, botId }: { message: Message; botId: str
 /** Above a line an automation run wrote in a chat: which automation, when, and the way to its full run. */
 export function AutomationCaption({ message, line, botId }: { message: Message; line: AutomationLine; botId: string }) {
   const { state, dispatch } = useStore();
-  const showThreads = useShowThreads();
+  const showThreads = false;
   const canOpen = state.bots.some((bot) => bot.threadId === line.executionThreadId || hasRoutineExecutionTask(bot.tasks, line.executionThreadId));
   const asking = line.needsYou === true && (message.card ? liveCardKind(message.card) !== null : line.copyOf !== undefined ||
     !state.bots.find((bot) => bot.id === botId)?.messages.some((later) => later.role === "user" && later.at > message.at));
