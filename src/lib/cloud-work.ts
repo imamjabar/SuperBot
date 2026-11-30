@@ -131,7 +131,7 @@ export function useCloudWork(down: boolean, late: boolean): CloudWork | null {
     if (!asking || !read) return;
     let alive = true, timer: ReturnType<typeof setTimeout> | null = null, asked = 0;
     const look = () => {
-      void read().then((next) => { if (alive) setCloudWork((next as CloudWork | null) ?? null); }, () => {});
+      void read().then((next: unknown) => { if (alive) setCloudWork((next as CloudWork | null) ?? null); }, () => {});
       timer = setTimeout(look, cloudWorkAskDelay(asked++));
     };
     look();

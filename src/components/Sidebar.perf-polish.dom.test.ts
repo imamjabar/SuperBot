@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { initialState, StoreProvider, type Bot } from "@/state/store";
+import { StoreProvider, type Bot } from "@/state/store";
 
 const spies = vi.hoisted(() => ({
   botListOfCalls: 0,
@@ -40,7 +40,7 @@ vi.mock("./SidebarBotActivity", async (original) => {
   };
 });
 
-const { Sidebar, botRowProps } = await import("./Sidebar");
+const { Sidebar } = await import("./Sidebar");
 const { useSidebarBotDrag } = await import("./SidebarBotDrag");
 const { attentionHasRunningWork, crossBotAttentionThreads, hasCrossBotRunningWork } = await import("./SidebarBotActivity");
 
