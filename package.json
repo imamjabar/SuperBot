@@ -2,7 +2,7 @@
   "name": "openmausbot",
   "productName": "SuperBot",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "A local-first chat app for running a team of AI agents.",
   "homepage": "https://github.com/imamjabar/SuperBot",
   "repository": {
