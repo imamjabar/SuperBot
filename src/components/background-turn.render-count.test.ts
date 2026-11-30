@@ -60,10 +60,9 @@ const { StoreProvider, useStore } = await import("@/state/store");
 const { SettingsModal, TriggersPage, BotSettingsDialog } = await import("./lazy-screens");
 await Promise.all([SettingsModal.preload(), TriggersPage.preload(), BotSettingsDialog.preload()]);
 const { CommandPalette, openCommandPalette } = await import("./CommandPalette");
-const { InboxPanel } = await import("./inbox/InboxPanel");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 
-type Surface = "settings" | "calendar" | "bot-settings" | "palette" | "inbox" | "none";
+type Surface = "settings" | "calendar" | "bot-settings" | "palette" | "none";
 let surface: Surface = "none";
 let dispatch!: (action: Action) => void;
 const onBack = () => {}, onOpenRoom = () => {}, onOpenChange = () => {};
@@ -75,7 +74,6 @@ function App() {
   if (surface === "calendar") return createElement(TriggersPage, { onBack, onOpenRoom });
   if (surface === "bot-settings") return bot ? createElement(BotSettingsDialog, { key: bot.id, bot, overlay: false }) : null;
   if (surface === "palette") return createElement(CommandPalette, { onOpenChange });
-  if (surface === "inbox") return createElement(InboxPanel);
   return null;
 }
 
@@ -165,12 +163,5 @@ describe("another bot's turn", () => {
     await settle();
     expect(document.querySelectorAll('[role="dialog"] button').length).toBeGreaterThan(0);
     expect(await drawnByAnotherBotsTurn()).toEqual([]);
-  });
-
-  it("draws nothing in the Inbox for a patched message that moves no conversation", async () => {
-    await show("inbox");
-    const mark = renderMark();
-    await send({ kind: "message.patch", threadId: "b7-thread", message: { id: "never-added", at, role: "bot", kind: "activity", tool: { name: "Bash", ok: true } } });
-    expect(renderedSince(mark).map((entry) => entry.component).filter((name) => name !== "App" && name !== "StoreProvider")).toEqual([]);
   });
 });

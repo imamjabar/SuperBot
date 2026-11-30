@@ -7,6 +7,7 @@ import {
   imageBytesLeft,
   imageSlotsLeft,
   type Attachment,
+  type FileAttachment,
   type PasteAttachment,
 } from "@/lib/composer-attachments";
 import { AttachmentPreviewDialog, previewImage, type PreviewImage } from "./AttachmentPreview";
@@ -37,6 +38,7 @@ export function ComposerAttachments({
   onPendingChange,
   uploadImage,
   onRetry,
+  uploadFile,
 }: {
   items: Attachment[];
   onAdd: (attachments: Attachment[]) => void;
@@ -49,6 +51,7 @@ export function ComposerAttachments({
   onPendingChange?: (pending: boolean) => void;
   uploadImage: (file: File) => Promise<Attachment | null>;
   onRetry?: (attachment: Attachment) => void;
+  uploadFile?: (file: File) => Promise<FileAttachment | null>;
 }) {
   const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<PreviewImage | null>(null);
@@ -57,8 +60,8 @@ export function ComposerAttachments({
   // A drop past the images the message can still take is left out with a notice.
   const imageSlots = imageSlotsLeft(items);
   const imageBytes = imageBytesLeft(items);
-  const callbacks = useRef({ onAdd, onNotice, onPendingChange, allowImages, imageSlots, imageBytes, uploadImage });
-  callbacks.current = { onAdd, onNotice, onPendingChange, allowImages, imageSlots, imageBytes, uploadImage };
+  const callbacks = useRef({ onAdd, onNotice, onPendingChange, allowImages, imageSlots, imageBytes, uploadImage, uploadFile });
+  callbacks.current = { onAdd, onNotice, onPendingChange, allowImages, imageSlots, imageBytes, uploadImage, uploadFile };
   const pendingDrops = useRef(new Set<symbol>());
 
   useEffect(() => {
@@ -93,6 +96,7 @@ export function ComposerAttachments({
           getPath: pathForFile,
           localPath: localPathForFile,
           uploadImage: callbacks.current.uploadImage,
+          uploadFile: callbacks.current.uploadFile,
           imageSlots: callbacks.current.imageSlots,
           imageBytes: callbacks.current.imageBytes,
         });

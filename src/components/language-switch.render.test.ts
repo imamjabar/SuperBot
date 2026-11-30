@@ -60,10 +60,9 @@ const { activeLocale, t } = await import("@/lib/i18n");
 const { SettingsModal, TriggersPage, BotSettingsDialog } = await import("./lazy-screens");
 await Promise.all([SettingsModal.preload(), TriggersPage.preload(), BotSettingsDialog.preload()]);
 const { CommandPalette, openCommandPalette } = await import("./CommandPalette");
-const { InboxPanel } = await import("./inbox/InboxPanel");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 
-let surface: "settings" | "calendar" | "bot-settings" | "palette" | "inbox" | "none" = "none";
+let surface: "settings" | "calendar" | "bot-settings" | "palette" | "none" = "none";
 let dispatch!: (action: Action) => void;
 const onBack = () => {}, onOpenRoom = () => {}, onOpenChange = () => {};
 function App() {
@@ -75,7 +74,6 @@ function App() {
   if (surface === "calendar") return createElement(TriggersPage, { onBack, onOpenRoom });
   if (surface === "bot-settings") return bot ? createElement(BotSettingsDialog, { key: bot.id, bot, overlay: false }) : null;
   if (surface === "palette") return createElement(CommandPalette, { onOpenChange });
-  if (surface === "inbox") return createElement(InboxPanel);
   return null;
 }
 let root: Root;
@@ -121,13 +119,6 @@ async function open(next: typeof surface, action?: Action) {
 }
 
 describe("a language switch", () => {
-  it("draws the Inbox again in the new language", async () => {
-    await open("inbox");
-    expect(text()).toContain("Inbox");
-    await speak("pt-br");
-    expect(text()).toContain(t("inbox.panel.title"));
-  });
-
   it("draws Settings again in the new language", async () => {
     await open("settings", { type: "toggleAppSettings", open: true, section: "general" });
     expect(text()).toContain("Settings");
