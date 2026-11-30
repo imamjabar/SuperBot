@@ -10,7 +10,7 @@ function fakeGemini(answer: () => Response = () => new Response(JSON.stringify({
 }
 
 const create = (fetchImpl: typeof fetch, key = " gemini-secret ", voice = "Kore") =>
-  createGeminiLiveSession({ key, endpoint: ENDPOINT, voice, bot: { name: "Rigel" }, history: [], cloudHome: false, fetchImpl, now: () => NOW });
+  createGeminiLiveSession({ key, endpoint: ENDPOINT, voice, bot: { name: "Rigel" }, history: [], fetchImpl, now: () => NOW });
 
 describe("Gemini Live endpoint", () => {
   it("talks to Google's v1beta API with the default Live model", () => {
@@ -70,7 +70,7 @@ describe("a Gemini Live call's token", () => {
 
   it("connects a loopback override over ws", async () => {
     const endpoint = geminiLiveEndpoint({ OMB_GEMINI_LIVE_URL: "http://127.0.0.1:9123" });
-    const session = await createGeminiLiveSession({ key: "k", endpoint, voice: "Puck", bot: { name: "R" }, history: [], cloudHome: false, fetchImpl: fakeGemini(), now: () => NOW });
+    const session = await createGeminiLiveSession({ key: "k", endpoint, voice: "Puck", bot: { name: "R" }, history: [], fetchImpl: fakeGemini(), now: () => NOW });
     expect(session.ws_url).toBe("ws://127.0.0.1:9123/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained");
   });
 

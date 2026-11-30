@@ -2267,7 +2267,6 @@
   "settings.profiles.builtIn": "Integrado",
   "settings.profiles.myChrome": "Mi Chrome",
   "settings.profiles.myChromeHint": "Los bots de este perfil actúan dentro de tu Chrome real, con tu sesión iniciada, tus cookies y tus pestañas abiertas. Úsalo para sitios que rechazan el navegador integrado, como el inicio de sesión de Google. Para conectarlo, abre chrome://inspect/#remote-debugging en Chrome y activa la depuración remota; Chrome te pedirá que permitas la conexión. Inicia y cierra sesión en los sitios desde el propio Chrome.",
-  "settings.profiles.myChromeUnavailable": "Mi Chrome es para la app de escritorio, donde los bots funcionan en tu propio equipo. En cualquier otro lugar, como la Cloud, no hay un Chrome tuyo que usar, así que todos los perfiles usan el navegador integrado.",
   "settings.sites.title": "Sitios con sesión iniciada",
   "logins.site": "Dirección de la página de inicio de sesión",
   "logins.sitePlaceholder": "accounts.example.com",

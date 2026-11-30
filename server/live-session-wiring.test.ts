@@ -21,7 +21,7 @@ function fakeFish({ goneAgents = [] as string[], refuseConfig = false } = {}) {
 function wiring(fetchImpl: typeof fetch, env: NodeJS.ProcessEnv = {}, speech: { language?: string; fishAgentLanguage?: string } = {}) {
   const saveAgent = vi.fn();
   const wired = liveSessionWiring({
-    bot: () => ({ name: "Rigel" }), history: () => [], cloudHome: false, othersOnLoopback: () => false, saveAgent, productName: () => "Acme", env, fetchImpl,
+    bot: () => ({ name: "Rigel" }), history: () => [], othersOnLoopback: () => false, saveAgent, productName: () => "Acme", env, fetchImpl,
     language: () => speech.language, fishAgentLanguage: () => speech.fishAgentLanguage,
   });
   return { ...wired, saveAgent };

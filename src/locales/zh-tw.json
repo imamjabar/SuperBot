@@ -2895,7 +2895,6 @@
   "settings.profiles.builtIn": "內建",
   "settings.profiles.myChrome": "我的 Chrome",
   "settings.profiles.myChromeHint": "使用這個設定檔的機器人會在你真正的 Chrome 中操作，以你的身分登入，並使用你的 Cookie 和已開啟的分頁。適用於拒絕內建瀏覽器的網站，例如 Google 登入。若要連接，請在 Chrome 中開啟 chrome://inspect/#remote-debugging 並開啟遠端偵錯；Chrome 會請你允許連線。請直接在 Chrome 中登入和登出網站。",
-  "settings.profiles.myChromeUnavailable": "「我的 Chrome」適用於桌面應用程式，機器人會在你自己的電腦上執行。在其他任何地方（例如 Cloud）都沒有你自己的 Chrome 可用，因此所有設定檔都會使用內建瀏覽器。",
   "settings.sites.title": "已登入的網站",
   "logins.site": "登入頁面位址",
   "logins.sitePlaceholder": "accounts.example.com",

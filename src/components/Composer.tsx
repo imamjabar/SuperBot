@@ -1,9 +1,12 @@
 import { directMessageSent, roomMessageSent } from "@/lib/product-events";
+import { ComposerStopButton } from "./ComposerStopButton";
+import { useComposerFocus } from "./use-composer-focus";
+import { CallButton } from "./CallView";
+import { GroupCallButton } from "./GroupCallView";
 import { useComposerDictation } from "@/lib/use-composer-dictation";
 import { ComposerForkError, useComposerFork } from "./ComposerFork";
 import { isNewChatThread } from "@/state/new-chat";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
-import { Square } from "lucide-react";
 import { ComposerMicControl } from "./ComposerMicControl";
 import { DictationBar } from "./DictationBar";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -73,12 +76,9 @@ import {
   composeMessage,
   dataContextFor,
   discardUnsentUpload,
-  composerShouldRefocus,
-  composerTakesFocusOnOpen,
   imageBytesLeft,
   imageSlotsLeft,
   imagesThatFit,
-  replyTargetTakesFocus,
   isLongPaste,
   pasteAttachment,
   releaseAttachmentImagePreview,
@@ -277,44 +277,7 @@ export function Composer({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const draftIdRef = useRef(draftId);
   draftIdRef.current = draftId;
-  const caretRef = useRef(0);
-  caretRef.current = caret;
-  const escapeBlurs = useRef(0);
-  const refocusInput = useCallback((escapesBefore: number) => {
-    requestAnimationFrame(() => {
-      const input = inputRef.current;
-      if (escapeBlurs.current !== escapesBefore || !input || input.disabled || !composerShouldRefocus(document.activeElement, input)) return;
-      const at = Math.min(caretRef.current, input.value.length);
-      input.focus();
-      input.setSelectionRange(at, at);
-    });
-  }, []);
-  // Touch screens are skipped: focusing there pops the on-screen keyboard over the conversation.
-  useEffect(() => {
-    if (window.matchMedia?.("(hover: none) and (pointer: coarse)").matches) return;
-    const frame = requestAnimationFrame(() => {
-      const input = inputRef.current;
-      if (!input || input.disabled || !composerTakesFocusOnOpen(document.activeElement, input)) return;
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  const replyToId = replyTo?.id ?? null;
-  const focusedReplyRef = useRef(replyToId);
-  useEffect(() => {
-    const previous = focusedReplyRef.current;
-    focusedReplyRef.current = replyToId;
-    if (!replyTargetTakesFocus(previous, replyToId)) return;
-    if (window.matchMedia?.("(hover: none) and (pointer: coarse)").matches) return;
-    const frame = requestAnimationFrame(() => {
-      const input = inputRef.current;
-      if (!input || input.disabled || !composerTakesFocusOnOpen(document.activeElement, input)) return;
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [replyToId]);
+  const { escapeBlurs, refocusInput } = useComposerFocus(inputRef, caret, replyTo?.id ?? null);
   const mentionListRef = useRef<HTMLDivElement>(null);
   const commandListRef = useRef<HTMLDivElement>(null);
 
@@ -574,6 +537,7 @@ export function Composer({
   const stoppable = (busy || Boolean(!group && bot?.waitingForTeammates)) && mayStop;
   const stopInSlot = simpleDock && stoppable && !locked && !hasContent && !calling;
   const slot = slotColors(bot?.color, Boolean(group));
+  const callShown = singleRow || !hasContent || busy || Boolean(!group && bot?.waitingForTeammates) || calling;
   const steersNow = Boolean(group && canSteer);
   const sendNames = fork.command ? { label: t("composer.command.forkDesc"), title: t("composer.command.forkDesc") }
     : sendLabels({ simple: !advanced, busy: Boolean(group && busy), canSteer: steersNow, name: busyName, sendLabel });
@@ -995,28 +959,16 @@ export function Composer({
           )}
           <div data-composer-actions className={cn("flex items-center", simpleDock ? "gap-2" : "gap-1", stacked && "ms-auto")}>
           {(simpleDock ? stoppable : busy && mayStop) && !locked && (
-          <button
-            onClick={interruptTurn}
-            aria-label={t("chat.stopTurn")}
-            data-composer-stop={simpleDock ? (stopInSlot ? "slot" : "beside") : undefined}
-            className={cn(
-              "flex shrink-0 items-center justify-center rounded-full",
-              !simpleDock ? "size-8 text-ink-secondary hover:bg-raised hover:text-ink"
-                : stopInSlot ? cn("size-7", slot.button.className)
-                : SIMPLE_CONTROL,
-            )}
-            style={stopInSlot ? slot.button.style : undefined}
-            title={t("chat.stop")}
-          >
-            <Square size={simpleDock ? 10 : 14} className="fill-current" />
-          </button>
-        )}
+            <ComposerStopButton simpleDock={simpleDock} inSlot={stopInSlot} look={slot.button} onStop={interruptTurn} />
+          )}
         {!locked && <ComposerContextMenu bot={bot} group={group} members={members} handle={contextMenu} className={cn(simpleDock ? "size-7" : "size-8", advanced || singleRow ? "text-ink-secondary hover:bg-raised hover:text-ink" : SIMPLE_CONTROL)} />}
         {micShown && (
           <ComposerMicControl recording={recording} transcribing={dictationStarting || transcribing} showMenu={showMicMenu} usingServerWhisper={usingServerWhisper}
             hasWebSpeech={hasWebSpeech} hasWhisper={hasWhisper} simpleDock={simpleDock}
             idleClassName={advanced || singleRow ? "text-ink-secondary hover:bg-raised hover:text-ink" : SIMPLE_CONTROL} onToggle={toggleMic} />
         )}
+        {callShown && bot && !group && <CallButton bot={bot} placement="composer" fill={advanced || singleRow ? undefined : slot.fill} ink={slot.ink} inverse={singleRow} modeMenu={!stacked} />}
+        {callShown && group && !advanced && <GroupCallButton group={group} members={members ?? []} placement="composer" fill={slot.fill} ink={slot.ink} />}
         {hasContent && !locked && (
           <ComposerSendButton compact={simpleDock} waits={!fork.command && Boolean(group && busy && !canSteer)} label={sendNames.label} title={sendNames.title} look={slot.button}
             disabled={attachmentPending} onSend={() => send()} />

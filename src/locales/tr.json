@@ -2113,7 +2113,6 @@
   "settings.profiles.builtIn": "Dahili",
   "settings.profiles.myChrome": "Chrome'um",
   "settings.profiles.myChromeHint": "Bu profildeki botlar, sizin adınıza oturum açmış hâlde, çerezleriniz ve açık sekmelerinizle gerçek Chrome'unuzun içinde çalışır. Google ile oturum açma gibi dahili tarayıcıyı reddeden siteler için kullanın. Bağlanmak için Chrome'da chrome://inspect/#remote-debugging adresini açın ve uzaktan hata ayıklamayı etkinleştirin; Chrome bağlantıya izin vermenizi ister. Sitelerde oturum açma ve kapatma işlemlerini doğrudan Chrome'da yapın.",
-  "settings.profiles.myChromeUnavailable": "Chrome'um, botların kendi bilgisayarınızda çalıştığı masaüstü uygulaması içindir. Cloud gibi başka her yerde kullanabileceğiniz kendi Chrome'unuz olmadığından her profil dahili tarayıcıyı kullanır.",
   "settings.sites.title": "Oturum açılmış siteler",
   "logins.site": "Giriş sayfası adresi",
   "logins.sitePlaceholder": "accounts.example.com",

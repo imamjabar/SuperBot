@@ -2753,7 +2753,6 @@
   "settings.profiles.builtIn": "内蔵",
   "settings.profiles.myChrome": "自分のChrome",
   "settings.profiles.myChromeHint": "このプロファイルのボットは、あなたの Cookie や開いているタブを含め、あなた自身としてサインインした実際の Chrome 内で動作します。Google のサインインなど、内蔵ブラウザーを受け付けないサイトにご利用ください。接続するには、Chrome で chrome://inspect/#remote-debugging を開いてリモートデバッグをオンにします。Chrome から接続の許可を求められます。サイトへのサインインとサインアウトは、Chrome 自体で行ってください。",
-  "settings.profiles.myChromeUnavailable": "「自分の Chrome」は、ボットがお使いのコンピューター上で動作するデスクトップアプリ向けの機能です。Cloud などそれ以外の場所では、使用できるご自身の Chrome がないため、すべてのプロファイルで内蔵ブラウザーが使用されます。",
   "settings.sites.title": "サインイン済みのサイト",
   "logins.site": "ログインページのアドレス",
   "logins.sitePlaceholder": "accounts.example.com",

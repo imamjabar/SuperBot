@@ -12,7 +12,6 @@ import type { LiveRouteDeps } from "./routes/live.ts";
 export interface LiveSessionWiringInput {
   bot(botId: string): LiveBot;
   history(threadId: string): LiveHistoryMessage[];
-  cloudHome: boolean;
   othersOnLoopback(): boolean;
   /** Saves the Fish Audio or ElevenLabs agent the harness set up, with the account it belongs to. */
   saveAgent(agent: Required<Pick<LiveConfig, "fishAgentId" | "fishAgentFor" | "fishAgentLanguage">> | Required<Pick<LiveConfig, "elevenlabsAgentId" | "elevenlabsAgentFor">>): void;
@@ -63,7 +62,7 @@ export function liveSessionWiring(input: LiveSessionWiringInput): {
   };
 
   const startFish = async (key: string, endpoint: LiveEndpoint, botId: string, threadId: string) => {
-    const session = { key, bot: input.bot(botId), history: input.history(threadId), cloudHome: input.cloudHome, fetchImpl };
+    const session = { key, bot: input.bot(botId), history: input.history(threadId), fetchImpl };
     const language = fishSpeakingLanguage(input.language?.());
     if (endpoint.model) await speakLanguage(key, endpoint, language);
     let agent = endpoint.model ? endpoint : await setUpAgent(key, endpoint, language);
@@ -85,7 +84,7 @@ export function liveSessionWiring(input: LiveSessionWiringInput): {
   };
 
   const startElevenLabs = async (key: string, endpoint: LiveEndpoint, botId: string, threadId: string) => {
-    const session = { key, bot: input.bot(botId), history: input.history(threadId), cloudHome: input.cloudHome, fetchImpl };
+    const session = { key, bot: input.bot(botId), history: input.history(threadId), fetchImpl };
     try {
       return await createElevenLabsLiveSession({ ...session, endpoint: endpoint.model ? endpoint : await setUpElevenLabs(key, endpoint) });
     } catch (error) {
@@ -103,7 +102,7 @@ export function liveSessionWiring(input: LiveSessionWiringInput): {
       elevenlabsRefusal: (auth) => elevenLabsLiveCallRefusal(auth, { othersOnLoopback: input.othersOnLoopback() }),
       createSession: async ({ key, endpoint, sdp, botId, threadId, voice }) => {
         if (endpoint.provider === "gemini") {
-          const session = await createGeminiLiveSession({ key, endpoint, voice, bot: input.bot(botId), history: input.history(threadId), cloudHome: input.cloudHome, fetchImpl });
+          const session = await createGeminiLiveSession({ key, endpoint, voice, bot: input.bot(botId), history: input.history(threadId), fetchImpl });
           // Gemini has nothing to end: the session ends when the client closes it, and the token is single use.
           const { token } = relays.open(session.session_id, async () => undefined);
           return { sessionId: session.session_id, gemini: { type: "gemini", session, relayToken: token } };

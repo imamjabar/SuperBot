@@ -3349,7 +3349,6 @@
   "settings.profiles.builtIn": "内置",
   "settings.profiles.myChrome": "我的 Chrome",
   "settings.profiles.myChromeHint": "使用此配置的机器人会在你真实的 Chrome 中操作，以你的身份登录，沿用你的 Cookie 和已打开的标签页。适合不接受内置浏览器的站点，例如 Google 登录。要连接，请在 Chrome 中打开 chrome://inspect/#remote-debugging 并开启远程调试；Chrome 会请你允许连接。请直接在 Chrome 中登录和退出站点。",
-  "settings.profiles.myChromeUnavailable": "「我的 Chrome」适用于桌面应用，机器人会在你自己的电脑上运行。在其他任何地方（例如 Cloud）都没有你自己的 Chrome 可用，因此所有配置文件都会使用内置浏览器。",
   "settings.sites.title": "已登录的站点",
   "logins.site": "登录页地址",
   "logins.sitePlaceholder": "accounts.example.com",

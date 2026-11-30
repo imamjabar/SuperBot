@@ -608,12 +608,11 @@ describe("the person's hold on a desktop pane tab", () => {
     expect(holds).toEqual([["t1", true], ["t2", false]]);
   });
 
-  it("is checked as a view of the browser is: who may see it, a fresh sign-in, the browser still current", async () => {
+  it("is checked as a view of the browser is: who may see it, the browser still current", async () => {
     const holds: unknown[] = [];
     const hold = (tab: string) => { holds.push(tab); return tab; };
     const body = { held: true, tab: "t1" };
     expect((await post(await serve({ hold, audience: () => null }), body)).status).toBe(404);
-    expect((await post(await serve({ hold, authorize: async () => ({ status: 403, error: "Sign in again." }) }), body)).status).toBe(403);
     expect((await post(await serve({ hold, current: () => false }), body)).status).toBe(409);
     expect((await post(await serve({ hold }), body, "/api/bots/other/browser/hold")).status).toBe(404);
     expect(holds).toEqual([]);

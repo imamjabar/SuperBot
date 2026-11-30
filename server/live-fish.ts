@@ -152,7 +152,6 @@ export interface CreateFishSessionInput {
   endpoint: LiveEndpoint;
   bot: LiveBot;
   history: LiveHistoryMessage[];
-  cloudHome: boolean;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }
@@ -165,7 +164,7 @@ export async function createFishLiveSession(input: CreateFishSessionInput): Prom
   const body = {
     agent_id: input.endpoint.model,
     // Fish refuses an override the agent's `overrides_allowed` does not list (400).
-    overrides: { system_prompt: fishInstructions(input.bot, input.history, { cloudHome: input.cloudHome }) },
+    overrides: { system_prompt: fishInstructions(input.bot, input.history) },
   };
   let response: Response;
   try {

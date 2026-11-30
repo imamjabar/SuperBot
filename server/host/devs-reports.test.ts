@@ -73,7 +73,7 @@ function fixture(options: { dataDir?: string; sections?: string[]; outcomes?: Se
     send: async (payload) => { sent.push(payload); return outcomes.shift() ?? { ok: true, id: `report-${sent.length}` }; },
     askStatus: async (question) => { asked.push(question); return options.answer?.(question) ?? null; },
     tell: (threadId, text, person) => { told.push({ threadId, text, ...(person ? { person } : {}) }); },
-    now: () => clock, timer: false, ownerKey: () => null, team: false,
+    now: () => clock, timer: false, ownerKey: null, team: false,
   };
   const reports = createDevsReports(deps);
   const person = (threadId: string, text: string, extra: Partial<Message> = {}) =>

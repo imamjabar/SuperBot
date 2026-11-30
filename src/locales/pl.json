@@ -2460,7 +2460,6 @@
   "settings.profiles.builtIn": "Wbudowana",
   "settings.profiles.myChrome": "Mój Chrome",
   "settings.profiles.myChromeHint": "Boty na tym profilu działają w twoim prawdziwym Chrome, zalogowane jako ty, z twoimi plikami cookie i otwartymi kartami. Używaj go dla witryn, które odrzucają wbudowaną przeglądarkę, takich jak logowanie Google. Aby się połączyć, otwórz chrome://inspect/#remote-debugging w Chrome i włącz zdalne debugowanie; Chrome poprosi o zezwolenie na połączenie. Zaloguj się i wyloguj w witrynach bezpośrednio w Chrome.",
-  "settings.profiles.myChromeUnavailable": "Mój Chrome jest przeznaczony dla aplikacji na komputer, gdzie boty działają na twoim własnym komputerze. W każdym innym miejscu, na przykład w Chmurze, nie ma twojego Chrome, więc każdy profil korzysta z wbudowanej przeglądarki.",
   "settings.sites.title": "Zalogowane witryny",
   "logins.site": "Adres strony logowania",
   "logins.sitePlaceholder": "accounts.example.com",

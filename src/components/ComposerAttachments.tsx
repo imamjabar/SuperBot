@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardPaste, File as FileIcon, Image as ImageIcon, LoaderCircle, MessageSquareText, X } from "lucide-react";
+import { AlertCircle, ClipboardPaste, File as FileIcon, Image as ImageIcon, LoaderCircle, MessageSquareText, RotateCcw, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import {
   attachmentImageUrl,
@@ -36,6 +36,7 @@ export function ComposerAttachments({
   onNotice,
   onPendingChange,
   uploadImage,
+  onRetry,
 }: {
   items: Attachment[];
   onAdd: (attachments: Attachment[]) => void;
@@ -47,6 +48,7 @@ export function ComposerAttachments({
   onNotice: (notice: string | null) => void;
   onPendingChange?: (pending: boolean) => void;
   uploadImage: (file: File) => Promise<Attachment | null>;
+  onRetry?: (attachment: Attachment) => void;
 }) {
   const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<PreviewImage | null>(null);
@@ -203,6 +205,7 @@ export function ComposerAttachments({
                 <div className="mt-1 truncate text-[11px] text-ink-tertiary">
                   {a.uploading ? t("composer.chip.uploading") : sizeText(a.size)}
                 </div>
+                {a.uploadError && <UploadErrorFooter onRetry={onRetry ? () => onRetry(a) : undefined} />}
               </Chip>
             ) : (
               <Chip key={a.id} label="FILE" title={a.path} onRemove={() => onRemove(a.id)}>
@@ -213,6 +216,7 @@ export function ComposerAttachments({
                     <div className="text-[11px] text-ink-tertiary">{sizeText(a.size)}</div>
                   </div>
                 </div>
+                {a.uploadError && <UploadErrorFooter onRetry={onRetry ? () => onRetry(a) : undefined} />}
               </Chip>
             ),
           )}
@@ -224,6 +228,27 @@ export function ComposerAttachments({
 }
 
 const CHIP_LABEL = { PASTED: "composer.chip.pasted", IMAGE: "composer.chip.image", FILE: "composer.chip.file" } as const;
+
+function UploadErrorFooter({ onRetry }: { onRetry?: () => void }) {
+  return (
+    <div role="alert" className="mt-1 flex items-center justify-between gap-1 text-[11px] text-danger">
+      <span className="inline-flex min-w-0 items-center gap-1 truncate">
+        <AlertCircle size={11} className="shrink-0" aria-hidden="true" />
+        <span className="truncate">{t("attach.uploadFailed")}</span>
+      </span>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 font-medium text-ink hover:bg-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+        >
+          <RotateCcw size={10} aria-hidden="true" />
+          {t("chat.retry")}
+        </button>
+      )}
+    </div>
+  );
+}
 
 function Chip({
   children,

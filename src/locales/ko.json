@@ -2670,7 +2670,6 @@
   "settings.profiles.builtIn": "내장",
   "settings.profiles.myChrome": "내 Chrome",
   "settings.profiles.myChromeHint": "이 프로필의 봇은 내 실제 Chrome 안에서 내 계정으로 로그인된 상태로, 내 쿠키와 열린 탭을 그대로 쓰며 작업해요. Google 로그인처럼 내장 브라우저를 거부하는 사이트에 쓰세요. 연결하려면 Chrome에서 chrome://inspect/#remote-debugging을 열고 원격 디버깅을 켜세요. Chrome이 연결을 허용할지 물어봐요. 사이트 로그인과 로그아웃은 Chrome에서 직접 하세요.",
-  "settings.profiles.myChromeUnavailable": "내 Chrome은 봇이 내 컴퓨터에서 실행되는 데스크톱 앱용이에요. 클라우드처럼 다른 곳에는 쓸 수 있는 내 Chrome이 없으니 모든 프로필이 내장 브라우저를 써요.",
   "settings.sites.title": "로그인된 사이트",
   "logins.site": "로그인 페이지 주소",
   "logins.sitePlaceholder": "accounts.example.com",

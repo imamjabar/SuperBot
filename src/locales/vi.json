@@ -2112,7 +2112,6 @@
   "settings.profiles.builtIn": "Tích hợp",
   "settings.profiles.myChrome": "Chrome của tôi",
   "settings.profiles.myChromeHint": "Các bot trên hồ sơ này hoạt động bên trong Chrome thực của bạn, đăng nhập dưới tên bạn, với cookie và các tab đang mở của bạn. Sử dụng hồ sơ này cho các trang web từ chối trình duyệt tích hợp, chẳng hạn như đăng nhập bằng Google. Để kết nối, hãy mở chrome://inspect/#remote-debugging trong Chrome và bật gỡ lỗi từ xa; Chrome sẽ yêu cầu bạn cho phép kết nối. Đăng nhập và đăng xuất khỏi các trang web ngay trong Chrome.",
-  "settings.profiles.myChromeUnavailable": "Chrome của tôi dành cho ứng dụng desktop, nơi bot chạy trực tiếp trên máy của bạn. Ở mọi nơi khác, chẳng hạn trên Cloud, không có trình duyệt Chrome của bạn để sử dụng, vì vậy mọi hồ sơ đều dùng trình duyệt tích hợp sẵn.",
   "settings.sites.title": "Các trang web đã đăng nhập",
   "logins.site": "Địa chỉ trang đăng nhập",
   "logins.sitePlaceholder": "accounts.example.com",

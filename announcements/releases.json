@@ -1,8 +1,26 @@
 {
   "$schema": "./releases.schema.json",
   "version": 1,
-  "updatedAt": "2026-11-29T07:02:12Z",
+  "updatedAt": "2026-11-29T23:49:28Z",
   "releases": [
+    {
+      "version": "0.4.0",
+      "date": "2026-11-29T23:49:28Z",
+      "sections": [
+        {
+          "title": "SuperBot 0.4.0",
+          "items": [
+            "**SuperBot now includes everything from OpenMausBot up to 0.1.187 and later fixes,** while keeping one main chat per bot, Tasks, background jobs that report back, Simple settings, dictation and lending your Mac.",
+            "**A fresh look** for chats, the sidebar, the message box and Settings.",
+            "**Faster first replies:** a slow connected app no longer holds up the answer, and most tools load only when a turn needs them.",
+            "**Long chats stay light** however far back you scroll, and streaming replies no longer redraw the whole chat.",
+            "**A Context button in the message box** shows how full the conversation is, with Compact and Start fresh. `/compact` and `/context` work too.",
+            "**Automations never switch themselves off:** they slow down when they fail, and every skipped or held run leaves a line saying why.",
+            "**Safer by default:** a stricter safety check for shell commands, secrets masked in chats and logs, and key files kept private."
+          ]
+        }
+      ]
+    },
     {
       "version": "0.1.187",
       "date": "2026-11-29T07:01:49Z",
@@ -1207,78 +1225,6 @@
             "**Shared computer:** a live session shows correctly for everyone using it.",
             "**Previews:** emphasis marks inside a word are left alone.",
             "**Simplified Chinese and Portuguese** are filled in further."
-          ]
-        }
-      ]
-    },
-    {
-      "version": "0.1.158",
-      "date": "2026-11-14T09:05:27Z",
-      "sections": [
-        {
-          "title": "Bots can change app settings for you",
-          "items": [
-            "**Ask a bot to change a setting and it does it,** with an **Undo** in the chat.",
-            "**You can make MausBot a regular bot** if you don't want it as your helper."
-          ]
-        },
-        {
-          "title": "Rooms and teams",
-          "items": [
-            "**Point at a member's page** from inside a room.",
-            "**Set up many bots at once:** a Chief can edit up to 40 bots in one go and add a rule to each.",
-            "**A Chief in charge of every department gets new departments automatically.**",
-            "**Fork a conversation from any message** to try a different direction without losing the original."
-          ]
-        },
-        {
-          "title": "Voice",
-          "items": [
-            "**Listen with your ElevenLabs key,** and speak Thai through Eleven v3."
-          ]
-        },
-        {
-          "title": "Phone",
-          "items": [
-            "**A pairing link says when it only works on the same Wi-Fi.**",
-            "**Phones without admin rights can read a bot's Data.**",
-            "**Phone tools can run several known steps in one call.**"
-          ]
-        },
-        {
-          "title": "Browser and engines",
-          "items": [
-            "**The built-in browser can use a SOCKS5 proxy and a chosen locale.**",
-            "**Project skills are always on.**",
-            "**A custom ACP engine can opt in to steering** a turn while it runs.",
-            "**DeepSeek Harness starts from the desktop app on Windows.**"
-          ]
-        },
-        {
-          "title": "Apps",
-          "items": [
-            "**BubblaV** has a card in Plugins.",
-            "**A remote MCP server's protocol errors are named,** instead of \"Remote MCP request failed\"."
-          ]
-        },
-        {
-          "title": "Automations",
-          "items": [
-            "**Open an automation from anywhere on its row.**",
-            "**A routine's report collects the files from the turn that sent them.**",
-            "**A one-time schedule's time zone is read from its offset.**"
-          ]
-        },
-        {
-          "title": "Fixes",
-          "items": [
-            "**Settings pages no longer show a white block behind their header.**",
-            "**Windows tray:** Quit works from the lending icon.",
-            "**New chat:** Enter or Escape that picks an IME candidate no longer starts or closes a chat.",
-            "**The shared Local VM:** a turn waiting behind someone's hold stays waiting until the hand-over.",
-            "**An OpenCode Go limit is scoped to current prices,** so free models aren't held back.",
-            "**Simplified and Traditional Chinese** are filled in further.",
-            "**When asked for a claude.ai Artifact, a bot says it isn't available** and offers its own page."
           ]
         }
       ]
