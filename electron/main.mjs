@@ -1430,6 +1430,8 @@ function persistEnvironments(next) {
   try { railChanged(); } catch {}
 }
 
+function applyNativeLanguage() { relabelDesktop({ menu: refreshApplicationMenu, trays: [desktopTray], window: mainWindow, title: mainWindowTitle, badge: applyUnreadBadge }); }
+
 async function workspaceMenuAction(action) {
   try { await action(); } catch (error) {
     await dialog.showMessageBox({ type: "error", message: "Could not update servers", detail: error.message });
@@ -2777,6 +2779,7 @@ app.whenReady().then(async () => {
       for (const win of appWindows()) if (!win.isDestroyed() && win.webContents !== sender) win.webContents.send("desktop-language:changed", language);
       chromeRail.send("desktop-language:changed", language);
     },
+    onLanguage: () => applyNativeLanguage(),
     page: event => senderIsLocal(event) ? "local" : (workspaceSenderAllowed(event, mainWindow?.webContents, environmentsState, rendererOrigin()) ? "server" : null) });
   talk.start({ globalShortcut, screen, prefs: desktopPrefs, remote: () => Boolean(desktopRemoteAccess), starting: () => !serverReady, localRequest: localServerRequest });
   // Before the window, so the harness has the CUA descriptor on first render.
