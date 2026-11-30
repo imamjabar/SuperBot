@@ -48,6 +48,8 @@ function everyProfile(): Array<{ name: string; profile: CatalogProfile }> {
   for (const chief of [true, false]) for (const skills of [false, true]) for (const shared of [false, true]) for (const voice of [false, true]) for (const cloudHome of [false, true]) {
     all.push({ name: JSON.stringify({ chief, skills, shared, voice, cloudHome }), profile: profile({ chief, skills, shared, voice, cloudHome }) });
   }
+  all.push({ name: "reports-back", profile: profile({ reportsBack: true }) });
+  all.push({ name: "task", profile: profile({ taskThread: true }) });
   all.push({ name: "memory off", profile: profile({ memory: false }) });
   all.push({ name: "images", profile: profile({ ...FULL_CHIEF, images: true }) });
   all.push({ name: "watcher", profile: profile({ botId: WATCHER_OPTIONS_CARD_BOT_ID }) });

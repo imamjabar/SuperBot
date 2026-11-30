@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { MemoryModelRun, MemoryModelStatus } from "../shared/memory-model.ts";
@@ -6,6 +6,7 @@ import { writeFileAtomic } from "./atomic.ts";
 import { DATA_DIR } from "./config.ts";
 import { CaptureBuffer, captureItemLimit, capturePrompt, captureSize, newCandidates, parseCandidates, statedInConversation, worthCapturing, type Candidate, type CaptureBatch, type CaptureTurn } from "./memory-capture.ts";
 import { DREAM_FIRST_LOOKBACK_MS, DREAM_MIN_CONVERSATIONS, dreamPrompt, parseDream, type DreamConversation } from "./memory-dream.ts";
+import { CAPTURE_MAX_TURNS, dropPending, savePending, takePending } from "./memory-capture-pending.ts";
 import { checkDreamFacts } from "./memory-fact-checks.ts";
 import { factIdentity, isExpired, lineFactIdentity, notebookIdentities, parseMemoryEntries } from "./memory-entries.ts";
 import { mergeTopicText } from "./memory-topics.ts";
@@ -22,7 +23,6 @@ import type { TextEmbedder } from "./memory-vectors.ts";
 
 export { dreamConversations } from "./memory-dream.ts";
 
-export const CAPTURE_MAX_TURNS = 6;
 /** One capture call reads at most this much of one bot's waiting chats; the rest wait for the next call. */
 export const CAPTURE_CALL_MAX_TURNS = 2 * CAPTURE_MAX_TURNS;
 export const CAPTURE_CALL_MAX_BYTES = 24_000;
@@ -35,7 +35,6 @@ export const MAX_TOPIC_CHECKS = 4;
 export const TIDY_CHECK_MS = 10 * 60_000;
 export const MIN_ENTRIES_FOR_CONTRADICTIONS = 5;
 const ARCHIVE_PATH = `memory/${ARCHIVE_TOPIC}`;
-export const MAX_PENDING_THREADS = 50;
 export const TOPIC_MAX_BYTES = 64 * 1024;
 
 export interface UpkeepEngine {
@@ -145,74 +144,6 @@ function saveState(state: UpkeepState): boolean {
     return true;
   } catch {
     return false;
-  }
-}
-
-interface PendingCapture {
-  batches: { botId: string; threadId: string; turnIds: string[] }[];
-}
-
-function pendingPath(): string {
-  return join(DATA_DIR, "memory-capture-pending.json");
-}
-
-function savePending(batches: readonly CaptureBatch[]): void {
-  const byThread = new Map<string, { botId: string; threadId: string; turnIds: string[] }>();
-  for (const batch of batches) {
-    const ids = batch.turns.map((turn) => turn.turnId).filter((id): id is string => typeof id === "string" && id.length > 0);
-    if (!ids.length) continue;
-    const key = `${batch.botId}\n${batch.threadId}`;
-    const entry = byThread.get(key) ?? { botId: batch.botId, threadId: batch.threadId, turnIds: [] };
-    entry.turnIds.push(...ids.filter((id) => !entry.turnIds.includes(id)));
-    byThread.set(key, entry);
-  }
-  if (!byThread.size) return;
-  const state: PendingCapture = {
-    batches: [...byThread.values()].slice(-MAX_PENDING_THREADS).map((entry) => ({ ...entry, turnIds: entry.turnIds.slice(-CAPTURE_MAX_TURNS) })),
-  };
-  try {
-    mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-    writeFileAtomic(pendingPath(), `${JSON.stringify(state)}\n`, { mode: 0o600 });
-  } catch {
-  }
-}
-
-/** Removed before replay, so a start that fails part way never replays them twice. */
-function takePending(): PendingCapture["batches"] {
-  let raw: string;
-  try {
-    raw = readFileSync(pendingPath(), "utf8");
-  } catch {
-    return [];
-  }
-  rmSync(pendingPath(), { force: true });
-  try {
-    const parsed = JSON.parse(raw) as Partial<PendingCapture>;
-    if (!Array.isArray(parsed?.batches)) return [];
-    return parsed.batches
-      .filter((batch) => batch && typeof batch.botId === "string" && typeof batch.threadId === "string" && Array.isArray(batch.turnIds))
-      .slice(-MAX_PENDING_THREADS)
-      .map((batch) => ({ botId: batch.botId, threadId: batch.threadId, turnIds: batch.turnIds.filter((id): id is string => typeof id === "string").slice(-CAPTURE_MAX_TURNS) }));
-  } catch {
-    return [];
-  }
-}
-
-function dropPending(botId: string): void {
-  let parsed: Partial<PendingCapture>;
-  try {
-    parsed = JSON.parse(readFileSync(pendingPath(), "utf8")) as Partial<PendingCapture>;
-  } catch {
-    return;
-  }
-  if (!Array.isArray(parsed?.batches)) return;
-  const kept = parsed.batches.filter((batch) => batch?.botId !== botId);
-  if (kept.length === parsed.batches.length) return;
-  try {
-    if (kept.length) writeFileAtomic(pendingPath(), `${JSON.stringify({ batches: kept })}\n`, { mode: 0o600 });
-    else rmSync(pendingPath(), { force: true });
-  } catch {
-    // best effort: a deleted bot's saved turns are refused at capture anyway
   }
 }
 
