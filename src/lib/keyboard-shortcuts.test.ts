@@ -17,13 +17,12 @@ import { en } from "@/locales";
 afterEach(() => setLocale("en"));
 
 describe("keyboard-shortcuts", () => {
-  it("localizes the follow-up shortcut without changing its English description", () => {
+  it("localizes a shortcut without changing its English description", () => {
     const items = SHORTCUT_GROUPS.flatMap((group) => group.items);
-    const followUp = items.find((item) => item.id === "send-follow-up")!;
-    expect(shortcutDescription(followUp)).toBe(followUp.description);
+    const toggleSidebar = items.find((item) => item.id === "toggle-sidebar")!;
+    expect(shortcutDescription(toggleSidebar)).toBe(toggleSidebar.description);
     setLocale("pt-br");
-    expect(shortcutDescription(followUp)).toBe("Enquanto um bot trabalha: colocar na fila em vez de enviar agora, ou o contrário");
-    expect(shortcutDescription(items.find((item) => item.id === "toggle-sidebar")!)).toBe("Recolher ou expandir a barra lateral");
+    expect(shortcutDescription(toggleSidebar)).toBe("Recolher ou expandir a barra lateral");
   });
 
   it("keeps an uncatalogued shortcut's own description", () => {

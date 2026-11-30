@@ -41,7 +41,7 @@ export function resetWhisperSession(): void {
 }
 
 export function isPlainBrowserHost(capabilities: DesktopCapabilities): boolean {
-  return capabilities.host.platform === "other" && !globalThis.window?.ogb?.platform;
+  return (capabilities.host?.platform ?? "other") === "other" && !globalThis.window?.ogb?.platform;
 }
 
 export function effectiveDictationEngine(
