@@ -218,11 +218,10 @@ export function ChatShareMenu({ bot, className }: { bot: Bot; className: string 
 }
 
 /** The Share button's items: this conversation copied or downloaded. */
-const exportItems = (items: SidebarMenuItem[]): SidebarMenuItem[] => [
-  ...items.filter((item) => EXPORT_ITEMS.includes(item.key)).map((item, index) => ({
+const exportItems = (items: SidebarMenuItem[]): SidebarMenuItem[] =>
+  items.filter((item) => EXPORT_ITEMS.includes(item.key)).map((item, index) => ({
     ...item, heading: undefined, separatorBefore: index === 0, label: t(item.key === "copy" ? "chat.export.copyConversation" : "chat.export.downloadConversation"),
-  })),
-];
+  }));
 
 /** The ⋯ in a team bot's Share dialog: this conversation copied or downloaded. */
 export function ExportMore({ bot }: { bot: Bot }) {

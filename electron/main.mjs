@@ -1430,8 +1430,6 @@ function persistEnvironments(next) {
   try { railChanged(); } catch {}
 }
 
-function applyNativeLanguage() { relabelDesktop({ menu: refreshApplicationMenu, trays: [desktopTray], window: mainWindow, title: mainWindowTitle, badge: applyUnreadBadge }); }
-
 async function workspaceMenuAction(action) {
   try { await action(); } catch (error) {
     await dialog.showMessageBox({ type: "error", message: "Could not update servers", detail: error.message });
