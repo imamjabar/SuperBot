@@ -82,7 +82,7 @@ describe("seat selection in exec helpers", () => {
 
   it("runs commands on the seat's display", async () => {
     const seen: string[][] = [];
-    await containerExec({ key: "shared", containerName: CONTAINER, workspaceDir: "/tmp", viewerPort: null, label: "shared" }, "true", {
+    await containerExec({ containerName: CONTAINER }, "true", {
       runtime: "docker",
       seat: 2,
       exec: async (_command, args) => { seen.push(args); return { code: 0, stdout: "", stderr: "" }; },

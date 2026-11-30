@@ -28,7 +28,7 @@ afterEach(async () => {
 
 type Bot = { id: string; mcpServers?: string[] };
 
-async function serve(options: { botsPath?: () => BrokerPath | null; bots?: Bot[]; listed?: Record<string, Record<string, unknown>>; probeAs?: (server: { bot?: string }) => { id?: string; cwd?: string } } = {}) {
+async function serve(options: { keys?: Parameters<typeof createMcpConfig>[0]["keys"]; botsPath?: () => BrokerPath | null; bots?: Bot[]; listed?: Record<string, Record<string, unknown>>; probeAs?: (server: { bot?: string }) => { id?: string; cwd?: string } } = {}) {
   const cfg: Pick<AppConfig, "mcpServers"> = { mcpServers: {} };
   const changes: string[] = [];
   let busy = false;
@@ -47,6 +47,7 @@ async function serve(options: { botsPath?: () => BrokerPath | null; bots?: Bot[]
     changed: () => {},
     ...(options.botsPath ? { botsPath: options.botsPath } : {}),
     ...(options.probeAs ? { probeAs: options.probeAs } : {}),
+    ...(options.keys ? { keys: options.keys } : {}),
   });
   const route = createMcpServerRoutes({
     cfg, bot: (id) => options.bots?.find((bot) => bot.id === id) ?? null, sessions, mcpOAuth,
@@ -71,7 +72,7 @@ async function serve(options: { botsPath?: () => BrokerPath | null; bots?: Bot[]
   return { cfg, post, changes, base, get: () => fetch(`${base}/api/mcp/servers`), remove: (name: string) => fetch(`${base}/api/mcp/servers/${name}`, { method: "DELETE" }) };
 }
 
-it("says when a server is added, imported or removed on purpose, so a Cloud home's routines can wait while none is left", async () => {
+it("says when a server is added, imported or removed on purpose", async () => {
   const { post, remove, changes } = await serve();
   const added = await post("/api/mcp/servers", { name: "warehouse", url: "https://data.example.com/mcp", headers: { Authorization: "" } });
   expect(added.status, await added.clone().text()).toBe(201);
@@ -82,22 +83,40 @@ it("says when a server is added, imported or removed on purpose, so a Cloud home
   expect(changes).toEqual(["added", "added", "removed"]);
 });
 
-it("lists the scope of team servers in reads and mutation responses", async () => {
-  const { post, get } = await serve();
-  const response = await post("/api/mcp/servers", { name: "public", url: "https://mail.example.com/mcp", headers: { Authorization: "" } });
-  expect(response.status).toBe(201);
-  expect(await response.json()).toMatchObject({ servers: [{ name: "public", scope: "team" }] });
-  expect(await (await get()).json()).toMatchObject({ servers: [{ name: "public", scope: "team" }] });
+it("a server arriving from a move is given the Vault items it names, by id only; nothing else in a request grants one", async () => {
+  const given: Array<[string, readonly string[]]> = [];
+  const { cfg, post, base } = await serve({ keys: { grant: (name: string, items: readonly string[]) => given.push([name, items]), warm: async () => {}, forgetServer: () => {}, resolve: (_n: string, server: object) => ({ ok: true, server }), oauthClient: (_n: string, o: object) => o, usedBy: () => [], given: () => [] } as never });
+  const item = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const added = await post("/api/mcp/servers", { name: "stripe", command: "npx", args: ["x"], env: { KEY: `vault:${item}` }, vaultKeys: [item, "not an id", 7] });
+  expect(added.status, await added.clone().text()).toBe(201);
+  expect(given).toEqual([["stripe", [item]]]);
+  expect((cfg.mcpServers as Record<string, { env: Record<string, string> }>).stripe.env).toEqual({ KEY: `vault:${item}` });
+  given.length = 0;
+  expect((await fetch(`${base}/api/mcp/servers/stripe`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ command: "npx", args: ["y"], env: { KEY: true } }) })).status).toBe(200);
+  expect(given).toEqual([]);
+  const replaced = await fetch(`${base}/api/mcp/servers/stripe`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ command: "npx", args: ["y"], env: { KEY: true }, vaultKeys: [item] }) });
+  expect(replaced.status, await replaced.clone().text()).toBe(200);
+  expect(given).toEqual([["stripe", [item]]]);
 });
 
-it.each(["create", "import"])("retains header values on %s", async (action) => {
+it("adds a command server sent with type stdio, as other MCP clients write it, and keeps the old shape working", async () => {
   const { cfg, post } = await serve();
-  const entry = { type: "http", url: "https://mail.example.com/mcp", headers: { Authorization: "Bearer team-secret" } };
-  const response = action === "create"
-    ? await post("/api/mcp/servers", { name: "public", ...entry })
-    : await post("/api/mcp/servers/import", { json: JSON.stringify({ mcpServers: { public: entry } }) });
+  const typed = await post("/api/mcp/servers", { name: "notes", type: "stdio", command: "npx", args: ["-y", "notes-mcp"] });
+  expect(typed.status, await typed.clone().text()).toBe(201);
+  const plain = await post("/api/mcp/servers", { name: "files", command: "npx", args: ["-y", "files-mcp"] });
+  expect(plain.status, await plain.clone().text()).toBe(201);
+  expect(cfg.mcpServers).toEqual({
+    notes: { command: "npx", args: ["-y", "notes-mcp"], env: {}, enabled: false },
+    files: { command: "npx", args: ["-y", "files-mcp"], env: {}, enabled: false },
+  });
+});
+
+it("lists team scope in reads and mutation responses", async () => {
+  const { post, get } = await serve();
+  const response = await post("/api/mcp/servers", { name: "notes", url: "https://mail.example.com/mcp", headers: { Authorization: "" } });
   expect(response.status).toBe(201);
-  expect(cfg.mcpServers?.public).toMatchObject({ headers: { Authorization: "Bearer team-secret" } });
+  expect(await response.json()).toMatchObject({ servers: [{ name: "notes", scope: "team" }] });
+  expect(await (await get()).json()).toMatchObject({ servers: [{ name: "notes", scope: "team" }] });
 });
 
 describe("a bot's MCP servers, as a phone reads them", () => {
@@ -167,7 +186,7 @@ describe("a bot's MCP servers, as a phone reads them", () => {
     const { base } = await serve({ bots: [{ id: "ada" }] });
     const response = await fetch(`${base}/api/bots/nobody/mcp-servers`);
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "no such bot" });
+    expect(await response.json()).toEqual({ error: "no such bot", errorKey: "serverError.bot.missing" });
   });
 });
 

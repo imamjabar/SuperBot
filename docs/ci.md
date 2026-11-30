@@ -1,8 +1,10 @@
 # CI job selection
 
 Every PR still runs the workflow, its `static` job and the `CI` gate: locale
-validation, lint, the CI-selection tests, the verification-documentation
-checks and the source guards always run. Selection never skips the entire
+validation, lint, the announcements file's check
+(`scripts/check-announcements.mjs`, which installs download from main within
+the hour, so it fails on any invalid edit), the CI-selection tests, the
+verification-documentation checks and the source guards always run. Selection never skips the entire
 workflow. The source guards are the tests that only read the source (the
 vocabulary and locale checks, the size and route ratchets, and the like): they
 take seconds, and they run in `static` as well as in the shards, so a change
@@ -18,13 +20,19 @@ too) into areas, and runs only the jobs some area can affect:
 | locales | `src/locales/*.json` except `en.json`, `src/locales/*.test.ts` | the build, the locale tests: every `src/` test and `scripts/generate-locale.test.mjs` in two Linux shards, with the Electron node tests |
 | web | the rest of `src/`, `public/`, the root `*-preview.html` pages | the build, the eight Linux shards, the renderer smoke |
 | script tests | `scripts/**/*.test.*` | the Linux shards (and Windows', see Windows), the renderer smoke, browser identity |
-| server | `server/`, `shared/`, `enterprise/`, `companion/`, `evals/`, `skills/`, `deploy/`, the Dockerfile, and the renderer files the server or a smoke loads | the build, Linux shards (and Windows', see Windows), behavior evals, packaged server, open-source edition, the macOS smokes, renderer smoke, browser identity, browser driver, Linux package |
+| server | `server/`, `shared/`, `enterprise/`, `companion/`, `evals/`, `skills/`, `deploy/`, the composio broker, the Dockerfile, and the renderer files the server or a smoke loads | the build, Linux shards (and Windows', see Windows), behavior evals, packaged server, open-source edition, the macOS smokes, renderer smoke, browser identity, browser driver, Linux package |
 | Windows computer control | the `electron/` modules that start computer control and lend a PC's screen: `cua`, `cua-failure`, `cua-connection`, `capabilities`, `screen-status`, `shared-cua-connection`, `shared-computer-access`, `lent-screen-tools`, `lent-screen-failures`, `paced-typing` | the same as server, and Windows CUA |
 | desktop | the rest of `electron/`, `build/`, `electron-builder.yml`, `index.html` | the same as server |
+| control plane | `cloudflare/control-plane/` | the control-plane job |
+| announcements | `announcements/`: the cards file, its JSON Schema and pictures | nothing beyond `static`, which validates them |
 | everything | anything else: `.github/` workflows, `package.json`, the lockfile and workspace, tsconfig, vite and vitest config, `third_party/`, `scripts/` code, unknown paths | every job |
 
-The build is static's typecheck, Electron syntax check and UI build. Several
-areas run the union of their jobs. Why the mapping is what it is:
+`static` also validates `server/model-manifest/model-manifest.json` with `scripts/check-model-manifest.mjs`: installs
+download that file from main within hours of a change, so it is checked on every event and fails on any invalid edit.
+
+The build is the `build` job: typecheck, Electron syntax check and UI build,
+about three minutes, beside the shards rather than ahead of them. Several areas
+run the union of their jobs. Why the mapping is what it is:
 
 - The server imports a few renderer files (`SRC_OUTSIDE_RENDERER`), and the
   renderer imports Electron modules, so a server or desktop change can affect
@@ -53,7 +61,7 @@ sets (`laneOf` in `scripts/ci-scope.mjs`):
 | Event | Lane | What runs |
 | --- | --- | --- |
 | `pull_request` | its areas | the table above, with Linux shards, and Windows jobs only for a change that can break Windows (Windows below) |
-| `push` to main, `merge_group` | main | static (typecheck, lint, the build), the eight Linux and eight Windows shards with the Electron node tests, the macOS smokes job, behavior evals, the Linux and Windows packaged server smokes, the open-source edition, the control plane, the renderer smoke and Linux and Windows browser identity |
+| `push` to main, `merge_group` | main | static (lint and the CI checks), the build, the eight Linux and eight Windows shards with the Electron node tests, the macOS smokes job, behavior evals, the Linux and Windows packaged server smokes, the open-source edition, the control plane, the renderer smoke and Linux and Windows browser identity |
 | `schedule` (nightly, 21:17 UTC), `workflow_dispatch` (manual runs, the release branch's CI that `prepare-release.yml` starts, and the release lane) | full | every job on every platform: also the Windows and macOS shards, the Windows packaged server and Windows CUA smokes, Windows and macOS browser identity, the browser driver on all three, the Linux package and the Linux ARM64 installer |
 
 The main lane runs Linux, Windows and one macOS job. The macOS shards, the
@@ -70,15 +78,18 @@ lane, which only an emergency `ship_without_ci` release skips.
   CI run of its own. Main's waiting run is replaced by each push, so without
   that check a replaced run's code would never be tested. Every other push runs
   the main lane.
-- A push whose commit already passed the `CI` gate in a merge group skips
-  the runtime jobs, because the merge group already tested that exact commit.
+- A push whose commit already passed the `CI` gate in a merge group runs only
+  the control-plane job (the broker deploy needs it). The merge queue lands
+  its group's own commit, so the merge group's run tested exactly what the push
+  brings; `ci-scope.mjs` reads that run's gate job, which can pass before the
+  run's last job has finished.
 - Merge groups always run the main lane, whatever they change. Empty or
   unreadable push diffs, and a commit whose CI cannot be read, fall back to the
   main lane; a pull request whose diff cannot be read falls back to every job
   on every platform.
 
-The single `CI` gate keeps the existing required dependencies. `static`
-outputs the selected job ids; the gate wants each required job to have passed
+The single `CI` gate keeps the existing required dependencies, and adds
+`build`. `static` outputs the selected job ids; the gate wants each required job to have passed
 when it was selected and to have been skipped when it was not. Failures,
 cancellations, a missing or malformed selection and unexpected runs or skips
 fail the gate. Advisory jobs remain advisory. A new push to a PR cancels that
@@ -90,17 +101,19 @@ run in the Windows Vitest/Electron jobs.
 ## Vitest shards
 
 The slowest shard sets how long a PR and a release wait. Linux and Windows run
-eight shards each, macOS four (the full lane only); `scripts/ci-scope.mjs`
+eight shards each, macOS five (the full lane only); `scripts/ci-scope.mjs`
 builds the matrix.
 
 **Files at once.** A Linux shard runs four files at a time (`VITEST_WORKERS`,
 `OMB_VITEST_WORKERS` in `vite.config.ts`), one for each of the runner's vCPUs.
 Most of a shard's time is waiting on real servers and fake engines: one file at
 a time it took 16 minutes with the machine 70% idle, and four at a time 5.
-Windows and macOS shards, and every local run, still run one file at a time. So
+A Windows shard runs two files at a time: one at a time it took 9 to 14
+minutes and was the last job of every run that had one. macOS shards, and
+every local run, still run one file at a time. So
 that files side by side never share a port, each worker picks from its own
 (`server/testing/worker-port.ts`); a test that picks a port some other way can
-meet another file's. Four files share the runner's CPU, so test and hook
+meet another file's. Files share the runner's CPU, so test and hook
 timeouts double there, as on Windows (`server/testing/host-timeout.ts`).
 
 **Which files run where.** Linux runs every file. Most e2e files drive
@@ -124,9 +137,12 @@ instead, slowest first, each to the shard with the least time so far. The
 times are `scripts/testing/vitest-shard-weights.json`: for each platform
 (`linux`, `win32`, `darwin`), each file's median seconds on that platform's
 runners, for every file over five seconds and every e2e file. A file not in it
-counts one second, or the median e2e time if it is an e2e file. Every file
-still runs exactly once, and each shard job logs a `duration-sequencer:` line
-with its share.
+counts one second, or the median e2e time if it is an e2e file. In a full run,
+shard 1 also runs the `node --test` suites after vitest. The sequencer reserves
+their measured time (`NODE_TESTS_SECONDS`), about 90 seconds on Linux and two
+minutes on macOS and Windows, and gives that shard less vitest work.
+Every file still runs exactly once, and each shard job logs a
+`duration-sequencer:` line with its share.
 
 Refresh the times from a few recent nightly or manual runs (they have all
 three platforms) when shards drift apart:
@@ -153,6 +169,7 @@ For example, a full Windows shard 3/8 uses PowerShell syntax:
 ```powershell
 $env:OMB_VITEST_E2E = "host"
 $env:OMB_VITEST_SUBSET = ""
+$env:OMB_VITEST_WORKERS = "2"
 pnpm exec vitest run --shard=3/8
 ```
 
@@ -182,7 +199,7 @@ half hours. Now:
 
 - A PR runs the Vitest shards on Ubuntu (and Windows where its change can
   break Windows), a push to main or a merge group on Ubuntu and Windows; the
-  full lane adds four macOS shards, which run the host e2e files only. Only a
+  full lane adds five macOS shards, which run the host e2e files only. Only a
   couple of test blocks are macOS-only.
 - Every PR's, push's and merge group's macOS checks are one job: the
   packaged-server smoke and the Electron smokes.
@@ -379,7 +396,7 @@ instead (Settings → Secrets and variables → Actions → Variables; anything 
   list and to the condition in `ci.yml`'s `static` job. To run Windows on a PR
   as well, label it `windows` (Windows above).
 - **What changes.** `static` runs on `boat-xlarge` (16 vCPU, 32 GB) and is
-  named "typecheck + lint + Linux tests (Boat)". After its usual checks it
+  named "preflight + Linux tests (Boat)". After its usual checks it
   runs the Linux vitest shards, behavior evals and the Linux packaged server
   smoke side by side as lanes of that VM (`scripts/ci-linux-lanes.mjs`, the
   same commands as their GitHub jobs), and prints each lane's log in a group
@@ -468,9 +485,10 @@ JSON
 ```
 
 `ci-stop-closed.yml` only cancels a closed PR's own group (`ci-pr-<n>`), so it
-never touches a merge group's run. The push that lands a group's commit skips
-the runtime jobs, because the merge group already tested that exact commit.
-To turn the queue off, remove the **Require merge queue** rule; nothing in the workflow needs to change.
+never touches a merge group's run. The push that lands a group's commit runs
+only the control-plane job and the broker deploy, because the merge group
+already tested that exact commit. To turn the queue off, remove the **Require
+merge queue** rule; nothing in the workflow needs to change.
 
 While the repository stays user-owned, the one setting that stops two green PRs
 from landing red together is **Require branches to be up to date before

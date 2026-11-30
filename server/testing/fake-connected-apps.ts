@@ -2,7 +2,7 @@
 // endpoint that answers the Google tools the way Composio's multi-execute tool does, as the default connected account.
 import { createServer } from "node:http";
 
-import { CALENDAR_LIST_TOOL, CALENDARS_TOOL, GMAIL_FETCH_TOOL, GMAIL_MESSAGE_TOOL, GMAIL_PROFILE_TOOL, GMAIL_THREAD_TOOL } from "../connected-reads.ts";
+import { CALENDAR_LIST_TOOL, CALENDARS_TOOL, GMAIL_FETCH_TOOL, GMAIL_MESSAGE_TOOL, GMAIL_PROFILE_TOOL, GMAIL_THREAD_TOOL, OUTLOOK_LIST_TOOL, OUTLOOK_MESSAGE_TOOL } from "../connected-reads.ts";
 
 export interface FakeConnectedApps {
   url: string;
@@ -10,18 +10,26 @@ export interface FakeConnectedApps {
   apiKey: string;
   env: Record<string, string>;
   connected: Record<string, boolean>;
+  /** The connected accounts the list names per app. */
+  accounts: Record<string, Array<{ id: string; status: string }>>;
+  /** While set, the connected list answers this many more times, then HTTP 503 until cleared. */
+  inventoryFailsAfter?: number;
   address: string;
   /** Google Calendar event resources of the primary calendar. */
   events: unknown[];
   /** Composio GMAIL_FETCH_EMAILS messages. */
   emails: unknown[];
   calendars: unknown[];
+  /** Microsoft Graph message resources, as Composio's Outlook tools pass them on. */
+  outlook: unknown[];
   /** A thread's messages by thread id; unset, the inbox entries with that thread id. */
   threads: Record<string, unknown[]>;
   /** While set, every Gmail tool answers with this error, as Composio passes Google's on. */
   gmailError?: string;
   /** Every tool call that reached the service, with its arguments and the whole multi-execute item. */
   calls: Array<{ tool: string; arguments: unknown; item: Record<string, unknown> }>;
+  /** Each file a tool call was to read: the upload request, then the bytes put to its link. */
+  uploads: Array<{ request: unknown; key: string; bytes?: Buffer; contentType?: string }>;
   close(): Promise<void>;
 }
 
@@ -34,7 +42,7 @@ const field = (value: unknown, name: string): unknown => (value && typeof value 
 
 export async function startFakeConnectedApps(): Promise<FakeConnectedApps> {
   const fake: Omit<FakeConnectedApps, "url" | "token" | "apiKey" | "env" | "close"> = {
-    connected: { gmail: true, googlecalendar: true }, address: "me@example.test", events: [], emails: [], calls: [], threads: {},
+    connected: { gmail: true, googlecalendar: true }, accounts: {}, address: "me@example.test", events: [], emails: [], calls: [], threads: {}, outlook: [], uploads: [],
     calendars: [{ id: "me@example.test", primary: true, accessRole: "owner", selected: true }],
   };
 
@@ -45,6 +53,15 @@ export async function startFakeConnectedApps(): Promise<FakeConnectedApps> {
     if (slug === GMAIL_FETCH_TOOL) {
       const after = Number(/after:(\d+)/.exec(String(field(args, "query")))?.[1] ?? 0) * 1000;
       return { messages: fake.emails.filter((message) => Date.parse(String(field(message, "messageTimestamp"))) >= after) };
+    }
+    if (slug === OUTLOOK_LIST_TOOL) {
+      const after = Date.parse(String(field(args, "received_date_time_ge")));
+      return { value: fake.outlook.filter((message) => Date.parse(String(field(message, "receivedDateTime"))) >= after) };
+    }
+    if (slug === OUTLOOK_MESSAGE_TOOL) {
+      const message = fake.outlook.find((one) => field(one, "id") === field(args, "message_id"));
+      if (!message) throw new ToolFailure(NOT_FOUND);
+      return message;
     }
     if (slug === GMAIL_PROFILE_TOOL) return { emailAddress: fake.address };
     if (slug === GMAIL_MESSAGE_TOOL) {
@@ -60,9 +77,20 @@ export async function startFakeConnectedApps(): Promise<FakeConnectedApps> {
   }
 
   const server = createServer(async (req, res) => {
-    let raw = "";
-    for await (const chunk of req) raw += chunk;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const raw = Buffer.concat(chunks).toString("utf8");
     res.setHeader("content-type", "application/json");
+    if (req.method === "POST" && req.url === "/v1/files/upload") {
+      const key = `fake-files/${fake.uploads.length + 1}`;
+      fake.uploads.push({ request: JSON.parse(raw), key });
+      return res.end(JSON.stringify({ key, url: `http://127.0.0.1:${(server.address() as { port: number }).port}/upload/${fake.uploads.length}` }));
+    }
+    const put = req.method === "PUT" ? /^\/upload\/(\d+)$/.exec(req.url ?? "") : null;
+    if (put && fake.uploads[Number(put[1]) - 1]) {
+      Object.assign(fake.uploads[Number(put[1]) - 1]!, { bytes: Buffer.concat(chunks), contentType: req.headers["content-type"] });
+      return res.end("{}");
+    }
     const reqUrl = req.url ?? "";
     const reqPath = reqUrl.split("?")[0]!;
     if (req.method === "POST" && reqPath === "/api/v3.1/tool_router/session") {
@@ -104,7 +132,12 @@ export async function startFakeConnectedApps(): Promise<FakeConnectedApps> {
       return res.end(JSON.stringify({ items: [] }));
     }
     if (req.method === "GET" && req.url === "/v1/connectors/connected") {
-      return res.end(JSON.stringify({ services: Object.fromEntries(Object.entries(fake.connected).map(([slug, connected]) => [slug, { connected }])) }));
+      if (fake.inventoryFailsAfter !== undefined && fake.inventoryFailsAfter-- <= 0) {
+        res.statusCode = 503;
+        return res.end(JSON.stringify({ error: "fake connected apps: account inventory down" }));
+      }
+      return res.end(JSON.stringify({ services: Object.fromEntries(Object.entries(fake.connected).map(([slug, connected]) =>
+        [slug, { connected, ...(fake.accounts[slug] ? { accounts: fake.accounts[slug] } : {}) }])) }));
     }
     // A connection card's status check: the services it names.
     if (req.method === "GET" && req.url?.startsWith("/v1/connectors?")) {

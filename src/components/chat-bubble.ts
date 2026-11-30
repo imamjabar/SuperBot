@@ -1,58 +1,57 @@
 import { cn } from "@/lib/cn";
 import { failedTurnCause } from "@/lib/failed-turn";
 import { isStatusActivity } from "@/lib/activity-runs";
+import { automationNote } from "@/lib/automation-note";
 import { peerLine, peerRequest } from "@/lib/peer-message";
 import { localDay } from "@/lib/transcript-derivations";
 import type { TranscriptItem } from "@/lib/activity-runs";
-import type { PeerExchangeGroup } from "@/lib/peer-exchange";
 import type { Message } from "@/state/store";
 import { isCancelledTranscriptRow } from "../../shared/client-cancel";
 import { isPureLeakedSystemHarnessMessage } from "../../shared/system-message-guard.ts";
 
-/** Simple mode's message text: 15/22 on every screen, the size whose cap height matches the design. */
-export const SIMPLE_BUBBLE_TEXT = "text-body leading-[22px]";
+/** Simple mode's message text: 15/22, the size whose cap height matches the design. */
+export const SIMPLE_BUBBLE_TEXT = "text-[15px] leading-[22px]";
 
-const SIMPLE_BUBBLE_SHAPE = `min-w-9 rounded-[20px] px-3.5 py-2 max-sm:px-3.5 max-sm:py-2.5 ${SIMPLE_BUBBLE_TEXT}`;
+const SIMPLE_BUBBLE_SHAPE = `min-w-9 rounded-[18px] px-3 py-[7px] ${SIMPLE_BUBBLE_TEXT}`;
 
-/** Simple mode's bot bubble: the one surface tone. */
-export const SIMPLE_BOT_BUBBLE = `${SIMPLE_BUBBLE_SHAPE} bg-card text-ink`;
+/** A bot's bubble finish on a light ground: a top-lit sheen and a 0.5px inset line of ink (styles.css, DESIGN §8). */
+export const BOT_BUBBLE_FINISH = "bubble-finish";
+
+/** Simple mode's bot bubble: the one surface tone, finished. */
+export const SIMPLE_BOT_BUBBLE = `${SIMPLE_BUBBLE_SHAPE} bg-card ${BOT_BUBBLE_FINISH} text-ink`;
 
 /** Simple mode's own bubble; the bot's colour, when on, comes from its inline style. */
 export const SIMPLE_USER_BUBBLE = `${SIMPLE_BUBBLE_SHAPE} bg-bubble-user font-normal`;
 
-/** At most 560 wide, 80% of the column, and always 82px short of it, so a reply never meets the far edge. A phone gives
- * a bot bubble 92% of the column and the person's own 85%. */
-const SIMPLE_DESKTOP_MAX = "max-w-[min(var(--chat-bubble-max),var(--chat-bubble-pct),calc(100%-82px))]";
-export const SIMPLE_BUBBLE_MAX = `${SIMPLE_DESKTOP_MAX} max-sm:max-w-[92%]`;
-export const SIMPLE_USER_BUBBLE_MAX = `${SIMPLE_DESKTOP_MAX} max-sm:max-w-[85%]`;
+/** At most 560 wide, 80% of the column, and always 82px short of it, so a reply never meets the far edge. */
+export const SIMPLE_BUBBLE_MAX = "max-w-[min(var(--chat-bubble-max),var(--chat-bubble-pct),calc(100%-82px))]";
 
 /** A plain-text bot bubble drawn outside the transcript's own Bubble: a widget's text fallback or a row that failed. */
 export function plainBotBubble(simple: boolean): string {
   return simple
     ? cn("chat-text w-fit whitespace-pre-wrap", SIMPLE_BUBBLE_MAX, SIMPLE_BOT_BUBBLE)
-    : "chat-text w-fit max-w-[min(var(--chat-bubble-max),var(--chat-bubble-pct))] rounded-2xl bg-card px-4 py-2.5 text-body leading-relaxed whitespace-pre-wrap text-ink";
+    : `chat-text w-fit max-w-[min(var(--chat-bubble-max),var(--chat-bubble-pct))] rounded-2xl bg-card ${BOT_BUBBLE_FINISH} px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-ink`;
 }
 
 /** Simple mode's transcript spaces rows 16px apart (ChatView's data-simple-rows); a row in the same group pulls up 12px, to 4px. */
-export const SIMPLE_STACKED = "-mt-3 max-sm:-mt-2";
+export const SIMPLE_STACKED = "-mt-3";
 
-/** Where a Simple bubble meets its group's neighbours: those corners tighten to 6px on the bubble's own side. */
+/** Where a Simple bubble meets its group's neighbours. */
 export interface BubbleJoin {
   above: boolean;
   below: boolean;
 }
 
+/** A bubble in a run of its sender's bubbles keeps a tail: its bottom corner on its own side tightens to 6px
+ * (18 18 18 6 for a bot, mirrored for the person), and its top corners stay round. A lone bubble stays round. */
 export function joinedCorners(side: "start" | "end", join: BubbleJoin): string {
-  return cn(
-    join.above && (side === "start" ? "rounded-ss-[6px]" : "rounded-se-[6px]"),
-    join.below && (side === "start" ? "rounded-es-[6px]" : "rounded-ee-[6px]"),
-  );
+  return cn((join.above || join.below) && (side === "start" ? "rounded-es-[6px]" : "rounded-ee-[6px]"));
 }
 
 /** Which bubble group a transcript row belongs to in Simple mode: this bot's words, the person's own words, or none. */
 export function bubbleGroup(message: Message, botId: string): "bot" | "user" | null {
-  if (message.kind !== "text" || message.publishedPage || message.automation || message.helperFollowup) return null;
-  if (message.role === "user") return peerLine(message) ? null : "user";
+  if (message.kind !== "text" || message.publishedPage || message.template || message.automation || message.helperFollowup) return null;
+  if (message.role === "user") return peerLine(message) || automationNote(message) ? null : "user";
   if (message.role !== "bot" || peerRequest(message, botId)) return null;
   return isPureLeakedSystemHarnessMessage(message.text) && !message.attachments?.length ? null : "bot";
 }
@@ -67,7 +66,7 @@ export function quietRow(message: Message, showToolCalls: boolean): boolean {
   if (message.reaction || message.helperFollowup) return true;
   if (message.kind === "digest") return !showToolCalls;
   if (message.kind !== "activity" || showToolCalls) return false;
-  if (message.dataResult || message.comm || message.threadRef || message.relay || isStatusActivity(message)) return false;
+  if (message.dataResult || message.comm || message.threadRef || message.relay || message.checkBack || isStatusActivity(message)) return false;
   return !(message.tool && failedTurnCause(message.tool.name) !== null);
 }
 
@@ -122,19 +121,18 @@ export function needsStamp(prev: Message | undefined, first: Message, simple: bo
 }
 
 /** How Simple mode lays out a transcript's rows: which bubbles join, and which cards tuck under their bot's bubble. */
-export function simpleRowLayout(items: readonly (TranscriptItem | PeerExchangeGroup)[], { botId, showToolCalls, unreadIds }: {
+export function simpleRowLayout(items: readonly TranscriptItem[], { botId, showToolCalls, unreadIds }: {
   botId: string; showToolCalls: boolean; unreadIds: ReadonlySet<string> | null;
 }): { joins: BubbleJoin[]; tucks: boolean[] } {
-  const rowsOf = (item: TranscriptItem | PeerExchangeGroup) => item.kind === "message" ? [item.message] : item.messages;
+  const rowsOf = (item: TranscriptItem) => item.kind === "message" ? [item.message] : item.messages;
   const dividerAt = unreadIds ? items.findIndex((item) => rowsOf(item).some((row) => unreadIds.has(row.id))) : -1;
   const slots = items.map((item, i): TranscriptSlot => {
     const previous = items[i - 1];
     const stamped = needsStamp(previous && rowsOf(previous).at(-1), rowsOf(item)[0]!, true) && i > 0 || i === dividerAt;
-    if (item.kind === "peer-exchange") return { group: null, hidden: false, breakBefore: stamped || i === 0, breakAfter: false, stamped };
     if (item.kind !== "message") return { group: null, hidden: !showToolCalls, breakBefore: stamped || i === 0, breakAfter: false, stamped };
     const m = item.message;
     const group = isCancelledTranscriptRow(m) ? null : bubbleGroup(m, botId);
-    const hidden = !group && (quietRow(m, showToolCalls) || (m.role === "bot" && m.kind === "text" && !m.publishedPage && !peerRequest(m, botId) && isPureLeakedSystemHarnessMessage(m.text) && !m.attachments?.length));
+    const hidden = !group && (quietRow(m, showToolCalls) || (m.role === "bot" && m.kind === "text" && !m.publishedPage && !m.template && !peerRequest(m, botId) && isPureLeakedSystemHarnessMessage(m.text) && !m.attachments?.length));
     const sender = m.role === "bot" && !peerLine(m) && !peerRequest(m, botId) ? botId : null;
     return { group, hidden, breakBefore: stamped || i === 0 || Boolean(m.automation), breakAfter: Boolean(m.setupOffer), stamped, sender };
   });

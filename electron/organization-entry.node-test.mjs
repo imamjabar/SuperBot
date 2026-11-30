@@ -213,7 +213,7 @@ test("native entry checks owned server readiness before creating, sending to, or
 
 test("startup delivers a pending organisation action before default navigation and falls back after cancellation", () => {
   const main = readFileSync(new URL("./main.mjs", import.meta.url), "utf8");
-  const startup = main.slice(main.indexOf("  let restoredOrganizationEntry = false;"), main.indexOf("  if (hostedAccount)"));
+  const startup = main.slice(main.indexOf("  let restoredOrganizationEntry = false;"), main.indexOf("  // Reconcile incomplete setup"));
   assert.ok(startup.indexOf("await deliverOrganizationEntry()") < startup.indexOf("createWindow()"));
   assert.match(startup, /if \(!hiddenStart && !restoredOrganizationEntry && !deliveredOrganizationEntry\)/);
 });

@@ -252,7 +252,7 @@ describe("the Move from Grok Bot popup", () => {
 
   it("stays away from those who can't add a bot and from what isn't ours to promote: a member, a branded build", async () => {
     returning();
-    viewer = { canSave: false };
+    viewer = { hosted: false, canSave: false };
     expect(await launch(), "a member").not.toContain(TITLE);
     viewer = LOCAL_VIEWER;
     f.brand = "file";

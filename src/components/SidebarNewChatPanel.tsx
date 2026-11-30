@@ -1,7 +1,10 @@
+import { isPlaceId } from "@/lib/place-chat";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Plus, Users, X } from "lucide-react";
 import { openBot, useStore, type Bot } from "@/state/store";
 import { rankByName } from "@/lib/palette-rank";
+import { imeComposing } from "@/lib/send-key";
+import { useShowThreads } from "@/lib/thread-preferences";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
@@ -50,6 +53,7 @@ export function SidebarNewChatPanel({
   style?: CSSProperties;
 }) {
   const { state, dispatch } = useStore();
+  const showThreads = useShowThreads();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(onNewBot ? 2 : 1);
   const [place, setPlace] = useState(() => newChatPanelPlacement(null, typeof window === "undefined" ? 0 : window.innerWidth));
@@ -80,17 +84,18 @@ export function SidebarNewChatPanel({
     selectedRef.current?.scrollIntoView({ block: "nearest" });
   }, [cursor]);
 
-  const bots = rankByName(state.bots.filter((bot) => !bot.hidden), query);
+  const bots = rankByName(state.bots.filter((bot) => !bot.hidden && !isPlaceId(bot.id)), query);
   const actions = [
     ...(onNewBot ? [{ key: "bot", icon: <Plus size={16} />, label: t("sidebar.newChat.createBot"), run: onNewBot }] : []),
     { key: "group", icon: <Users size={16} />, label: t("sidebar.newChat.createGroup"), run: onNewGroup },
   ];
   const count = actions.length + bots.length;
   const selected = cursor < actions.length ? cursor : bots.length ? Math.min(cursor, count - 1) : -1;
-  const rowLabel = t("sidebar.newChat.open");
+  const rowLabel = showThreads ? t("sidebar.newChat.start") : t("sidebar.newChat.open");
 
   const start = (bot: Bot) => {
-    openBot(dispatch, bot);
+    if (showThreads) dispatch({ type: "newTask", botId: bot.id });
+    else openBot(dispatch, bot, false);
     onClose();
   };
   const activate = (index: number) => {
@@ -102,7 +107,8 @@ export function SidebarNewChatPanel({
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if (event.nativeEvent.isComposing) return;
+    // Enter and Escape that pick or cancel an input-method candidate belong to the IME, not to this list or the panel.
+    if (imeComposing(event.nativeEvent)) { event.stopPropagation(); return; }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setCursor(selected < 0 ? 0 : (selected + 1) % count);
@@ -116,7 +122,7 @@ export function SidebarNewChatPanel({
   };
 
   const rowClass = (index: number) => cn(
-    "flex h-12 w-full items-center gap-3 rounded-2xl px-3 text-start text-body-sm text-ink outline-none focus-visible:bg-raised-hover",
+    "flex h-12 w-full items-center gap-3 rounded-2xl px-3 text-start text-[14px] text-ink outline-none focus-visible:bg-raised-hover",
     index === selected && "bg-raised-hover",
   );
 
@@ -140,7 +146,7 @@ export function SidebarNewChatPanel({
         "flex h-12 shrink-0 items-center gap-2 px-4",
         place.floating && "rounded-b-2xl bg-app",
       )}>
-        <label htmlFor="new-chat-to" className="shrink-0 text-body-sm text-ink-secondary">{t("sidebar.newChat.to")}</label>
+        <label htmlFor="new-chat-to" className="shrink-0 text-[14px] text-ink-secondary">{t("sidebar.newChat.to")}</label>
         <input
           id="new-chat-to"
           autoFocus
@@ -152,7 +158,7 @@ export function SidebarNewChatPanel({
           aria-controls="new-chat-bots"
           autoComplete="off"
           spellCheck={false}
-          className="h-7 min-w-0 flex-1 bg-transparent text-body-sm text-ink placeholder:text-ink-secondary focus:outline-none"
+          className="h-7 min-w-0 flex-1 bg-transparent text-[14px] text-ink placeholder:text-ink-secondary focus:outline-none"
         />
         <button
           type="button"
@@ -185,9 +191,9 @@ export function SidebarNewChatPanel({
           </div>
         ))}
         {state.bots.every((bot) => bot.hidden) ? (
-          <div className="px-3 py-4 text-center text-small text-ink-secondary">{t("sidebar.newChannel.emptyHint")}</div>
+          <div className="px-3 py-4 text-center text-[13px] text-ink-secondary">{t("sidebar.newChannel.emptyHint")}</div>
         ) : bots.length === 0 ? (
-          <div className="px-3 py-4 text-center text-small text-ink-secondary">{t("sidebar.newChat.noMatch", { query: query.trim() })}</div>
+          <div className="px-3 py-4 text-center text-[13px] text-ink-secondary">{t("sidebar.newChat.noMatch", { query: query.trim() })}</div>
         ) : bots.map((bot, i) => {
           const index = actions.length + i;
           const subtext = newChatSubtext(bot);

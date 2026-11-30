@@ -10,10 +10,12 @@ import { localizedTaskTitle } from "@/lib/task-title";
 import { COMPACT_BUBBLE } from "@/lib/compact-chip";
 import { formatTaskTokens, headlineTokens, usageDetail } from "@/lib/usage";
 import { nextRename } from "@/lib/rename";
+import { imeComposing } from "@/lib/send-key";
 import { FolderIcon, NewThreadButton } from "./BotProjects";
-import { attentionOwnerName, AttentionThreadRows, threadsWhenTreeHidden, type AttentionThread } from "./SidebarBotActivity";
+import { attentionJump, attentionOwnerName, AttentionThreadRows, crossBotAttentionThreads, threadsWhenTreeHidden, type AttentionThread } from "./SidebarBotActivity";
 import { formatUpdatedAt, orderedThreadList, threadByline, threadRecency, threadUpdatedLabel, useRelativeNow } from "./SidebarThreadRow";
 import { Select } from "./Select";
+import { threadRowCloser } from "@/lib/room-thread-close";
 
 export const TASK_PICKER_DISMISS_MS = 500;
 
@@ -36,8 +38,9 @@ export function filterTasks<T extends { title: string }>(tasks: readonly T[], qu
   const substring: T[] = [];
   for (const task of tasks) {
     const title = task.title.toLowerCase();
-    if (title.startsWith(needle)) prefix.push(task);
-    else if (title.includes(needle)) substring.push(task);
+    const displayed = localizedTaskTitle(task.title).toLowerCase();
+    if (title.startsWith(needle) || displayed.startsWith(needle)) prefix.push(task);
+    else if (title.includes(needle) || displayed.includes(needle)) substring.push(task);
   }
   return [...prefix, ...substring];
 }
@@ -226,7 +229,7 @@ function ConversationTaskPicker({
         title={switchTitle}
         aria-label={t("task.switch")}
         className={cn(
-          "flex max-w-[220px] items-center gap-1.5 rounded-full border border-hairline/40 px-2.5 py-1 text-small text-ink-secondary hover:bg-raised hover:text-ink",
+          "flex max-w-[220px] items-center gap-1.5 rounded-full border border-hairline/40 px-2.5 py-1 text-[13px] text-ink-secondary hover:bg-raised hover:text-ink",
           COMPACT_BUBBLE,
         )}
       >
@@ -256,6 +259,7 @@ function ConversationTaskPicker({
                 onClick={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
                 onKeyDown={(e) => {
+                  if (imeComposing(e.nativeEvent)) { e.stopPropagation(); return; }
                   if (e.key === "Escape") {
                     e.preventDefault();
                     e.stopPropagation();
@@ -263,7 +267,7 @@ function ConversationTaskPicker({
                     else closeMenu();
                     return;
                   }
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  if (e.key === "Enter") {
                     e.preventDefault();
                     const first = results[0];
                     if (!first) return;
@@ -274,17 +278,17 @@ function ConversationTaskPicker({
                 }}
                 placeholder={t("task.search")}
                 aria-label={t("task.search")}
-                className="w-full bg-transparent text-small text-ink placeholder:text-ink-tertiary focus:outline-none"
+                className="w-full bg-transparent text-[13px] text-ink placeholder:text-ink-tertiary focus:outline-none"
               />
             </div>
           </div>
           <div className="max-h-[320px] overflow-y-auto" role="group" aria-label={looking ? t("task.matching", { count: results.length }) : t("task.list")}>
             {attentionRows.length > 0 && <div className="pb-1">
-              <div className="flex items-center gap-1.5 px-2 pb-1 pt-1.5 text-caption font-medium text-ink-secondary"><Activity size={14} />{t("attention.title")}</div>
+              <div className="flex items-center gap-1.5 px-2 pb-1 pt-1.5 text-[12px] font-medium text-ink-secondary"><Activity size={14} />{t("attention.title")}</div>
               <AttentionThreadRows inset entries={attentionRows} onJump={(entry) => { onAttentionJump?.(entry); closeMenu(); }} />
             </div>}
             {results.length === 0 ? (
-              <div className="px-2 py-6 text-center text-small text-ink-secondary">
+              <div className="px-2 py-6 text-center text-[13px] text-ink-secondary">
                 {t("task.noMatch", { query: looking })}
               </div>
             ) : visible.map((task, index) => {
@@ -293,7 +297,7 @@ function ConversationTaskPicker({
               const heading = grouped?.find((group) => group.tasks[0]?.threadId === task.threadId)?.project;
               return (
                 <Fragment key={task.threadId}>
-                {bot?.projects?.length && heading ? <div className={cn("flex items-center gap-1.5 px-2 pb-1 pt-2 text-caption font-medium text-ink-secondary", index > 0 && "border-t border-hairline/30")}>{heading.id && <FolderIcon emoji={heading.emoji} size={12} />}{heading.name}</div> : null}
+                {bot?.projects?.length && heading ? <div className={cn("flex items-center gap-1.5 px-2 pb-1 pt-2 text-[12px] font-medium text-ink-secondary", index > 0 && "border-t border-hairline/30")}>{heading.id && <FolderIcon emoji={heading.emoji} size={12} />}{heading.name}</div> : null}
                 <div
                   className={cn("group flex items-center gap-2 rounded-md px-2 py-1.5", active ? "bg-menu-active" : "hover:bg-menu-hover")}
                 >
@@ -310,7 +314,8 @@ function ConversationTaskPicker({
                       onMouseDown={(e) => e.stopPropagation()}
                       onBlur={() => commitRename(task.threadId, true)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                        if (imeComposing(e.nativeEvent)) { e.stopPropagation(); return; }
+                        if (e.key === "Enter") {
                           e.preventDefault();
                           e.stopPropagation();
                           commitRename(task.threadId, true);
@@ -321,7 +326,7 @@ function ConversationTaskPicker({
                           commitRename(task.threadId, false);
                         }
                       }}
-                      className="min-w-0 flex-1 rounded bg-inset px-1.5 py-0.5 text-small text-ink focus:outline-none"
+                      className="min-w-0 flex-1 rounded bg-inset px-1.5 py-0.5 text-[13px] text-ink focus:outline-none"
                     />
                   ) : (
                     <button
@@ -344,8 +349,8 @@ function ConversationTaskPicker({
                       className="min-w-0 flex-1 text-left"
                       title={t("task.renameHint")}
                     >
-                      <div dir="auto" className="truncate text-body-sm leading-[18px] text-ink">{localizedTaskTitle(task.title)}</div>
-                      <div className="text-micro text-ink-secondary">
+                      <div dir="auto" className="truncate text-[14px] leading-[18px] text-ink">{localizedTaskTitle(task.title)}</div>
+                      <div className="text-[11px] text-ink-secondary">
                         {task.activity === "waiting-on-you" ? `${t("task.waiting")} · ` : task.waitingForTeammates ? `${t("task.waitingOnTeammate")} · ` : task.busy ? `${t("chat.activity.working")} · ` : task.unread ? `${t("task.unread")} · ` : ""}
                         <TaskUpdatedTime task={task} now={now} />
                         <TaskUsage usage={task.usage} />
@@ -400,14 +405,14 @@ function ConversationTaskPicker({
             })}
           </div>
           <div role="separator" className={MENU_ITEM_SEPARATOR} />
-          {bot ? <NewThreadButton bot={bot} onCreated={closeMenu} className="min-h-[30px] w-full rounded-md px-2 text-body-sm text-ink hover:bg-menu-hover" /> : <button
+          {bot ? <NewThreadButton bot={bot} onCreated={closeMenu} className="min-h-[30px] w-full rounded-md px-2 text-[14px] text-ink hover:bg-menu-hover" /> : <button
             type="button"
             onClick={() => {
               onNew();
               closeMenu();
             }}
             disabled={busy}
-            className="flex min-h-[30px] w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body-sm text-ink hover:bg-menu-hover disabled:opacity-40"
+            className="flex min-h-[30px] w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[14px] text-ink hover:bg-menu-hover disabled:opacity-40"
           >
             <SquarePen size={16} className="text-ink-secondary" /> {t("task.newShort")}
           </button>}
@@ -419,6 +424,8 @@ function ConversationTaskPicker({
 
 export function BotActivityPicker({ bot }: { bot: Bot }) {
   const { state, dispatch } = useStore();
+  const showThreads = false;
+  if (showThreads) return null;
   const activity = threadsWhenTreeHidden(bot, state.pendingQueued).filter((task) => task.threadId !== bot.threadId);
   if (!activity.length) return null;
   return (
@@ -433,11 +440,32 @@ export function BotActivityPicker({ bot }: { bot: Bot }) {
           {task.title} · {task.activity === "waiting-on-you" ? t("task.waiting") : task.waitingForTeammates ? t("task.waitingOnTeammate") : task.busy || task.activity === "working" ? t("chat.activity.working") : task.queued ? t("task.queued") : t("task.unread")}
         </option>)}
       </Select>
-      <span dir="auto" className="truncate text-caption text-ink-secondary">{bot.tasks?.find((task) => task.threadId === bot.threadId)?.title}</span>
+      <span dir="auto" className="truncate text-[12px] text-ink-secondary">{bot.tasks?.find((task) => task.threadId === bot.threadId)?.title}</span>
     </div>
   );
 }
 
+export function TaskPicker({ bot }: { bot: Bot }) {
+  const { state, dispatch } = useStore();
+  const showThreads = false;
+  if (!showThreads) return null;
+  return (
+    <ConversationTaskPicker
+      threadId={bot.threadId}
+      tasks={orderedThreadList((bot.tasks ?? []).filter((task) => !task.routineRunId))}
+      busy={false}
+      bot={bot}
+      attention={crossBotAttentionThreads(state.bots, state.pendingQueued, bot.id, state.groups)}
+      onNew={() => dispatch({ type: "newTask", botId: bot.id })}
+      onSwitch={(threadId) => dispatch({ type: "switchTask", botId: bot.id, threadId })}
+      onRename={(threadId, title) => dispatch({ type: "renameTask", botId: bot.id, threadId, title })}
+      onDelete={(threadId) => dispatch({ type: "deleteTask", botId: bot.id, threadId })}
+      onMove={(threadId, projectId) => dispatch({ type: "updateTask", botId: bot.id, threadId, patch: { projectId } })}
+      onPin={(threadId, pinned) => dispatch({ type: "updateTask", botId: bot.id, threadId, patch: { pinned } })}
+      onAttentionJump={(entry) => attentionJump(dispatch, entry, state)}
+    />
+  );
+}
 
 export function GroupTaskPicker({ group }: { group: Group }) {
   const { dispatch } = useStore();
@@ -445,6 +473,7 @@ export function GroupTaskPicker({ group }: { group: Group }) {
     return (group.tasks ?? []).map((task) => ({
       ...task,
       busy: Boolean(task.working || task.busyBotId),
+      closedBy: threadRowCloser(task),
     }));
   }, [group.tasks]);
   return (

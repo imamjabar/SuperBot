@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { cloudHomeLendingRefusal, createCloudRoutineAuthors } from "../phones/owner.ts";
+import { cloudHomeLendingRefusal, createCloudRoutineAuthors, type CloudHomeLendingRefusal } from "../phones/owner.ts";
 import { personKey } from "../person-key.ts";
 import type { PhoneBot, PhonePlace } from "../phones/access.ts";
 import { createPhoneHost } from "../phones/host.ts";
@@ -23,6 +23,9 @@ type Turn = { botId: string; threadId: string; generation: string };
 
 /** The owner of a desktop's phones: whoever works at this machine or holds an admin session. */
 const DESKTOP_OWNER = "owner";
+
+/** Why a turn is not the owner's own: a server several people share, a service-trust machine, or the lent-computer verdict. */
+export type TurnOwnerRefusal = "shared" | "service" | CloudHomeLendingRefusal | "memory-changed" | "memory-changed-here";
 
 export interface PhonesDeps {
   dataDir: string;
@@ -69,7 +72,12 @@ export function createPhones(deps: PhonesDeps) {
   }
 
   function turnOwner(turn: Turn): string | null {
-    if (!desktopPhones()) return null;
+    return turnOwnerRefusal(turn) !== null ? null : DESKTOP_OWNER;
+  }
+
+  /** Null when the turn is the owner's own (turnOwner); otherwise why not. */
+  function turnOwnerRefusal(turn: Turn): TurnOwnerRefusal | null {
+    if (!desktopPhones()) return deps.sharedMembership() ? "shared" : "service";
     const req = deps.request(turn.threadId);
     const lending = desktopLendingTurn({
       generation: turn.generation,
@@ -92,7 +100,7 @@ export function createPhones(deps: PhonesDeps) {
         return Boolean(routine && routineAuthors?.authored(routine.id, routine));
       },
     });
-    return cloudHomeLendingRefusal(lending) === null ? DESKTOP_OWNER : null;
+    return cloudHomeLendingRefusal(lending);
   }
 
   const fromPhone = (auth: RequestAuth): boolean => {
@@ -118,6 +126,7 @@ export function createPhones(deps: PhonesDeps) {
       return sendId;
     },
     turnOwner,
+    turnOwnerRefusal,
     /** Where the person is, from where the turn came from: the phone's send, the person at the computer, or nobody. */
     place(threadId: string, personAsked: boolean): PhonePlace {
       const request = deps.request(threadId);

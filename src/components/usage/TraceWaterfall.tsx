@@ -1,17 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { SettingsLook } from "../SettingsPrimitives";
 import { ChevronDown, ChevronRight, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { formatTokens, hasFiniteCost } from "@/lib/usage";
 import {
-  formatCost, formatDuration, formatTick, groupLabel, timeAxis, toolLabel, traceBadges, traceRows, type TraceRow,
+  formatCost, formatDuration, formatTick, groupLabel, runTitle, timeAxis, toolLabel, traceBadges, traceRows, type TraceRow,
 } from "@/lib/usage-trace";
 import { useStore, type InstanceInfo } from "@/state/store";
 import type { TraceDetail, TraceNode, TraceRootSummary, TraceTotals } from "../../../shared/usage-trace";
 import { appName, StepIcon, ToolIcon, TurnAvatar, useAppCards } from "./TraceIcon";
 
-export function modelName(model: string, instances: readonly InstanceInfo[]): string {
-  for (const instance of instances) {
+export function modelName(model: string, instances: readonly InstanceInfo[], driverKind?: string): string {
+  const own = instances.filter((instance) => instance.driverKind === driverKind);
+  for (const instance of [...own, ...instances]) {
     const label = instance.models?.options?.find((option) => option.id === model)?.label;
     if (label) return label;
   }
@@ -20,13 +22,26 @@ export function modelName(model: string, instances: readonly InstanceInfo[]): st
 
 export function LiveBadge() {
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent/12 px-2.5 py-1 text-small font-medium text-accent" data-testid="trace-live">
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent/12 px-2.5 py-1 text-[13px] font-medium text-accent" data-testid="trace-live">
       <span className="size-1.5 animate-pulse rounded-full bg-accent" />{t("trace.live")}
     </span>
   );
 }
 
 export function StatStrip({ items }: { items: Array<{ label: string; value: string; tone?: "danger"; hint?: string }> }) {
+  // Settings: sentence-case labels that never cut off, three to a row.
+  if (useContext(SettingsLook)) {
+    return (
+      <dl className="grid grid-cols-3">
+        {items.map((item, index) => (
+          <div key={item.label} title={item.hint} className={cn("min-w-0 px-4 py-3", index % 3 !== 0 && "border-l-[0.5px] border-(--settings-edge)", index >= 3 && "border-t-[0.5px] border-(--settings-edge)")}>
+            <dt className="text-[12px] leading-4 text-ink-secondary">{item.label}</dt>
+            <dd className={cn("mt-1 text-[18px] font-medium leading-6 tabular-nums [overflow-wrap:anywhere]", item.tone === "danger" ? "text-danger" : "text-ink")}>{item.value}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
   return (
     <dl className="grid grid-cols-3 sm:grid-cols-6">
       {items.map((item, index) => (
@@ -35,8 +50,8 @@ export function StatStrip({ items }: { items: Array<{ label: string; value: stri
           className={cn("min-w-0 px-4 py-3.5 sm:px-5", index % 3 !== 0 && "border-l border-hairline/40", index >= 3 && "border-t border-hairline/40 sm:border-t-0", index === 3 && "sm:border-l")}
           title={item.hint}
         >
-          <dt className="truncate text-micro font-medium uppercase tracking-[0.08em] text-ink-secondary">{item.label}</dt>
-          <dd className={cn("mt-1 truncate text-[20px] font-medium tabular-nums sm:text-[22px]", item.tone === "danger" ? "text-danger" : "text-ink")}>{item.value}</dd>
+          <dt className="truncate text-[11px] font-medium uppercase tracking-[0.08em] text-ink-secondary">{item.label}</dt>
+          <dd className={cn("mt-1 font-medium tabular-nums [overflow-wrap:anywhere]", item.value.length > 6 ? "text-[17px] sm:text-[18px]" : "text-[20px] sm:text-[22px]", item.tone === "danger" ? "text-danger" : "text-ink")}>{item.value}</dd>
         </div>
       ))}
     </dl>
@@ -87,11 +102,13 @@ function RowName({ row, models }: { row: TraceRow; models: readonly InstanceInfo
   let name: string;
   let detail: string | undefined;
   switch (node.kind) {
-    case "turn":
-      icon = <TurnAvatar bot={state.bots.find((bot) => bot.id === node.botId)} name={node.botName} />;
-      name = node.botName || t("trace.unknownBot");
-      detail = modelName(node.model, models);
+    case "turn": {
+      const bot = state.bots.find((entry) => entry.id === node.botId);
+      icon = <TurnAvatar bot={bot} name={node.botName} />;
+      name = (bot?.name ?? node.botName) || t("trace.unknownBot");
+      detail = modelName(node.model, models, node.driverKind);
       break;
+    }
     case "step":
       icon = <StepIcon />;
       name = t("trace.step");
@@ -110,9 +127,9 @@ function RowName({ row, models }: { row: TraceRow; models: readonly InstanceInfo
   return (
     <>
       {icon}
-      <span className={cn("shrink-0 truncate text-body-sm", node.kind === "turn" ? "font-medium text-ink" : "text-ink", failed && "text-danger")}>{name}</span>
-      {detail && <span className={cn("min-w-0 truncate text-small", failed ? "text-danger/80" : "text-ink-tertiary")}>{detail}</span>}
-      {node.kind === "turn" && !node.timed && <span className="shrink-0 rounded bg-raised px-1.5 text-micro text-ink-secondary">{t("trace.notTimed")}</span>}
+      <span className={cn("shrink-0 truncate text-[14px]", node.kind === "turn" ? "font-medium text-ink" : "text-ink", failed && "text-danger")}>{name}</span>
+      {detail && <span className={cn("min-w-0 truncate text-[13px]", failed ? "text-danger/80" : "text-ink-tertiary")}>{detail}</span>}
+      {node.kind === "turn" && !node.timed && <span className="shrink-0 rounded bg-raised px-1.5 text-[11px] text-ink-secondary">{t("trace.notTimed")}</span>}
     </>
   );
 }
@@ -129,7 +146,7 @@ function barClass(row: TraceRow): string {
 function Badge({ kind }: { kind: "slowest" | "costliest" }) {
   return (
     <span className={cn(
-      "ml-2 rounded-md px-1.5 py-0.5 text-micro font-semibold uppercase tracking-[0.06em]",
+      "ml-2 rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.06em]",
       kind === "slowest" ? "bg-warning/15 text-warning" : "bg-accent/12 text-accent",
     )}>{t(kind === "slowest" ? "trace.slowest" : "trace.costliest")}</span>
   );
@@ -167,7 +184,7 @@ function RowBar({ row, origin, axisMax, badges, now, trackPx }: {
       {point
         ? <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[2px] bg-ink-tertiary" style={{ left: `${startPct}%` }} />
         : <span className={cn("absolute top-1/2 h-[18px] -translate-y-1/2 rounded-md", barClass(row))} style={{ left: `${startPct}%`, width: `max(${width}%, 3px)` }} />}
-      <span className={cn("absolute top-1/2 flex -translate-y-1/2 items-center whitespace-nowrap text-small tabular-nums", place === "inside" ? "text-ink" : "text-ink-secondary")} style={labelStyle}>
+      <span className={cn("absolute top-1/2 flex -translate-y-1/2 items-center whitespace-nowrap text-[13px] tabular-nums", place === "inside" ? "text-ink" : "text-ink-secondary")} style={labelStyle}>
         {label}
         {badges.slowest === node.id && <Badge kind="slowest" />}
         {badges.costliest === node.id && <Badge kind="costliest" />}
@@ -206,26 +223,26 @@ export function TraceWaterfall({ detail, now, actions }: { detail: TraceDetail; 
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  const title = root.title || t(`trace.source.${root.source}`, { bot: root.bots[0]?.name ?? "" });
+  const title = runTitle(root, state.bots);
 
   return (
     <section className="overflow-hidden rounded-2xl border border-hairline/50 bg-card" data-testid="trace-waterfall" aria-label={t("trace.title")}>
       <header className="flex items-center gap-3 border-b border-hairline/40 px-5 py-4">
         <Sparkles size={16} className="shrink-0 text-accent" aria-hidden />
-        <span className="shrink-0 text-body font-semibold text-ink">{t("trace.title")}</span>
-        <span className="min-w-0 flex-1 truncate text-body text-ink-secondary" title={title}>{title}</span>
+        <span className="shrink-0 text-[15px] font-semibold text-ink">{t("trace.title")}</span>
+        <span className="min-w-0 flex-1 truncate text-[15px] text-ink-secondary" title={title}>{title}</span>
         {live && <LiveBadge />}
         {actions}
       </header>
       <StatStrip items={totalsStats(root, t("trace.stat.duration"))} />
       <div role="tree" aria-label={t("trace.spans")} className="border-t border-hairline/40">
         <div className="grid grid-cols-1 border-b border-hairline/40 sm:grid-cols-[minmax(220px,38%)_1fr]">
-          <div className="hidden px-5 py-2.5 text-micro font-medium uppercase tracking-[0.08em] text-ink-secondary sm:block">{t("trace.span")}</div>
+          <div className="hidden px-5 py-2.5 text-[11px] font-medium uppercase tracking-[0.08em] text-ink-secondary sm:block">{t("trace.span")}</div>
           <div ref={track} className="relative mx-4 h-9 sm:ml-0 sm:mr-6 sm:border-l sm:border-hairline/40">
             {axis.ticks.map((tick, index) => (
               <span
                 key={tick}
-                className={cn("absolute top-1/2 -translate-y-1/2 text-caption tabular-nums text-ink-tertiary", index === axis.ticks.length - 1 ? "-translate-x-full" : index > 0 && "-translate-x-1/2", index === 0 && "pl-2")}
+                className={cn("absolute top-1/2 -translate-y-1/2 text-[12px] tabular-nums text-ink-tertiary", index === axis.ticks.length - 1 ? "-translate-x-full" : index > 0 && "-translate-x-1/2", index === 0 && "pl-2")}
                 style={{ left: `${(tick / axis.max) * 100}%` }}
               >{formatTick(tick)}</span>
             ))}

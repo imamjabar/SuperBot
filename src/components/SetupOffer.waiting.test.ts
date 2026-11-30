@@ -8,7 +8,6 @@ import type { Bot, Message } from "@/state/store";
 
 const fixture = vi.hoisted(() => ({ api: vi.fn(), dispatch: vi.fn(), bots: [] as unknown[], instances: [] as unknown[] }));
 vi.mock("@/state/store", () => ({ api: fixture.api, useStore: () => ({ state: { bots: fixture.bots, instances: fixture.instances }, dispatch: fixture.dispatch }) }));
-vi.mock("@/lib/cloud-guest", () => ({ useReactor: () => "user", currentReactor: () => "user" }));
 vi.mock("./AskCard", async (original) => ({ ...await original<typeof import("./AskCard")>(), returnFocusToComposer: vi.fn() }));
 import { SetupOffer } from "./SetupOffer";
 
@@ -45,7 +44,7 @@ afterEach(() => {
 describe("the setup card while its answers are written", () => {
   it("keeps a quiet frame with the title and the close button, takes no letter, and closes", () => {
     show(greeting({ setupChoicesPending: true }));
-    expect(card()!.textContent).toContain("What should I help you with first?");
+    expect(card()!.textContent).toContain("Pick a starting point");
     expect(card()!.getAttribute("aria-busy")).toBe("true");
     expect(container.querySelectorAll("[data-setup-waiting] > div")).toHaveLength(6);
     expect(container.querySelectorAll("kbd")).toHaveLength(0);

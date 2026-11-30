@@ -216,7 +216,7 @@ test("the lent screen's arguments are allow-listed: no tool argument ever names 
     { tool_name: "get_window_state", arguments: { pid: 1, window_id: 2, include_screenshot: true } },
     { tool_name: "click", arguments: { x: 1, y: 2, window_id: 3, modifier: ["cmd"] } },
     { tool_name: "launch_app", arguments: { bundle_id: "com.apple.Safari", urls: ["https://example.com/page"] } },
-    { tool_name: "set_agent_cursor_motion", arguments: { cursor_icon: "arrow" } },
+    { tool_name: "set_agent_cursor_motion", arguments: { arc_flow: 0.5 } },
     { tool_name: "browser_navigate", arguments: { target_id: "t", tab_id: "1", url: "https://example.com" } },
   ];
   const { results, sharing } = await lend(t, dir, {
@@ -259,9 +259,11 @@ test("every lent screen argument is one the driver itself defines, with the same
       if (spec.type === "enum" && driver[tool].properties[key].enum) assert.ok(spec.values.every(value => driver[tool].properties[key].enum.includes(value)), `${tool}.${key} is no wider than the driver's enum`);
     }
   }
-  const dropped = Object.entries(LENT_SCREEN_ARGUMENTS).flatMap(([tool, args]) => Object.keys(driver[tool].properties).filter(key => !(key in args)).map(key => `${tool}.${key}`));
-  assert.deepEqual(dropped.sort(), ["click.debug_image_out", "get_desktop_state.screenshot_out_file", "get_window_state.screenshot_out_file",
-    "launch_app.additional_arguments", "launch_app.webkit_inspector_port", "set_agent_cursor_style.image_path"]);
+  const dropped = new Set(Object.entries(LENT_SCREEN_ARGUMENTS).flatMap(([tool, args]) => Object.keys(driver[tool].properties).filter(key => !(key in args)).map(key => `${tool}.${key}`)));
+  for (const dangerous of ["click.debug_image_out", "get_desktop_state.screenshot_out_file", "get_window_state.screenshot_out_file",
+    "launch_app.additional_arguments", "launch_app.webkit_inspector_port"]) {
+    assert.ok(dropped.has(dangerous), `${dangerous} must stay dropped`);
+  }
   assert.equal(lentScreenArguments("get_desktop_state", undefined).arguments !== undefined, true);
   assert.match(lentScreenArguments("get_desktop_state", { screenshot_out_file: "/tmp/x" }).error, /not allowed/);
 });

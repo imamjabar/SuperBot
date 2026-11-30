@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createWorkspaceAccess, describeEdition, editionForMembers, editionStatus, enterpriseLayerDirs, entitled, licenseWarning, loadEnterpriseLayer } from "./enterprise.ts";
+import { createWorkspaceAccess, describeEdition, editionForMembers, editionStatus, enterpriseLayerDirs, entitled, hostedWorkspaceConfiguration, hostedWorkspaceConfigured, LICENSE_GRACE_DAYS, licenseWarning, sharedWorkspaceFullAccessConfigured, loadEnterpriseLayer } from "./enterprise.ts";
 import { SessionRegistry } from "./sessions.ts";
 
 const dirs: string[] = [];
@@ -23,6 +23,42 @@ afterEach(async () => {
 });
 
 describe("enterprise hook point", () => {
+  it("requires an explicit operator policy on a complete portal-managed non-desktop workspace", () => {
+    const env = { OMB_ADMIN_URL: "https://admin.example.test", OMB_ADMIN_WORKSPACE: "acme", OMB_PUBLIC_URL: "https://acme.example.test",
+      OMB_ADMIN_MEMBERSHIP: "portal", OMB_SHARED_WORKSPACE_FULL_ACCESS: "1" };
+    expect(sharedWorkspaceFullAccessConfigured(env)).toBe(true);
+    for (const patch of [
+      { OMB_SHARED_WORKSPACE_FULL_ACCESS: undefined }, { OMB_SHARED_WORKSPACE_FULL_ACCESS: "true" },
+      { OMB_DESKTOP_PARENT: "1" }, { OMB_ADMIN_MEMBERSHIP: "local" }, { OMB_ADMIN_MEMBERSHIP: undefined },
+      { OMB_ADMIN_URL: "http://admin.example.test" }, { OMB_PUBLIC_URL: "" }, { OMB_ADMIN_WORKSPACE: "" },
+    ]) expect(sharedWorkspaceFullAccessConfigured({ ...env, ...patch })).toBe(false);
+    expect(sharedWorkspaceFullAccessConfigured({ OMB_SHARED_WORKSPACE_FULL_ACCESS: "1" })).toBe(false);
+  });
+  it("does not create a hosted bridge unless opted in, and marks partial configuration as hosted", () => {
+    expect(hostedWorkspaceConfigured({})).toBe(false);
+    expect(hostedWorkspaceConfigured({ OMB_PUBLIC_URL: "https://legacy.example.test" })).toBe(false);
+    expect(hostedWorkspaceConfigured({ OMB_ADMIN_URL: "" })).toBe(true);
+    expect(hostedWorkspaceConfigured({ OMB_ADMIN_WORKSPACE: "acme" })).toBe(true);
+    expect(hostedWorkspaceConfigured({ OMB_ADMIN_MEMBERSHIP: "portal" })).toBe(true);
+    const dir = fakeLayer("export const fixture = true;");
+    const sessions = new SessionRegistry({ file: join(dir, "sessions.json") });
+    expect(createWorkspaceAccess({ sessions, cookieName: "session", closeSessionStreams() {}, env: {} })).toBeNull();
+    expect(createWorkspaceAccess({ sessions, cookieName: "session", closeSessionStreams() {}, env: { OMB_ADMIN_WORKSPACE: "acme" } })).toBeNull();
+  });
+  it("requires complete valid hosted configuration before opting into portal membership", () => {
+    const env = { OMB_ADMIN_URL: "https://admin.example.test", OMB_ADMIN_WORKSPACE: "acme", OMB_PUBLIC_URL: "https://acme.example.test" };
+    expect(hostedWorkspaceConfiguration(env)?.portalMembership).toBe(false);
+    expect(hostedWorkspaceConfiguration({ ...env, OMB_ADMIN_MEMBERSHIP: "portal" })?.portalMembership).toBe(true);
+    expect(hostedWorkspaceConfiguration({ ...env, OMB_ADMIN_MEMBERSHIP: "local" })?.portalMembership).toBe(false);
+    for (const patch of [{ OMB_ADMIN_URL: "" }, { OMB_PUBLIC_URL: "http://acme.example.test" }, { OMB_ADMIN_WORKSPACE: "" }, { OMB_ADMIN_MEMBERSHIP: "PORTAL" }]) {
+      expect(hostedWorkspaceConfiguration({ ...env, OMB_ADMIN_MEMBERSHIP: "portal", ...patch })).toBeNull();
+    }
+    const dir = fakeLayer("export const fixture = true;");
+    const invalid = { OMB_ADMIN_MEMBERSHIP: "portal" };
+    const sessions = new SessionRegistry({ file: join(dir, "sessions.json"), portalMembership: hostedWorkspaceConfiguration(invalid)?.portalMembership === true });
+    const issued = sessions.issuePortal({ email: "member@example.test", grant: "g".repeat(43), scopes: ["client"] });
+    expect(sessions.authenticate(issued.token)).toBeNull();
+  });
   it("passes the live admin entitlement to the optional dynamically loaded bridge", async () => {
     const dir = fakeLayer(`
       export function register() { return { customer: 'Fixture', features: ['admin'], expiresAt: null }; }
@@ -67,9 +103,10 @@ describe("enterprise hook point", () => {
     expect(describeEdition(status)).toBe("openmausbot enterprise edition for Built: admin");
   });
 
-  it("warns for 30 days, keeps working for a 7-day grace, then stops granting features without a restart", async () => {
+  it("warns for 30 days, keeps working for a 14-day grace, then stops granting features without a restart", async () => {
+    expect(LICENSE_GRACE_DAYS).toBe(14);
     const dir = fakeLayer(`export function register({ graceDays }) {
-      if (graceDays !== 7) throw new Error("core must ask for its grace period");
+      if (graceDays !== 14) throw new Error("core must ask for its grace period");
       return { customer: "Acme", features: ["sso"], expiresAt: "2027-01-01" };
     }`);
     await loadEnterpriseLayer({ dir, licenseKey: "k" });
@@ -87,13 +124,14 @@ describe("enterprise hook point", () => {
     expect(entitled("sso", at("2026-12-31T23:59:59Z"))).toBe(true);
     // expired, in grace: still enterprise, still entitled, and it says so
     const grace = editionStatus(at("2027-01-03T00:00:00Z"));
-    expect(grace).toMatchObject({ edition: "enterprise", features: ["sso"], expiresInDays: -2, graceEndsAt: "2027-01-08" });
-    expect(grace.notice).toBe("OMB_LICENSE_KEY expired on 2027-01-01; enterprise features keep working until 2027-01-08 while it is renewed");
-    expect(licenseWarning(grace)).toContain("keep working until 2027-01-08");
+    expect(grace).toMatchObject({ edition: "enterprise", features: ["sso"], expiresInDays: -2, graceEndsAt: "2027-01-15" });
+    expect(grace.notice).toBe("OMB_LICENSE_KEY expired on 2027-01-01; enterprise features keep working until 2027-01-15 while it is renewed");
+    expect(licenseWarning(grace)).toContain("keep working until 2027-01-15");
     expect(entitled("sso", at("2027-01-01T00:00:00Z"))).toBe(true);
-    expect(entitled("sso", at("2027-01-07T23:59:59Z"))).toBe(true);
-    // grace over
-    const after = at("2027-01-08T00:00:00Z");
+    expect(entitled("sso", at("2027-01-08T00:00:00Z"))).toBe(true);
+    expect(entitled("sso", at("2027-01-14T23:59:59.999Z"))).toBe(true);
+    // grace over: 14 days after the expiry instant, to the millisecond
+    const after = at("2027-01-15T00:00:00Z");
     expect(entitled("sso", after)).toBe(false);
     const lapsed = editionStatus(after);
     expect(lapsed.edition).toBe("oss");
@@ -151,7 +189,7 @@ describe("enterprise hook point", () => {
   it("tells the operator when the layer is present but no key is configured", async () => {
     const dir = fakeLayer(`export function register() { return { customer: "x", features: [], expiresAt: null }; }`);
     const status = await loadEnterpriseLayer({ dir, licenseKey: undefined });
-    expect(status).toEqual({ edition: "oss", features: [], notice: "enterprise layer present but OMB_LICENSE_KEY is not set" });
+    expect(status).toEqual({ edition: "oss", features: [], notice: "enterprise layer present but there is no licence: neither license.key nor OMB_LICENSE_KEY is set" });
   });
 
   it("refuses a layer that does not honour the contract", async () => {

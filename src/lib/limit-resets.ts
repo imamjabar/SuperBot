@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { AFTER_RESET_MS, NEAR_LIMIT_PERCENT, nearLimit, type EngineLimit, type EngineLimitsReport, type LimitResetSchedule, type LimitWindowName } from "../../shared/limit-reset";
-import { t } from "@/lib/i18n";
+import { intlLocale, t } from "@/lib/i18n";
 import type { Routine } from "@/lib/routines";
 import { unlessRefused } from "@/lib/admin-scope";
 import { api } from "@/state/store";
@@ -41,6 +41,14 @@ export function loadLimits(refresh = false): Promise<void> {
   return loading;
 }
 
+/** "Try again now": the server ends the engine's limit hold, so the next turn goes to it; a refusal holds it again. */
+export async function releaseLimit(engine: string): Promise<void> {
+  rememberLimits(await api<EngineLimitsReport>("/api/limit-resets/release", { method: "POST", body: JSON.stringify({ engine }) }));
+}
+
+/** When the server last read the engines' usage; 0 before any read. */
+export const limitsCheckedAt = () => report?.checkedAt ?? 0;
+
 /** Every engine's limit, kept fresh while something on screen shows it. */
 export function useEngineLimits(): EngineLimit[] {
   const [engines, setEngines] = useState<EngineLimit[]>(() => report?.engines ?? []);
@@ -62,16 +70,20 @@ export function useEngineLimits(): EngineLimit[] {
 export function resetTime(at: number, now = Date.now()): string {
   const date = new Date(at);
   const sameDay = date.toDateString() === new Date(now).toDateString();
-  return date.toLocaleString([], sameDay ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
+  return date.toLocaleString(intlLocale(), sameDay ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
 /** "Claude: 92% used · resets 3:40 PM", or "Claude: at its limit · resets 3:40 PM"; a screen reader's copy joins with a comma. */
 export function limitLine(limit: EngineLimit, now = Date.now(), separator = " · "): string {
-  const used = limit.blocked ? t("limits.atLimit", { engine: limit.name }) : t("limits.used", { engine: limit.name, percent: Math.round(limit.usedPercent ?? 0) });
+  const engine = limit.meter ? t("limits.meterName", { engine: limit.name, meter: limit.meter }) : limit.name;
+  const used = limit.blocked ? t("limits.atLimit", { engine }) : t("limits.used", { engine, percent: Math.round(limit.usedPercent ?? 0) });
   return limit.resetsAt !== null && limit.resetsAt > now ? `${used}${separator}${t("limits.resets", { time: resetTime(limit.resetsAt, now) })}` : used;
 }
 
-export const nearLimitEngines = (engines: readonly EngineLimit[]) => engines.filter(nearLimit);
+/** An engine whose windows are its own, so its reset is the engine's; Antigravity's are Gemini's alone, shown only. */
+export const timesEngineReset = (limit: EngineLimit) => !limit.meter;
+
+export const nearLimitEngines = (engines: readonly EngineLimit[]) => engines.filter((limit) => timesEngineReset(limit) && nearLimit(limit));
 
 export type UsageTone = "fine" | "near" | "out";
 
@@ -117,7 +129,9 @@ export function usageRows(limit: EngineLimit): UsageRow[] {
   });
 }
 
-export function windowLabel(window: LimitWindowName): string {
+/** "5-hour", or "Gemini 5-hour" when the windows measure one allowance of the engine's (EngineLimit.meter). */
+export function windowLabel(window: LimitWindowName, meter?: string): string {
+  if (meter && window !== "other") return t(window === "5-hour" ? "limits.meterFiveHour" : "limits.meterWeekly", { meter });
   return window === "5-hour" ? t("planUsage.fiveHour") : window === "weekly" ? t("planUsage.weekly") : t("usage.title");
 }
 
@@ -125,7 +139,7 @@ export interface ResetMarker { engine: string; name: string; at: number }
 
 /** The calendar's markers: each engine's next known reset inside the range. */
 export function resetMarkers(engines: readonly EngineLimit[], from: number, to: number, now = Date.now()): ResetMarker[] {
-  return engines.flatMap((limit) => limit.resetsAt !== null && limit.resetsAt >= Math.max(from, now) && limit.resetsAt < to
+  return engines.flatMap((limit) => timesEngineReset(limit) && limit.resetsAt !== null && limit.resetsAt >= Math.max(from, now) && limit.resetsAt < to
     ? [{ engine: limit.engine, name: limit.name, at: limit.resetsAt }] : []);
 }
 

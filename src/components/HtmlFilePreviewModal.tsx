@@ -3,7 +3,8 @@ import { Code2, Download, Eye, LoaderCircle, RotateCcw } from "lucide-react";
 import { requestMessageFile, useLocalFileSave, type MessageAttachmentContext } from "@/lib/local-file-save";
 import { TableDialog } from "./RichTable";
 import { readTableResponse } from "@/lib/read-table-response";
-import { HTML_PREVIEW_MAX_BYTES, HtmlPreviewFrame, OpenInBrowserButton } from "./HtmlFilePreview";
+import { PREVIEW_MAX_BYTES } from "../../shared/upload-limits";
+import { HtmlPreviewFrame, OpenInBrowserButton } from "./HtmlFilePreview";
 import { t } from "@/lib/i18n";
 
 export function HtmlFilePreviewModal({
@@ -40,7 +41,7 @@ function HtmlFileContent({ path, name, message }: { path: string; name: string; 
     void (async () => {
       try {
         const response = await requestMessageFile(path, message, controller.signal);
-        const text = await readTableResponse(response, controller.signal, HTML_PREVIEW_MAX_BYTES);
+        const text = await readTableResponse(response, controller.signal, PREVIEW_MAX_BYTES);
         if (!controller.signal.aborted) setSource(text);
       } catch (reason) {
         if (!controller.signal.aborted) setError(reason instanceof Error && reason.message === "size" ? "size" : "load");

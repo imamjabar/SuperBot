@@ -113,12 +113,12 @@ function decodeEntities(text: string): string {
 }
 
 /** `<script` or `<style` as a whole tag name: an element whose text a page never shows. */
-const HIDDEN_OPEN = /<(script|style)(?!\w)/iy;
+const HIDDEN_OPEN = /<(script|style)(?=[\s/>])/iy;
 const HIDDEN_CLOSE: Record<string, RegExp> = { script: /<\/script[\s/>]/gi, style: /<\/style[\s/>]/gi };
 
 /**
- * Where the markup starting with the `<` at `open` ends (just past it), or -1 when that `<` is text: no `>` follows
- * anywhere, so no later `<` starts a tag either. A comment, script or style left open runs to the end, as in a browser.
+ * Where markup ends (just past it), open + 1 for a literal `<`, or -1 when no complete tag follows.
+ * A comment, script or style left open runs to the end, as in a browser.
  */
 function markupEnd(body: string, open: number): number {
   if (body.startsWith("<!--", open)) {
@@ -161,15 +161,17 @@ function tagClose(body: string, open: number): number {
  */
 export function pageText(body: string): string {
   const words: string[] = [];
-  for (let at = 0; at < body.length;) {
-    const open = body.indexOf("<", at);
+  for (let at = 0, search = 0; at < body.length;) {
+    const open = body.indexOf("<", search);
     const end = open === -1 ? -1 : markupEnd(body, open);
     if (end === -1) {
       words.push(body.slice(at));
       break;
     }
+    if (end === open + 1) { search = end; continue; }
     words.push(body.slice(at, open), " ");
     at = end;
+    search = end;
   }
   return decodeEntities(words.join("")).replace(/\s+/g, " ").trim();
 }
@@ -183,7 +185,7 @@ export const PAGE_TIMEOUT_MS = 15_000;
 export const PAGE_MAX_BYTES = 2 * 1024 * 1024;
 export const PAGE_MAX_REDIRECTS = 3;
 
-/** `status`: the HTTP status of a page that answered outside 2xx and 3xx. */
+/** `status`: the answer's status, when the page answered with an error. */
 type Failure = { ok: false; refused: boolean; error: string; status?: number };
 export type PageResult = { ok: true; text: string } | Failure;
 /** The 2xx answer a redirect chain ended on: its address, headers and at most `maxBytes` of its body. */

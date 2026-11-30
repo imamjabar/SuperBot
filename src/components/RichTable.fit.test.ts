@@ -8,8 +8,9 @@ import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 import { RichTable } from "./RichTable";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { ReplyBlocks } from "./ReplyBlocks";
 import { CHAR_PX, COLUMN_MAX_CHARS, COLUMN_MIN_CHARS, columnMinimums, fitsColumns } from "@/lib/table-fit";
-import { formattedReplySurface } from "@/lib/formatted-reply";
+import { formattedReplyWidth } from "@/lib/formatted-reply";
 
 // Simple mode draws its own plain table; this pins the Advanced table's fitting.
 vi.mock("@/lib/interface-mode", async (original) => ({ ...(await original<typeof import("@/lib/interface-mode")>()), useAdvancedMode: () => true, readAdvancedMode: () => true }));
@@ -119,13 +120,25 @@ describe("a table in a reply", () => {
     expect(columnMinimums(["Verdict"], [["Best open coding agent"]])).toEqual([Math.round(7 * CHAR_PX)]);
   });
 
-  it("gives a reply with a table the message's full width, and one without a table the bot's bubble", () => {
-    expect(formattedReplySurface(markdown)).toContain("max-w-[var(--chat-card-pct)]");
-    expect(formattedReplySurface(markdown)).toContain("chat-wide");
-    expect(formattedReplySurface(markdown)).not.toContain("bg-card");
-    expect(formattedReplySurface("- one\n- two")).toContain("bg-card");
-    expect(formattedReplySurface("- one\n- two")).toContain("max-w-[min(var(--chat-prose-max),var(--chat-bubble-pct))]");
+  it("gives a reply with a table the message's full width and runs its prose to the same edge as the table", () => {
+    expect(formattedReplyWidth(markdown)).toContain("max-w-[var(--chat-card-pct)]");
+    expect(formattedReplyWidth(markdown)).toContain("chat-wide");
+    expect(formattedReplyWidth("- one\n- two")).toBe("w-full max-w-[min(var(--chat-prose-max),var(--chat-card-pct))]");
     const css = readFileSync(join(process.cwd(), "src/styles.css"), "utf8");
-    expect(css).toMatch(/\.chat-wide \.chat-md > :not\(\.chat-table\) \{\s*max-width: var\(--chat-prose-max\);/);
+    expect(css).toMatch(/\.chat-wide \.chat-md \{\s*width: fit-content;\s*min-width: min\(100%, var\(--chat-prose-max\)\);\s*max-width: 100%;/);
+    expect(css).toMatch(/\.chat-wide \.chat-md > :not\(\.chat-table\) \{\s*max-width: var\(--chat-prose-max\);\s*min-width: 100%;/);
+  });
+
+  it("lets Simple mode's prose widen the bubble only to the reading width, then fill the width its tables gave it", () => {
+    const doc = parse(renderToStaticMarkup(createElement(ReplyBlocks, {
+      blocks: [{ kind: "prose", text: "Before" }, { kind: "table", text: markdown }, { kind: "prose", text: "After" }],
+      citation: { messageId: "m1", ownerType: "bot", ownerId: "b1", threadId: "t1" },
+      render: (text: string) => text,
+    })));
+    expect(doc.querySelector("[data-reply-bubble]")!.className).toContain("w-fit");
+    const prose = [...doc.querySelectorAll("[data-reply-prose]")];
+    expect(prose).toHaveLength(2);
+    for (const block of prose) expect(block.className).toBe("min-w-full max-w-[var(--chat-bubble-max)]");
+    expect(doc.querySelector("[data-reply-table]")!.className).toBe("min-w-0");
   });
 });

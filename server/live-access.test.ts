@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { azureLiveCallRefusal, LIVE_AZURE_REFUSAL, liveScopeRefusal } from "./live-access.ts";
+import { teamRoleScopes, type TeamRole } from "./cloud-team.ts";
+import { azureLiveCallRefusal, elevenLabsLiveCallRefusal, fishLiveCallRefusal, geminiLiveCallRefusal, LIVE_AZURE_REFUSAL, LIVE_ELEVENLABS_REFUSAL, LIVE_FISH_REFUSAL, LIVE_GEMINI_REFUSAL, liveScopeRefusal } from "./live-access.ts";
 import { requiredScope, resolveRequestAuth, type RequestAuth, type ResolveOptions } from "./request-auth.ts";
 import { SessionRegistry, type Scope, type SessionRecord } from "./sessions.ts";
+import { moveInRefusal } from "./team-move-in.ts";
 
 const LIVE = "/api/live/session";
 const COOKIE = "omb_session_test";
@@ -25,7 +27,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-interface Place { resolve?: Partial<ResolveOptions>; othersOnLoopback?: boolean; provider?: "azure" | "openai" }
+interface Place { resolve?: Partial<ResolveOptions>; othersOnLoopback?: boolean; provider?: "azure" | "openai" | "fish" | "gemini" | "elevenlabs" }
 
 /** "gets a call", or the words the person reads and who said them. */
 function verdict(headers: Record<string, string>, place: Place = {}): string {
@@ -35,12 +37,21 @@ function verdict(headers: Record<string, string>, place: Place = {}): string {
     ...place.resolve,
   });
   if (!auth) return `sign-in gate ${status}: ${error}`;
-  const refusal = azureLiveCallRefusal(auth, { othersOnLoopback: place.othersOnLoopback ?? false });
+  const refuse = place.provider === "fish" ? fishLiveCallRefusal : place.provider === "gemini" ? geminiLiveCallRefusal
+    : place.provider === "elevenlabs" ? elevenLabsLiveCallRefusal : azureLiveCallRefusal;
+  const refusal = refuse(auth, { othersOnLoopback: place.othersOnLoopback ?? false });
   return refusal ? `limit: ${refusal}` : "gets a call";
 }
 
 const bearer = (token: string) => ({ ...REMOTE, authorization: `Bearer ${token}` });
 const device = (scopes: Scope[]) => bearer(sessions.issue({ label: "Device", scopes }).token);
+function teamMember(role: TeamRole, phone = false) {
+  const email = `${role}@acme.test`;
+  const opened = sessions.openPairing({ scopes: teamRoleScopes(role), label: phone ? "Phone" : "App", member: { email, role }, ...(phone ? { memberCheckedAt: Date.now() } : {}) });
+  const paired = sessions.exchange({ code: opened.code, label: "Device", source: "203.0.113.9" });
+  if (!paired.ok) throw new Error(paired.error);
+  return bearer(paired.token);
+}
 const portal = (scopes: Scope[]) => bearer(sessions.issuePortal({ email: "person@acme.test", grant: "g".repeat(43), scopes }).token);
 const SERVICE = { resolve: { loopbackTrust: "service" as const } };
 const CALL = "gets a call";
@@ -90,6 +101,25 @@ describe("an Azure Live call", () => {
     });
   });
 
+  describe("on a Team Cloud", () => {
+    const place = { ...SERVICE, othersOnLoopback: true };
+    it("goes to a Super admin and an Admin", () => {
+      expect(verdict(teamMember("owner"), place)).toBe(CALL);
+      expect(verdict(teamMember("admin"), place)).toBe(CALL);
+    });
+    it("is refused in plain words to a User, on the app or their phone", () => {
+      expect(verdict(teamMember("member"), place)).toBe(AT_SIGN_IN);
+      expect(verdict(teamMember("member", true), place)).toBe(AT_SIGN_IN);
+    });
+    it("is refused to a sign-in that only moves a bot in, whoever's it is", () => {
+      const moving = bearer(sessions.issueMoveIn({ label: "Move in", email: "admin@acme.test", teamRole: "admin", bot: "bot1" }).token);
+      expect(verdict(moving, { ...place, resolve: { ...SERVICE.resolve, restricted: moveInRefusal } })).toBe("sign-in gate 403: This sign-in only moves one bot in.");
+      expect(verdict(moving, place)).toBe(AT_LIMIT);
+    });
+    it("is refused to a bot's shell", () => {
+      expect(verdict(LOCAL, place)).toMatch(/^sign-in gate 403: forbidden: on this shared server/);
+    });
+  });
 
   describe("on a shared company workspace", () => {
     const place = { ...SERVICE, othersOnLoopback: true };
@@ -147,10 +177,68 @@ describe("the words for a session without the admin scope", () => {
     expect(liveScopeRefusal({ live: { provider: "azure" } }, "GET", "/api/live/call")).toBeNull();
     expect(liveScopeRefusal({ live: { provider: "azure" } }, "PATCH", "/api/live/settings")).toBeNull();
     expect(liveScopeRefusal({}, "POST", LIVE)).toBeNull();
+    expect(liveScopeRefusal({ live: { provider: "fish" } }, "POST", LIVE)).toBe(LIVE_FISH_REFUSAL);
+    expect(liveScopeRefusal({ live: { provider: "fish" } }, "POST", "/api/live/relay")).toBeNull();
+    expect(liveScopeRefusal({ live: { provider: "gemini" } }, "POST", LIVE)).toBe(LIVE_GEMINI_REFUSAL);
+    expect(liveScopeRefusal({ live: { provider: "elevenlabs" } }, "POST", LIVE)).toBe(LIVE_ELEVENLABS_REFUSAL);
   });
   it("change no one's scope: every Live route stays closed to a client session", () => {
-    for (const [method, path] of [["POST", LIVE], ["POST", "/api/live/call/end"], ["GET", "/api/live/call"], ["PATCH", "/api/live/settings"], ["POST", "/api/live/device-revoked"]] as const) {
+    for (const [method, path] of [["POST", LIVE], ["POST", "/api/live/call/end"], ["GET", "/api/live/call"], ["PATCH", "/api/live/settings"], ["POST", "/api/live/device-revoked"], ["POST", "/api/live/relay"]] as const) {
       expect(requiredScope(method, path), `${method} ${path}`).toBe("admin");
     }
+  });
+});
+
+describe("a Fish Audio Live call", () => {
+  const FISH = { provider: "fish" as const };
+  const TEAM = { ...FISH, ...SERVICE, othersOnLoopback: true };
+
+  it("goes to the desktop app's own window, the owner, and a team admin, as on Azure", () => {
+    expect(verdict({ ...LOCAL, "x-superbot-desktop-owner": "desktop-secret" }, { ...FISH, resolve: DESKTOP })).toBe(CALL);
+    expect(verdict(LOCAL, FISH)).toBe(CALL);
+    expect(verdict(device(["admin", "client"]), FISH)).toBe(CALL);
+    expect(verdict(teamMember("admin"), TEAM)).toBe(CALL);
+  });
+
+  it("is refused in its own words to a chat-only session, a team User and a local request others share", () => {
+    expect(verdict(device(["client"]), FISH)).toBe(`sign-in gate 403: ${LIVE_FISH_REFUSAL}`);
+    expect(verdict(teamMember("member"), TEAM)).toBe(`sign-in gate 403: ${LIVE_FISH_REFUSAL}`);
+    expect(verdict(LOCAL, { ...FISH, othersOnLoopback: true })).toBe(`limit: ${LIVE_FISH_REFUSAL}`);
+    const unknown = { kind: "something-new", scopes: ["admin", "client"] } as unknown as RequestAuth;
+    expect(fishLiveCallRefusal(unknown, { othersOnLoopback: false })).toBe(LIVE_FISH_REFUSAL);
+  });
+});
+
+describe("a Gemini Live call", () => {
+  const GEMINI = { provider: "gemini" as const };
+  const TEAM = { ...GEMINI, ...SERVICE, othersOnLoopback: true };
+
+  it("goes to the owner and a team admin, as on Fish Audio", () => {
+    expect(verdict(LOCAL, GEMINI)).toBe(CALL);
+    expect(verdict(device(["admin", "client"]), GEMINI)).toBe(CALL);
+    expect(verdict(teamMember("admin"), TEAM)).toBe(CALL);
+  });
+
+  it("is refused in its own words to a chat-only session, a team User and a local request others share", () => {
+    expect(verdict(device(["client"]), GEMINI)).toBe(`sign-in gate 403: ${LIVE_GEMINI_REFUSAL}`);
+    expect(verdict(teamMember("member"), TEAM)).toBe(`sign-in gate 403: ${LIVE_GEMINI_REFUSAL}`);
+    expect(verdict(LOCAL, { ...GEMINI, othersOnLoopback: true })).toBe(`limit: ${LIVE_GEMINI_REFUSAL}`);
+  });
+});
+
+describe("an ElevenLabs Live call", () => {
+  const ELEVENLABS = { provider: "elevenlabs" as const };
+  const TEAM = { ...ELEVENLABS, ...SERVICE, othersOnLoopback: true };
+
+  it("goes to the owner and a team admin, as on Fish Audio", () => {
+    expect(verdict(LOCAL, ELEVENLABS)).toBe(CALL);
+    expect(verdict(device(["admin", "client"]), ELEVENLABS)).toBe(CALL);
+    expect(verdict(teamMember("admin"), TEAM)).toBe(CALL);
+  });
+
+  it("is refused in its own words to a chat-only session, a team User and a local request others share", () => {
+    expect(verdict(device(["client"]), ELEVENLABS)).toBe(`sign-in gate 403: ${LIVE_ELEVENLABS_REFUSAL}`);
+    expect(verdict(teamMember("member"), TEAM)).toBe(`sign-in gate 403: ${LIVE_ELEVENLABS_REFUSAL}`);
+    expect(verdict(LOCAL, { ...ELEVENLABS, othersOnLoopback: true })).toBe(`limit: ${LIVE_ELEVENLABS_REFUSAL}`);
   });
 });

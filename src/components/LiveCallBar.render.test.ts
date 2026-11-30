@@ -25,6 +25,12 @@ const bot: Bot = {
 
 const render = (element: ReturnType<typeof createElement>) =>
   renderToStaticMarkup(createElement(StoreProvider, null, element));
+const renderOnCloud = (element: ReturnType<typeof createElement>) => {
+  const config = { cloudHome: true, live: { configured: true, voice: "marin", readTypedReplies: true, idleMinutes: 5 } } as AppState["config"];
+  const value = { state: { ...initialState, config }, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
+  return renderToStaticMarkup(createElement(BotEditorStore, { value, children: element }));
+};
+const CLOUD_DISCLOSURE = `A Live call sends your voice to OpenAI, along with the chat&#x27;s recent messages, the bot&#x27;s answers and the details of any approval it asks for. The OpenAI key stays in the Cloud.`;
 
 afterEach(() => {
   resetLiveMedia();
@@ -145,16 +151,47 @@ describe("LiveCallSettings", () => {
     };
     const base = { voice: "marin", readTypedReplies: true, idleMinutes: 5 };
     const fromApiKeys = withLive({ ...base, configured: true, keySource: "openai" });
-    expect(fromApiKeys).toContain("Uses your OpenAI API key from Settings → API keys.");
+    expect(fromApiKeys).toContain("Uses your OpenAI API key from Settings → AI → Other services.");
     expect(fromApiKeys).not.toContain("Remove key");
     const own = withLive({ ...base, configured: true, keySource: "live" });
     expect(own).toContain("Remove key");
     expect(own).not.toContain("Settings → API keys");
     const none = withLive({ ...base, configured: false });
-    expect(none).toContain("Live calls use your own OpenAI key. Add it in Settings → API keys.");
+    expect(none).toContain("Live calls use your own OpenAI key. Add it in Settings → AI → Other services.");
     expect(none).not.toContain("Remove key");
   });
 
+  it("offers Gemini's own voices for Gemini calls, not GPT-Live's", () => {
+    const withLive = (live: LiveSettings) => {
+      const value = { state: { ...initialState, config: { live } as AppState["config"] }, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
+      return renderToStaticMarkup(createElement(BotEditorStore, { value, children: createElement(LiveCallSettings, { onClose: vi.fn() }) }));
+    };
+    const base = { configured: true, provider: "gemini" as const, keySource: "gemini" as const, voice: "marin", readTypedReplies: true, idleMinutes: 5 };
+    const plain = withLive(base);
+    expect(plain).toMatch(/<option value="Puck" selected="">Puck — upbeat \(default\)<\/option>/);
+    expect(plain).toContain("Charon — informative");
+    expect(plain).not.toContain("Marin (default)");
+    expect(withLive({ ...base, geminiVoice: "Kore" })).toMatch(/<option value="Kore" selected="">/);
+  });
+
+  it("offers the bot on the call a voice of its own beside the default for every other bot", () => {
+    const withBot = (liveVoice?: string) => render(createElement(LiveCallSettings, { bot: { id: "atlas", name: "Atlas", liveVoice }, onClose: vi.fn() }));
+    const unset = withBot();
+    expect(unset).toContain("Voice for Atlas");
+    expect(unset).toContain("Default voice");
+    expect(unset).toMatch(/<option value="" selected="">Same as the default<\/option>/);
+    expect(withBot("cedar")).toMatch(/<option value="cedar" selected="">/);
+    expect(withBot("Kore")).toMatch(/<option value="" selected="">Same as the default<\/option>/);
+    const plain = render(createElement(LiveCallSettings, { onClose: vi.fn() }));
+    expect(plain).not.toContain("Voice for");
+    expect(plain).not.toContain("Default voice");
+  });
+
+  it("says the key stays on the Cloud when the chat is on the person's Cloud", () => {
+    const markup = renderOnCloud(createElement(LiveCallSettings, { onClose: vi.fn() }));
+    expect(markup).toContain(CLOUD_DISCLOSURE);
+    expect(markup).not.toContain("stays on your computer");
+  });
 
   it("takes focus when it opens, so Escape closes it", () => {
     const onClose = vi.fn();
@@ -186,4 +223,9 @@ describe("LiveKeySetup", () => {
     expect(render(createElement(LiveKeySetup, { onSaved: vi.fn(), compact: true }))).toContain(">Save<");
   });
 
+  it("says the key stays on the Cloud when the chat is on the person's Cloud", () => {
+    const markup = renderOnCloud(createElement(LiveKeySetup, { onSaved: vi.fn() }));
+    expect(markup).toContain(CLOUD_DISCLOSURE);
+    expect(markup).not.toContain("stays on your computer");
+  });
 });

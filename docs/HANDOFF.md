@@ -295,3 +295,10 @@ All statuses at the original assessment: **Not run yet**. PASS requires observed
 | 20 | Usage | flash fleet/cost; routines pause at low cap | ledger/soft-stop | Not run |
 
 Gate order: Phase 1 → #1, #3, #8, #11, #17; Phase 2 → #2, #6, #19; Phase 3 → #4; Phase 4/backlog → #5, #7, #9, #10, #12–#16, #18, #20. Source artifacts and a blank scorecard are not evidence.
+
+## 12. Upstream sync (0.4.0)
+
+- 0.4.0 merged OpenMausBot main `8eb147a` (v0.1.187 plus later fixes) as a real merge; the merge commit's second parent is the rebranded upstream snapshot, so the next sync starts from it. How to repeat it: [`docs/upstream-sync.md`](upstream-sync.md).
+- Upstream's Cloud and team code came back as plumbing. Its UI stays dormant because the desktop preload exposes no Cloud bridges and the rail offers no Cloud (`electron/rail-places.mjs` `cloud: false`). Do not add those bridges.
+- Announcements, release notes and update checks read `imamjabar/SuperBot`; the model manifest still follows upstream.
+- The server image now pins agent-browser 0.39.0 and runs under tini: a deploy that changes `Dockerfile` needs `docker compose build omb` on the VPS.

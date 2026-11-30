@@ -31,7 +31,9 @@ vi.mock("./DesktopCapabilities", async () => {
   const { initialDesktopCapabilities } = await import("@/lib/desktop");
   return { useDesktopCapabilities: () => ({ capabilities: initialDesktopCapabilities() }), windowFramed: () => false };
 });
+vi.mock("@/lib/thread-preferences", () => ({ useShowThreads: () => true }));
 vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => true, setAdvancedMode: () => {} }));
+vi.mock("@/state/store-select", async (importOriginal) => (await import("@/testing/plain-store-select")).plainStoreSelect(await importOriginal()));
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
   return { ...original, useStore: () => ({ state: original.initialState, dispatch: vi.fn() }) };
@@ -139,12 +141,11 @@ describe("sidebar header menu: New chat", () => {
     trigger("New or share").props.onClick!();
     const first = render().find((node) => node.type === "button" && text([node]).includes("New chat"));
     expect(first).toBeDefined();
-    const isPanel = (node: ReactElement) => node.type === SidebarNewChatPanel || (node.type as { resolved?: () => unknown }).resolved?.() === SidebarNewChatPanel;
-    expect(render().some(isPanel)).toBe(false);
+    expect(render().some((node) => node.type === SidebarNewChatPanel)).toBe(false);
     first!.props.onClick!();
     vi.stubGlobal("document", { body: {} });
     const tree = render();
-    expect(tree.some(isPanel)).toBe(true);
+    expect(tree.some((node) => node.type === SidebarNewChatPanel)).toBe(true);
     expect(text(tree)).not.toContain("Create department");
   });
 });

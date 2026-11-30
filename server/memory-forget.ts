@@ -18,7 +18,7 @@ export function withoutMentions(text: string, mentions: (text: string) => boolea
   const removed: string[] = [];
   for (const entry of parseMemoryEntries(text)) {
     for (let line = entry.line; line < entry.end; line += 1) entryLines.add(line);
-    if (!mentions(entry.body)) continue;
+    if (!mentions([entry.body, ...lines.slice(entry.line + 1, entry.end)].join("\n"))) continue;
     for (let line = entry.line; line < entry.end; line += 1) drop.add(line);
     removed.push(entry.body);
   }
@@ -137,6 +137,9 @@ export function botMemoryUpdate(
     rememberForgotten(passage, mentions);
     return { ok: true, forgotten, aboutMe };
   }
-  if (body.action === "append" && typeof body.text === "string") clearForgotten(body.text);
-  return updateMemory(layer, memoryUpdateOf(body), { source: opts.source, ...(opts.now ? { now: opts.now } : {}) });
+  const result = updateMemory(layer, memoryUpdateOf(body), { source: opts.source, ...(opts.now ? { now: opts.now } : {}) });
+  // Restore a fact only once it was saved: rejected arguments, a stale old_text,
+  // or a failed file write must keep the person's forget request in force.
+  if ((body.action === "append" || body.action === "supersede") && result.ok && typeof body.text === "string") clearForgotten(body.text);
+  return result;
 }

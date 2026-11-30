@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, type MouseEvent } from "react";
+import { isNetlifySiteUrl } from "../../shared/published-apps";
 import { PAGE_ID } from "../../shared/published-page";
 import type { Bot } from "@/state/store";
 import { useOptionalStoreRef } from "@/state/store-ref";
 import { openExternalLink } from "./app-links";
+import { openAppPreview, type AppPreview } from "./app-preview";
 import { browserAvailable, builtInBrowserEnabled, type FeatureFlagConfig } from "./feature-flags";
+import { knownPublishedApp, showable } from "./published-apps";
 
 /** A link to a page this server published: `<pagesUrl>/p/<page id>/…`, on the pages origin exactly. Never an app, chat or prompt link. */
 export function isPublishedPageUrl(value: string | null | undefined, pagesUrl: string | undefined): value is string {
@@ -69,20 +72,51 @@ export function usePanelPage(botId: string, open: (page: PanelPage) => void): vo
   }, [botId]);
 }
 
+/** A link to something a bot put online: an app in the loaded Published apps list, a Netlify site's own address, or a
+ * published page on the pages origin. */
+export function publishedLink(href: string | null | undefined, pagesUrl?: string): AppPreview | null {
+  if (typeof href !== "string") return null;
+  const app = knownPublishedApp(href);
+  if (app) return { url: href, title: app.title, ...(app.access === "netlify-team" ? { loginOnly: true } : {}) };
+  return isNetlifySiteUrl(href) || isPublishedPageUrl(href, pagesUrl) ? { url: href, title: new URL(href).host } : null;
+}
+
+const SIDE_PANELS = ["toggleComputer", "toggleSettings", "toggleInspector", "toggleActivity"] as const;
+
+type SidePanelDispatch = (action: { type: (typeof SIDE_PANELS)[number]; open: false }) => void;
+
+/** Closes every panel on the chat's right side, so a preview can take that side. */
+export function closeSidePanels(dispatch: SidePanelDispatch): void {
+  for (const type of SIDE_PANELS) dispatch({ type, open: false });
+}
+
+/** Shows a published app beside the open conversation, in place of any other panel on that side. */
+export function showAppBesideChat(dispatch: SidePanelDispatch, preview: AppPreview): void {
+  closeSidePanels(dispatch);
+  openAppPreview(preview);
+}
+
 /** Opens a link the way a published page's Open does: a page in the bot's browser panel when the desktop app has one,
- * anything else outside the chat. It never sends a message, starts a turn or opens a chat. */
-export function usePageOpener(): (url: string) => void {
+ * anything else outside the chat. It never sends a message, starts a turn or opens a chat. With `beside`, a link to
+ * something a bot put online opens in the preview beside the chat instead of leaving it. */
+export function usePageOpener(options: { beside?: boolean } = {}): (url: string) => void {
   // Outside the app's store (a message drawn on its own) there is no panel: the page opens outside the chat.
   const store = useOptionalStoreRef();
   const latest = useRef(store);
   latest.current = store;
+  const beside = options.beside === true;
   return useCallback((url: string) => {
     const app = latest.current, state = app?.state();
     const botId = app && state ? pagePanelBot(url, { selectedId: state.selectedId, bots: state.bots ?? [], groups: state.groups ?? [], config: state.config, desktop: window.ogb }) : null;
-    if (!app || !botId) { void openExternalLink(url).catch(() => {}); return; }
-    requestPanelPage(botId, url);
-    app.dispatch({ type: "toggleComputer", open: true });
-  }, []);
+    if (app && botId) {
+      requestPanelPage(botId, url);
+      app.dispatch({ type: "toggleComputer", open: true });
+      return;
+    }
+    const preview = app && beside && showable(url, window.location.origin) ? publishedLink(url, state?.config?.pagesUrl) : null;
+    if (app && preview) return showAppBesideChat(app.dispatch, preview);
+    void openExternalLink(url).catch(() => {});
+  }, [beside]);
 }
 
 /** Where this server's pages are served, read when the link is drawn; undefined outside the app's store or before its owner sets one. */
@@ -92,11 +126,12 @@ export function usePagesUrl(): string | undefined {
 
 /** A page link's click opens it like the card's Open; a click its hover card already took stays taken. */
 export function withPageOpen<T extends { onClick?: (event: MouseEvent<HTMLElement>) => void }>(href: string | undefined, open: (url: string) => void, anchor: T, pagesUrl: string | undefined): T {
-  if (!isPublishedPageUrl(href, pagesUrl)) return anchor;
+  if (!publishedLink(href, pagesUrl)) return anchor;
+  const link = href as string;
   return { ...anchor, onClick: (event: MouseEvent<HTMLElement>) => {
     anchor.onClick?.(event);
     if (event.defaultPrevented) return;
     event.preventDefault();
-    open(href);
+    open(link);
   } };
 }

@@ -7,7 +7,9 @@ import type { SidebarMenuItem } from "./SidebarPopoverMenu";
 const fixture = vi.hoisted(() => {
   vi.stubGlobal("window", {});
   return {
+    threadsShown: false,
     findOpen: false,
+    feed: false,
     menus: [] as { ariaLabel: string; items: SidebarMenuItem[]; trigger: string }[],
     dispatch: vi.fn(),
     find: vi.fn(),
@@ -23,6 +25,7 @@ vi.mock("@/state/store", async (importOriginal) => {
     useStore: () => ({ state: { ...original.initialState, config: { rooms: { turnTimeoutMinutes: 5 } } }, dispatch: fixture.dispatch }),
   };
 });
+vi.mock("./room-feed/use-room-feed", () => ({ useRoomFeed: () => fixture.feed }));
 vi.mock("@/lib/chat-find", () => ({ requestChatFind: fixture.find, useChatFindOpen: () => fixture.findOpen }));
 vi.mock("@/lib/export-transcript", () => ({
   copyTranscriptToClipboard: fixture.copy,
@@ -58,7 +61,9 @@ const menuOf = (group: Group) => {
 const item = (group: Group, key: string) => menuOf(group).items.find((entry) => entry.key === key)!;
 
 beforeEach(() => {
+  fixture.threadsShown = false;
   fixture.findOpen = false;
+  fixture.feed = false;
   fixture.dispatch.mockClear();
   fixture.find.mockClear();
   fixture.copy.mockClear();
@@ -86,6 +91,14 @@ describe("RoomMoreMenu, the Room panel's round ⋯", () => {
     expect(menuOf(room()).items.find((entry) => entry.key === "copy")).toMatchObject({ label: "Copy as Markdown", heading: "Share", separatorBefore: true });
   });
 
+  it("with the room as its feed, leaves what acts on one thread to that thread's own menu beside the feed", () => {
+    fixture.feed = true;
+    fixture.findOpen = true;
+    const used = room({ usage: { input: 1200, output: 300, costUsd: 0.42, turns: 2 } });
+    expect(menuOf(used).items.map((entry) => entry.key)).toEqual(["new-thread", "threads", "usage"]);
+    expect(menuOf(used).trigger).not.toContain("text-accent");
+  });
+
   it("opens the room's find bar for the thread on screen", () => {
     item(room(), "find").onSelect();
     expect(fixture.find).toHaveBeenCalledWith("launch");
@@ -101,14 +114,17 @@ describe("RoomMoreMenu, the Room panel's round ⋯", () => {
     expect(threads).toMatchObject({ label: "All threads", value: "3" });
     expect(threads.submenu!.map((entry) => [entry.label, Boolean(entry.active)])).toEqual([
       ["Launch plan", true],
-      ["New thread", false],
+      ["Untitled chat", false],
       ["Desk HQ", false],
     ]);
     threads.submenu![2]!.onSelect();
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "switchGroupTask", groupId: "desk", threadId: "main" });
   });
 
-  it("leaves All threads out with one thread", () => {
+  it("leaves the thread items to the sidebar when it shows threads, and All threads out with one thread", () => {
+    fixture.threadsShown = true;
+    expect(menuOf(room()).items.map((entry) => entry.key)).toEqual(["find", "copy", "download", "turn-limit"]);
+    fixture.threadsShown = false;
     expect(menuOf(room({ tasks: [task("launch", "Launch plan", 3)] })).items.map((entry) => entry.key)).not.toContain("threads");
   });
 

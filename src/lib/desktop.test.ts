@@ -46,6 +46,7 @@ describe("desktop capability cache", () => {
         getCapabilities: () => initial,
       },
     });
+    // Fresh module per case: desktop.ts caches capabilities at module scope.
     const desktop = await import("./desktop");
     const pending = desktop.loadDesktopCapabilities();
     const ready = capabilities("ready");
@@ -61,6 +62,7 @@ describe("desktop capability cache", () => {
 describe("the bridge that resets a switch's approval to Ask", () => {
   it("is the desktop's own bridge, except on a paired desktop, where the host takes the switch", async () => {
     const approvals = { setMode: vi.fn() };
+    // Fresh module per case: desktop.ts caches capabilities at module scope.
     const { askResetBridge } = await import("./desktop");
     vi.stubGlobal("window", { ogb: { approvals } });
     expect(askResetBridge()).toBe(approvals);
@@ -79,12 +81,14 @@ describe("initial desktop capabilities", () => {
     ["freebsd", { available: false, engine: "none", onDevice: false, reasonCode: "unsupported-platform" }],
   ])("report dictation on %s", async (platform, dictation) => {
     vi.stubGlobal("window", { ogb: { platform } });
+    // Fresh module per case: desktop.ts caches capabilities at module scope.
     const desktop = await import("./desktop");
     expect(desktop.initialDesktopCapabilities().dictation).toEqual(dictation);
   });
 
   it("report no dictation in a browser", async () => {
     vi.stubGlobal("window", {});
+    // Fresh module per case: desktop.ts caches capabilities at module scope.
     const desktop = await import("./desktop");
     expect(desktop.initialDesktopCapabilities().dictation).toMatchObject({ available: false, reasonCode: "desktop-app-required" });
   });

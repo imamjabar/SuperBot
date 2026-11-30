@@ -1,22 +1,30 @@
+import { SettingsFoldRow, SettingsRows } from "../SettingsPrimitives";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Search } from "lucide-react";
-import { useStore, type ConfigStatus, type InstanceInfo } from "@/state/store";
+import { type ConfigStatus } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { scrollParent, scrollWithin } from "@/lib/scroll-within";
 import { t } from "@/lib/i18n";
 import { LiveProviderSettings } from "../LiveProviderSettings";
+import { VoiceEveryReplySetting } from "../VoiceEveryReplySetting";
+import { VoiceHearingSetting } from "../VoiceHearingSetting";
 import { BuiltInReplyWait, LmStudioServer, OtherOpenAiCompatServers } from "../OpenAiCompatServers";
-import { KEY_CATALOG, KEY_SECTIONS, keyForInstance, keyMatches, savedState, type KeyEntry, type KeyId, type KeySectionId } from "./key-catalog";
+import { OllamaServer } from "../OllamaServer";
+import { KEY_CATALOG, KEY_SECTIONS, keyHidden, keyMatches, savedState, type KeyEntry, type KeyId, type KeySectionId } from "./key-catalog";
 import { finishKeyFocus, useKeyFocus, type KeyFocusRequest } from "./key-focus";
-import { AnthropicEveryClaudeBot, OpenAiCompatUrl, OpenCodeProviderKeys, VpsConnection } from "./KeyPanels";
-import { KEY_ROW, KeyRow, MaskedKey, RowHeading, type KeyStatus } from "./KeyRow";
+import { AnthropicEveryClaudeBot, OpenAiCompatUrl, OpenCodeProviderKeys, VoiceServerUrl } from "./KeyPanels";
+import { VpsConnection } from "./VpsServersPanel";
+import { KEY_CONTENT, KEY_ROW, KeyRow, MaskedKey, RowHeading, type KeyStatus } from "./KeyRow";
+import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
 const CARD = "rounded-xl bg-card in-data-[settings-look=simple]:rounded-[12px] in-data-[settings-look=simple]:border-[0.5px] in-data-[settings-look=simple]:border-(--settings-edge) in-data-[settings-look=simple]:bg-menu";
 const HIGHLIGHT_MS = 1600;
 
-const PANELS: Partial<Record<KeyId, () => ReactNode>> = {
+const PANELS: Partial<Record<KeyId, (visible: boolean) => ReactNode>> = {
   opencodeProviders: () => <OpenCodeProviderKeys />,
+  ollama: (visible) => <OllamaServer visible={visible} />,
   lmStudio: () => <LmStudioServer heading={false} />,
+  chatterbox: () => <VoiceServerUrl />,
   vps: () => <VpsConnection />,
 };
 
@@ -26,36 +34,27 @@ const EXTRAS: Partial<Record<KeyId, () => ReactNode>> = {
   liveKey: () => <LiveProviderSettings />,
 };
 
-function connected(
-  entry: KeyEntry,
-  config: ConfigStatus | null | undefined,
-  instances: readonly InstanceInfo[] = [],
-  failedKeys?: ReadonlySet<KeyId>,
-): boolean {
+function connected(entry: KeyEntry, config: ConfigStatus | null | undefined): boolean {
   if (entry.kind === "uses") return false;
   const saved = savedState(entry, config);
-  if (!saved.configured) return false;
-  if (failedKeys?.has(entry.id)) return false;
-  const rejected = instances.some((instance) => instance.access === "api" && keyForInstance(instance.instanceId) === entry.id
-    && instance.snapshot.state === "available" && instance.snapshot.authenticated === false);
-  return !rejected;
+  return saved.configured || saved.included === true;
 }
 
-function PanelRow({ entry }: { entry: KeyEntry }) {
-  const { state } = useStore();
+function PanelRow({ entry, visible }: { entry: KeyEntry; visible: boolean }) {
+  const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
   const titleId = useId();
   const saved = savedState(entry, state.config);
   const status: KeyStatus = saved.configured ? { tone: "ok", text: t("keys.connected") } : null;
   return (
     <div data-key-row={entry.id} role="group" aria-labelledby={titleId} className={KEY_ROW}>
       <RowHeading entry={entry} status={status} titleId={titleId} />
-      <div className="flex flex-col gap-2 pl-8">{PANELS[entry.id]?.()}</div>
+      <div className={cn("flex flex-col gap-2", KEY_CONTENT)}>{PANELS[entry.id]?.(visible)}</div>
     </div>
   );
 }
 
 function ElsewhereRow({ entry }: { entry: KeyEntry }) {
-  const { state, dispatch } = useStore();
+  const state = useStoreSelector((s) => ({ config: s.config }), sameFields), dispatch = useStoreDispatch();
   const titleId = useId();
   const opens = entry.opens;
   const saved = savedState(entry, state.config);
@@ -63,10 +62,10 @@ function ElsewhereRow({ entry }: { entry: KeyEntry }) {
   return (
     <div data-key-row={entry.id} role="group" aria-labelledby={titleId} className={KEY_ROW}>
       <RowHeading entry={entry} status={status} titleId={titleId} />
-      <div className="flex flex-col gap-2 pl-8">
+      <div className={cn("flex flex-col gap-2", KEY_CONTENT)}>
         {saved.configured && <div className="flex"><MaskedKey saved={saved} label={t(entry.labelKey)} /></div>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {entry.whereKey && <span className="min-w-0 flex-1 text-caption leading-4 text-ink-secondary">{t(entry.whereKey)}</span>}
+          {entry.whereKey && <span className="min-w-0 flex-1 text-[12px] leading-4 text-ink-secondary">{t(entry.whereKey)}</span>}
           {opens && (
             <button type="button" data-key-open className="ui-button shrink-0" onClick={() => dispatch({ type: "toggleAppSettings", open: true, section: opens })}>
               {t("keys.row.open")}
@@ -78,26 +77,19 @@ function ElsewhereRow({ entry }: { entry: KeyEntry }) {
   );
 }
 
-export function KeyCatalogRow({ entry, onCheckStatus }: { entry: KeyEntry; onCheckStatus?: (id: KeyId, failed: boolean) => void }) {
-  if (entry.kind === "uses" && entry.uses) return <KeyRow id={entry.uses} row={entry.id} onCheckStatus={onCheckStatus} />;
-  if (entry.kind === "panel") return <PanelRow entry={entry} />;
+export function KeyCatalogRow({ entry, visible }: { entry: KeyEntry; visible: boolean }) {
+  if (entry.kind === "uses" && entry.uses) return <KeyRow id={entry.uses} row={entry.id} />;
+  if (entry.kind === "panel") return <PanelRow entry={entry} visible={visible} />;
   if (entry.kind === "elsewhere") return <ElsewhereRow entry={entry} />;
-  return <KeyRow id={entry.id} onCheckStatus={onCheckStatus}>{EXTRAS[entry.id]?.()}</KeyRow>;
+  return <KeyRow id={entry.id}>{EXTRAS[entry.id]?.()}</KeyRow>;
 }
 
-function KeySection({ id, rows, open, onToggle, failedKeys, onCheckStatus }: {
-  id: KeySectionId;
-  rows: KeyEntry[];
-  open: boolean;
-  onToggle: () => void;
-  failedKeys: ReadonlySet<KeyId>;
-  onCheckStatus: (id: KeyId, failed: boolean) => void;
-}) {
-  const { state } = useStore();
+function KeySection({ id, rows, open, onToggle }: { id: KeySectionId; rows: KeyEntry[]; open: boolean; onToggle: () => void }) {
+  const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
   const section = KEY_SECTIONS.find((candidate) => candidate.id === id)!;
   const headId = useId();
   const bodyId = useId();
-  const count = rows.filter((entry) => connected(entry, state.config, state.instances, failedKeys)).length;
+  const count = rows.filter((entry) => connected(entry, state.config)).length;
   return (
     <section data-keys-section={id} aria-labelledby={headId} className={CARD}>
       <button
@@ -108,14 +100,16 @@ function KeySection({ id, rows, open, onToggle, failedKeys, onCheckStatus }: {
         className="flex w-full cursor-pointer items-center gap-3 rounded-[inherit] px-4 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span id={headId} className="text-body-sm font-medium leading-5 text-ink">{t(section.titleKey)}</span>
-          <span className="text-small leading-[18px] text-ink-secondary">{t(section.purposeKey)}</span>
+          <span id={headId} className="text-[14px] font-medium leading-5 text-ink">{t(section.titleKey)}</span>
+          <span className="text-[13px] leading-[18px] text-ink-secondary">{t(section.purposeKey)}</span>
         </span>
-        {count > 0 && <span className="shrink-0 text-caption leading-4 text-ink-secondary">{t("keys.section.connected", { count })}</span>}
+        {count > 0 && <span className="shrink-0 text-[12px] leading-4 text-ink-secondary">{t("keys.section.connected", { count })}</span>}
         <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 text-ink-secondary transition-transform motion-reduce:transition-none", open && "rotate-90")} />
       </button>
       <div id={bodyId} hidden={!open} className="flex flex-col gap-0.5 border-t border-hairline/40 px-1 py-1.5 in-data-[settings-look=simple]:border-t-[0.5px] in-data-[settings-look=simple]:border-(--settings-edge)">
-        {rows.map((entry) => <KeyCatalogRow key={entry.id} entry={entry} onCheckStatus={onCheckStatus} />)}
+        {rows.map((entry) => <KeyCatalogRow key={entry.id} entry={entry} visible={open} />)}
+        {id === "voice" && <VoiceEveryReplySetting />}
+        {id === "voice" && <VoiceHearingSetting />}
       </div>
     </section>
   );
@@ -127,41 +121,31 @@ function landOn(page: HTMLElement | null, request: KeyFocusRequest, section: Key
   const scroller = scrollParent(row);
   if (scroller) scrollWithin(scroller, row, request.row ? "center" : "start", 16);
   if (!request.row) return true;
-  row.querySelector<HTMLElement>("[data-key-input], [data-key-replace], [data-key-open], input, button")?.focus({ preventScroll: true });
+  row.querySelector<HTMLElement>("[data-key-input], [data-key-replace], [data-key-own], [data-key-open], input, button")?.focus({ preventScroll: true });
   row.setAttribute("data-key-highlight", "");
   window.setTimeout(() => row.removeAttribute("data-key-highlight"), HIGHLIGHT_MS);
   return true;
 }
 
-export function KeysPage({ sections: allowedSections }: { sections?: readonly KeySectionId[] }) {
-  const { state } = useStore();
+/** `bare`: inside AI's Other services, every section is a fold row in one card; `exclude`: sections listed elsewhere
+ * (AI providers are AI's own Providers list), unless a search or a link asks for a key in one; `sections`: show only
+ * these (Simple Settings → AI's Other keys). */
+export function KeysPage({ bare = false, exclude = [], sections: allowedSections }: { bare?: boolean; exclude?: KeySectionId[]; sections?: readonly KeySectionId[] }) {
+  const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
   const [query, setQuery] = useState("");
-  const [failedKeys, setFailedKeys] = useState<ReadonlySet<KeyId>>(() => new Set());
-  const onCheckStatus = (id: KeyId, failed: boolean) => setFailedKeys((current) => {
-    if (current.has(id) === failed) return current;
-    const next = new Set(current);
-    if (failed) next.add(id);
-    else next.delete(id);
-    return next;
-  });
-  const visibleSections = allowedSections
-    ? KEY_SECTIONS.filter((section) => allowedSections.includes(section.id))
-    : KEY_SECTIONS;
+  const allowed = (id: KeySectionId) => !allowedSections || allowedSections.includes(id);
   const [open, setOpen] = useState<ReadonlySet<KeySectionId>>(() => new Set(
-    visibleSections.filter((section) => section.id === "ai" || KEY_CATALOG.some((entry) => entry.section === section.id && connected(entry, state.config)))
+    KEY_SECTIONS.filter((section) => allowed(section.id) && (section.id === "ai" || KEY_CATALOG.some((entry) => entry.section === section.id && connected(entry, state.config))))
       .map((section) => section.id),
   ));
   const pageRef = useRef<HTMLDivElement>(null);
   const focus = useKeyFocus();
   const q = query.trim().toLowerCase();
 
-  const firstSection = visibleSections[0]?.id ?? "ai";
-
   useEffect(() => {
     if (!focus) return;
-    const entry = focus.row ? KEY_CATALOG.find((candidate) => candidate.id === focus.row) : undefined;
-    if (allowedSections && entry && !allowedSections.includes(entry.section)) return;
-    const section = entry?.section ?? firstSection;
+    const section = KEY_CATALOG.find((entry) => entry.id === focus.row)?.section ?? allowedSections?.[0] ?? "ai";
+    if (!allowed(section)) return;
     setQuery("");
     setOpen((current) => current.has(section) ? current : new Set([...current, section]));
     let frame = 0;
@@ -172,23 +156,48 @@ export function KeysPage({ sections: allowedSections }: { sections?: readonly Ke
     };
     frame = window.requestAnimationFrame(attempt);
     return () => window.cancelAnimationFrame(frame);
-  }, [focus, allowedSections, firstSection]);
+  }, [focus, allowedSections]);
 
-  // With Azure chosen, Live calls do not use the OpenAI key that row points at.
-  const azureLive = state.config?.live?.provider === "azure";
-  const rows = KEY_CATALOG.filter((entry) =>
-    (!allowedSections || allowedSections.includes(entry.section))
-    && keyMatches(entry, q)
-    && !(azureLive && entry.id === "liveCalls"),
-  );
-  const sections = visibleSections.flatMap((section) => {
+  const rows = KEY_CATALOG.filter((entry) => allowed(entry.section) && keyMatches(entry, q, state.config) && !keyHidden(entry.id, state.config));
+  const asked = focus ? KEY_CATALOG.find((entry) => entry.id === focus.row)?.section : undefined;
+  const sections = KEY_SECTIONS.filter((section) => allowed(section.id) && (!exclude.includes(section.id) || section.id === asked)).flatMap((section) => {
     const own = rows.filter((entry) => entry.section === section.id);
     return own.length > 0 ? [{ id: section.id, rows: own }] : [];
   });
 
+  const toggle = (id: KeySectionId) => setOpen((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+  if (bare) {
+    return (
+      <div ref={pageRef} data-keys-page="">
+        {/* The key rows inside lead with their provider's mark, so every row of this card keeps the 32 px slot column
+            (empty on the fold rows), and the card has one text edge and one divider inset (§6.5). */}
+        <SettingsRows icons>
+          {sections.map(({ id, rows: sectionRows }) => {
+            const section = KEY_SECTIONS.find((candidate) => candidate.id === id)!;
+            const count = sectionRows.filter((entry) => connected(entry, state.config)).length;
+            return (
+              <SettingsFoldRow key={id} id={`keys-${id}`} title={t(section.titleKey)} subtitle={t(section.purposeKey)} leading={<span aria-hidden="true" />}
+                value={count > 0 ? t("keys.section.connected", { count }) : undefined} open={open.has(id)} onToggle={() => toggle(id)}>
+                <div data-keys-section={id} className="flex flex-col gap-0.5 py-1.5">
+                  {sectionRows.map((entry) => <KeyCatalogRow key={entry.id} entry={entry} visible={open.has(id)} />)}
+                  {id === "voice" && <VoiceEveryReplySetting />}
+                  {id === "voice" && <VoiceHearingSetting />}
+                </div>
+              </SettingsFoldRow>
+            );
+          })}
+        </SettingsRows>
+      </div>
+    );
+  }
   return (
     <div ref={pageRef} data-keys-page className="flex flex-col gap-4">
-      <p className="text-small leading-[18px] text-ink-secondary">{t("settings.connections.subtitle")}</p>
+      <p className="text-[13px] leading-[18px] text-ink-secondary">{t("settings.connections.subtitle")}</p>
       <div className="flex h-8 items-center gap-2 rounded-lg bg-ink/[0.05] px-[9px] focus-within:ring-2 focus-within:ring-focus/60">
         <Search size={15} aria-hidden="true" className="shrink-0 text-ink-secondary" />
         <input
@@ -206,19 +215,17 @@ export function KeysPage({ sections: allowedSections }: { sections?: readonly Ke
           aria-label={t("keys.search.aria")}
           autoComplete="off"
           spellCheck={false}
-          className="w-full min-w-0 bg-transparent text-small text-ink placeholder:text-ink-secondary focus:outline-none"
+          className="w-full min-w-0 bg-transparent text-[13px] text-ink placeholder:text-ink-secondary focus:outline-none"
         />
       </div>
       {sections.length === 0 ? (
-        <p data-keys-empty className="px-1 text-small leading-[18px] text-ink-secondary">{t("keys.search.none", { query: query.trim() })}</p>
+        <p data-keys-empty className="px-1 text-[13px] leading-[18px] text-ink-secondary">{t("keys.search.none", { query: query.trim() })}</p>
       ) : sections.map(({ id, rows: sectionRows }) => (
         <KeySection
           key={id}
           id={id}
           rows={sectionRows}
           open={q !== "" || open.has(id)}
-          failedKeys={failedKeys}
-          onCheckStatus={onCheckStatus}
           onToggle={() => setOpen((current) => {
             const next = new Set(current);
             if (next.has(id)) next.delete(id);

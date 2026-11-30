@@ -2,16 +2,7 @@
 // came in from outside stay in the conversation, so once work traces to outside that conversation, and everything it
 // starts, retries, wakes, queues or schedules, stays outside. A person's line in such a conversation runs confined too:
 // its engine reads those words as context, whoever typed last.
-export const CLOUD_OUTSIDE_KEY = "p_cloud-outside";
-function outsideDriven(threadId: string, records: {
-  marked(threadId: string): boolean;
-  webhookRun(threadId: string): boolean;
-  webhookPosted(threadId: string): boolean;
-  handedFrom(threadId: string): Iterable<string>;
-}): boolean {
-  const driven = (id: string) => records.marked(id) || records.webhookRun(id) || records.webhookPosted(id);
-  return driven(threadId) || [...records.handedFrom(threadId)].some(driven);
-}
+import { CLOUD_OUTSIDE_KEY, outsideDriven } from "../cloud-sharing.ts";
 import type { HandoffView } from "../coordinator.ts";
 import type { RoutineRun } from "../routines.ts";
 import { serverLine } from "../server-lines.ts";
@@ -20,12 +11,17 @@ import type { Store } from "../store.ts";
 /** What a turn hears when it tries to carry outside work into a conversation that is not outside. */
 export const OUTSIDE_STAYS_HERE = "This work came in from outside, so it stays in this conversation and can't reach that one. Finish it here and say plainly what a person would need to do.";
 
-const ROUTINE_FROM_BEFORE = "This routine was made before this update. Open it and save it once to run it with full access.";
-const ROUTINE_FROM_OUTSIDE = "A webhook's run made or changed this routine, so it runs without full access. Open it and save it once to run it with full access.";
-const CONVERSATION_FROM_BEFORE = "This conversation is from before My Cloud was only yours, so this bot works in it without a shell. Start a new conversation to use it fully.";
-const CONVERSATION_FROM_OUTSIDE = "Work from outside came into this conversation, so this bot works in it without a shell. Start a new conversation to use it fully.";
+const ROUTINE_FROM_BEFORE = "server.outside.routineFromBefore";
+const ROUTINE_FROM_OUTSIDE = "server.outside.routineFromOutside";
+const CONVERSATION_FROM_BEFORE = "server.outside.conversationFromBefore";
+const CONVERSATION_FROM_OUTSIDE = "server.outside.conversationFromOutside";
 
 const MAX_HOPS = 32;
+
+/** An outside event started this run: every webhook-kind run but the follow-up of a wait a person's own turn set, which is
+ * that person's work still. A wait with no such record (an older one, or one a turn that proved nothing set) stays outside. */
+export const outsideEvent = (run: Pick<RoutineRun, "triggerSource" | "eventSource" | "waitSetBy">): boolean =>
+  run.triggerSource === "webhook" && !(run.eventSource === "wait" && run.waitSetBy !== undefined);
 
 export interface OutsideLineageDeps {
   /** A Cloud home of any kind; off a Cloud nothing is confined, the record only stops a level travelling. */
@@ -76,7 +72,7 @@ export function createOutsideLineage(deps: OutsideLineageDeps) {
   /** A webhook or app event drove this conversation: its record, its run, a payload posted into it, or a conversation that handed it the work. */
   const outsideDrivenThread = (threadId: string): boolean => outsideDriven(threadId, {
     marked,
-    webhookRun: (id) => deps.activeRun(id)?.triggerSource === "webhook",
+    webhookRun: (id) => { const run = deps.activeRun(id); return run !== null && outsideEvent(run); },
     webhookPosted: (id) => store.messagesFor(id).some((line) => line.webhookPost),
     handedFrom: (id) => deps.active().filter((node) => node.threadId === id).flatMap((node) => handedFrom(node.id)),
   });
@@ -121,7 +117,7 @@ export function createOutsideLineage(deps: OutsideLineageDeps) {
   /** A level comes down a hand-off only from work a person or their routine started. */
   const handsNoLevel = (threadId: string): boolean => outsideDrivenThread(threadId) || cloudGuestDriven(threadId);
 
-  function confinedWhy(threadId: string): string {
+  function confinedKey(threadId: string) {
     const run = deps.activeRun(threadId);
     const writer = run ? deps.writer(run.routineId) : undefined;
     if (run && writer === CLOUD_OUTSIDE_KEY) return ROUTINE_FROM_OUTSIDE;
@@ -129,10 +125,15 @@ export function createOutsideLineage(deps: OutsideLineageDeps) {
     return run && !deps.ownerPerson(writer) ? ROUTINE_FROM_BEFORE : CONVERSATION_FROM_BEFORE;
   }
 
+  function confinedWhy(threadId: string): string {
+    return serverLine(deps.language(threadId), confinedKey(threadId));
+  }
+
   function guestEngineRefusal(threadId: string): string {
-    const why = confinedWhy(threadId);
-    return why !== CONVERSATION_FROM_BEFORE ? `This bot's AI can't run it that way. ${why}`
-      : "This conversation is from before the Cloud was only yours, and this bot's AI can't work in it. Start a new conversation.";
+    const language = deps.language(threadId);
+    return confinedKey(threadId) !== CONVERSATION_FROM_BEFORE
+      ? serverLine(language, "server.outside.engineRefusal", { why: confinedWhy(threadId) })
+      : serverLine(language, "server.outside.engineRefusalOldConversation");
   }
 
   /** A person's own line in a conversation outside work reached: once, in their words, why the bot works without its shell here. */
@@ -144,10 +145,13 @@ export function createOutsideLineage(deps: OutsideLineageDeps) {
   }
 
   /** At every start: what ran without a record of its own, or was still in flight, keeps its lineage. */
-  function settle(runs: readonly RoutineRun[]): void {
+  function settle(runs: readonly RoutineRun[], eventChat: (run: RoutineRun) => string | undefined): void {
     for (const run of runs) {
-      if (run.triggerSource !== "webhook" || !run.threadId) continue;
+      if (!outsideEvent(run) || !run.threadId) continue;
+      // Off a Cloud a wait's follow-up runs in the person's own chat.
       if (deps.home || run.eventSource !== "wait") mark(run.threadId);
+      const chat = eventChat(run);
+      if (chat) mark(chat);
     }
     for (const node of deps.active()) {
       if (handedFrom(node.id).some((threadId) => outsideDrivenThread(threadId))) mark(node.threadId);

@@ -30,7 +30,8 @@ import { BotEditorStore, initialState, StoreProvider } from "@/state/store";
 import { setLocale } from "@/lib/i18n";
 import { ThreadRefsContext } from "./ThreadRefs";
 import * as AttachmentPreview from "./AttachmentPreview";
-import * as LocalFileSave from "@/lib/local-file-save";
+import * as OutsideWorkspaceProbe from "./outside-workspace-probe";
+import { messageReferencesFile } from "../../server/message-file";
 
 // Most of this file pins Advanced mode's chrome; the Simple code block has its own tests below.
 const mode = vi.hoisted(() => ({ advanced: true }));
@@ -39,8 +40,6 @@ vi.mock("@/lib/interface-mode", async (importOriginal) => ({
   useAdvancedMode: () => mode.advanced,
   readAdvancedMode: () => mode.advanced,
 }));
-const viewport = vi.hoisted(() => ({ onScreen: true }));
-vi.mock("@/lib/on-screen", () => ({ useOnScreen: () => viewport.onScreen }));
 
 vi.mock("react", async (importOriginal) => {
   const react = await importOriginal<typeof React>();
@@ -61,6 +60,9 @@ vi.mock("shiki/core", () => ({
 vi.mock("shiki/engine/javascript", () => ({
   createJavaScriptRegexEngine: () => ({}),
 }));
+// These tests pin how a block is coloured, not when: without an observer a block counts as near the screen at once.
+// Tests below undo every stubbed global, so the observer is deleted instead.
+delete (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver;
 
 describe("soft line breaks", () => {
   it("keeps a reply's single line breaks as line breaks, outside code", () => {
@@ -352,7 +354,7 @@ describe("repaired tables", () => {
     const html = renderToStaticMarkup(createElement(ChatMarkdown, {
       text: "Pros | Cons\n---\n\n| a \\| b | c |\n| --- | --- |\n| 1 | 2 |",
     }));
-    expect(html).toContain('font-semibold">Pros | Cons</div>');
+    expect(html).toContain('tracking-[-0.005em]">Pros | Cons</div>');
     expect(html.match(/<table\b/g)).toHaveLength(1);
     expect(html).toContain(">a | b</span>");
     expect(html.match(/<th\b/g)).toHaveLength(2);
@@ -503,37 +505,6 @@ it("leaves a block past the highlight bound as plain text and never tokenizes it
   }
 });
 
-it("tokenizes a code block only once it comes on screen", async () => {
-  const originalUseEffect = (await vi.importActual<typeof React>("react")).useEffect;
-  const effects: React.EffectCallback[] = [];
-  const effect = vi.mocked(React.useEffect).mockImplementation((callback) => { effects.push(callback); });
-  shiki.codeToHtml.mockReset();
-  shiki.codeToHtml.mockImplementation(async (code: string) => `<pre class="highlighted">${code}</pre>`);
-  const cleanup: ReturnType<React.EffectCallback>[] = [];
-  const paint = () => {
-    const html = renderToStaticMarkup(createElement(CodeBlock, { code: "scrolled away", lang: "text" }));
-    for (const callback of effects.splice(0)) cleanup.push(callback());
-    return html;
-  };
-  try {
-    viewport.onScreen = false;
-    paint();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(shiki.codeToHtml).not.toHaveBeenCalled();
-    expect(paint()).toContain("scrolled away");
-
-    viewport.onScreen = true;
-    paint();
-    await vi.waitFor(() => expect(shiki.codeToHtml).toHaveBeenCalledTimes(1));
-    await vi.waitFor(() => expect(paint()).toContain('class="highlighted"'));
-  } finally {
-    viewport.onScreen = true;
-    for (const close of cleanup) if (typeof close === "function") close();
-    effect.mockImplementation(originalUseEffect);
-    shiki.codeToHtml.mockReset();
-  }
-});
-
 it("loads a curated grammar once and leaves an unbundled language plain", async () => {
   const originalUseEffect = (await vi.importActual<typeof React>("react")).useEffect;
   const effects: React.EffectCallback[] = [];
@@ -586,7 +557,7 @@ describe("#Title thread links in markdown", () => {
     const markup = render("`#QA PR 245` in code, [#QA PR 245](https://example.test) as a link, #123 an issue\n\n# QA PR 245\n\nplain");
     expect(markup).not.toContain("data-thread-link");
     expect(markup).toContain("<code");
-    expect(markup).toContain('font-semibold">QA PR 245</div>');
+    expect(markup).toContain('tracking-[-0.01em]">QA PR 245</div>');
   });
 
   it("does nothing without any visible threads", () => {
@@ -681,7 +652,7 @@ describe("application and rejected Markdown links", () => {
 });
 
 describe("a bot's link to a page it published", () => {
-  const PAGE = "https://pages.example.test/p/abcdefghijklmnopqrstuvwxyz/";
+  const PAGE = "https://abcdefghijklmnopqrstuvwxyz.mausbot.page/";
   const text = `Here is your dashboard: [Sales dashboard](${PAGE})`;
   async function clickPage(store?: Parameters<typeof BotEditorStore>[0]["value"]) {
     const host = document.createElement("div");
@@ -706,7 +677,7 @@ describe("a bot's link to a page it published", () => {
     window.ogb = { platform: "darwin", openExternal } as unknown as typeof window.ogb;
     const dispatch = vi.fn();
     try {
-      const state = { ...initialState, selectedId: "pepper", bots: [{ id: "pepper" }], config: { features: { browser: true }, browserEngine: { kind: "engine" }, pagesUrl: "https://pages.example.test" } };
+      const state = { ...initialState, selectedId: "pepper", bots: [{ id: "pepper" }], config: { features: { browser: true }, browserEngine: { kind: "engine" } } };
       const click = await clickPage({ state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} } as never);
       expect(click.defaultPrevented).toBe(true);
       expect(dispatch.mock.calls).toEqual([[{ type: "toggleComputer", open: true }]]);
@@ -719,8 +690,7 @@ describe("a bot's link to a page it published", () => {
   it("elsewhere, opens it outside the chat, as any web link", async () => {
     const opened = vi.spyOn(window, "open").mockReturnValue(null);
     try {
-      const state = { ...initialState, config: { pagesUrl: "https://pages.example.test" } };
-      const click = await clickPage({ state, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} } as never);
+      const click = await clickPage();
       expect(click.defaultPrevented).toBe(true);
       expect(opened).toHaveBeenCalledWith(PAGE, "_blank", "noopener,noreferrer");
     } finally {
@@ -800,7 +770,7 @@ describe("ChatMarkdown attachments", () => {
       text: "[macOS](file:///Users/milind/report.md) [Windows](C:/Users/Maus/report.md)",
       message: { threadId: "thread-1", messageId: "message-1" },
     }));
-    expect(html).toContain('title="Save a copy"');
+    expect(html).toContain('title="Preview: report.md"');
     expect(html).not.toContain("/Users/milind/report.md");
     expect(html).not.toContain("C:/Users/Maus/report.md");
   });
@@ -815,34 +785,34 @@ describe("ChatMarkdown attachments", () => {
   });
 
   it("keeps delivered-file downloads scoped alongside GitHub reference pills", () => {
-    const save = vi.spyOn(LocalFileSave, "useLocalFileSave");
+    const save = vi.spyOn(AttachmentPreview, "useLocalFileSave");
     const message = { threadId: "thread-1", messageId: "message-1" };
     try {
       const html = renderToStaticMarkup(createElement(ChatMarkdown, {
-        text: "See https://github.com/a/app/pull/7 and [report.pdf](/work/report.pdf).",
+        text: "See https://github.com/a/app/pull/7 and [report.zip](/work/report.zip).",
         message,
-        delivered: { "report.pdf": "/store/delivered-report.pdf" },
+        delivered: { "report.zip": "/store/delivered-report.zip" },
       }));
       expect(html).toContain('data-github-ref="pull"');
       expect(html).toContain("<span>#7</span>");
       expect(html).toContain('title="Save a copy"');
-      expect(save).toHaveBeenCalledWith("/store/delivered-report.pdf", "report.pdf", message);
-      expect(html).not.toContain("/store/delivered-report.pdf");
-      expect(html).not.toContain("/work/report.pdf");
+      expect(save).toHaveBeenCalledWith("/store/delivered-report.zip", "report.zip", message);
+      expect(html).not.toContain("/store/delivered-report.zip");
+      expect(html).not.toContain("/work/report.zip");
     } finally {
       save.mockRestore();
     }
   });
 
   it("routes a backslash Windows path through the scoped file handlers, every backslash intact", () => {
-    const save = vi.spyOn(LocalFileSave, "useLocalFileSave");
+    const save = vi.spyOn(AttachmentPreview, "useLocalFileSave");
     const preview = vi.spyOn(AttachmentPreview, "MarkdownImagePreview");
     try {
       const html = renderToStaticMarkup(createElement(ChatMarkdown, {
         text: "[Report](C:\\Users\\Maus\\.openmausbot\\report.md)\n\n![Chart](C:\\Users\\Maus\\.openmausbot\\chart.png)",
         message: { threadId: "thread-1", messageId: "message-1" },
       }));
-      expect(html).toContain('title="Save a copy"');
+      expect(html).toContain('title="Preview: report.md"');
       expect(html).not.toContain('href=""');
       expect(html).not.toContain("Image unavailable");
       expect(save.mock.calls[0]?.[0]).toBe("C:\\Users\\Maus\\.openmausbot\\report.md");
@@ -853,8 +823,46 @@ describe("ChatMarkdown attachments", () => {
     }
   });
 
+  it("names a linked page by its real file name, not its percent-encoded spelling", () => {
+    const filePath = String.raw`C:\Users\Maus\Downloads\2026 AI视频分析报告.html`;
+    for (const text of [`[报告](<${filePath}>)`, "已保存到 `" + filePath + "`", "[报告](file:///C:/Users/Maus/Downloads/2026%20AI%E8%A7%86%E9%A2%91%E5%88%86%E6%9E%90%E6%8A%A5%E5%91%8A.html)"]) {
+      const html = renderToStaticMarkup(createElement(ChatMarkdown, { text, message: { threadId: "thread-1", messageId: "message-1" } }));
+      expect(html).toContain('title="Preview page: 2026 AI视频分析报告.html"');
+      expect(html).toContain('aria-label="Save a copy of 2026 AI视频分析报告.html"');
+      expect(html).not.toContain("%E8");
+    }
+  });
+
+  it("decodes a linked name once: a literal %25 in a file:// link stays as written", () => {
+    const html = renderToStaticMarkup(createElement(ChatMarkdown, {
+      text: "[Report](file:///Users/maus/100%2541%20report.html)", message: { threadId: "thread-1", messageId: "message-1" },
+    }));
+    expect(html).toContain('title="Preview page: 100%41 report.html"');
+  });
+
+  it("constrains long file paths to max-w-full and applies break-all to prevent bubble overflow", () => {
+    const longPath = "C:\\Users\\frank\\Documents\\Playground\\ObsidianVault\\Projects\\autofabric\\research\\paper\\formal_verification_receipt.json";
+    const html = renderToStaticMarkup(createElement(ChatMarkdown, {
+      text: "已保存到 `" + longPath + "`",
+      message: { threadId: "thread-1", messageId: "message-1" },
+    }));
+    expect(html).toContain("max-w-full");
+    expect(html).toContain("min-w-0");
+    expect(html).toContain("break-all");
+    expect(html).toContain("shrink-0");
+  });
+
+  it("names a delivered copy by its literal file name, without decoding it", () => {
+    const html = renderToStaticMarkup(createElement(ChatMarkdown, {
+      text: "[Report](/old/100%41.html)", message: { threadId: "thread-1", messageId: "message-1" },
+      delivered: { "100%41.html": "/store/delivered-100.html" },
+    }));
+    expect(html).toContain('title="Preview page: 100%41.html"');
+    expect(html).not.toContain("100A.html");
+  });
+
   it("preserves dollar signs in Windows file destinations", () => {
-    const save = vi.spyOn(LocalFileSave, "useLocalFileSave");
+    const save = vi.spyOn(AttachmentPreview, "useLocalFileSave");
     const filePath = "C:\\Users\\Maus\\R$5\\receipt.pdf";
     try {
       renderToStaticMarkup(createElement(ChatMarkdown, {
@@ -864,6 +872,34 @@ describe("ChatMarkdown attachments", () => {
     } finally {
       save.mockRestore();
     }
+  });
+
+  it("links a path written as plain text, and the server authorizes the very path the link asks for", () => {
+    const cases: Array<[string, string]> = [
+      ["I saved the report to /Users/maus/reports/q3.md, have a look.", "/Users/maus/reports/q3.md"],
+      ["It's in `/Users/maus/My Reports/q3 final.md`.", "/Users/maus/My Reports/q3 final.md"],
+      [String.raw`Written to C:\Users\Maus\.openmausbot\report.md.`, String.raw`C:\Users\Maus\.openmausbot\report.md`],
+      [String.raw`It's on \\fileserver\team\plans\roadmap.docx now.`, String.raw`\\fileserver\team\plans\roadmap.docx`],
+      [String.raw`Saved /tmp/out/my\_notes.md`, "/tmp/out/my_notes.md"],
+    ];
+    for (const [text, expected] of cases) {
+      const save = vi.spyOn(AttachmentPreview, "useLocalFileSave");
+      try {
+        renderToStaticMarkup(createElement(ChatMarkdown, { text, message: { threadId: "thread-1", messageId: "message-1" } }));
+        const requested = save.mock.calls[0]?.[0];
+        // Spaces travel percent-encoded, as in any Markdown link, and the server decodes them once.
+        expect(requested!.replace(/%20/g, " ")).toBe(expected);
+        expect(messageReferencesFile(text, requested!)).toBe(true);
+      } finally {
+        save.mockRestore();
+      }
+    }
+  });
+
+  it("does not authorize a path the message never rendered as a link", () => {
+    expect(messageReferencesFile("Use and/or here, or /etc alone.", "/etc")).toBe(false);
+    expect(messageReferencesFile("```\ncat /Users/maus/notes.md\n```", "/Users/maus/notes.md")).toBe(false);
+    expect(messageReferencesFile(String.raw`On \\fileserver\team\a.md`, String.raw`\fileserver\team\a.md`.slice(1))).toBe(false);
   });
 
   it("keeps an unscoped legacy file link inert", () => {
@@ -878,11 +914,13 @@ describe("ChatMarkdown attachments", () => {
   });
 
   it("lists the files of a linked folder under the link", () => {
-    const save = vi.spyOn(LocalFileSave, "useLocalFileSave").mockReturnValue({
+    const save = vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
       state: "idle",
       reason: "",
       savedTo: "",
       outsideWorkspace: false,
+      canOpenOutside: false,
+      retryable: false,
       folder: {
         name: "04_post",
         entries: [{ name: "cover.png", bytes: 2048, mime: "image/png" }],
@@ -904,12 +942,20 @@ describe("ChatMarkdown attachments", () => {
 
   describe("a file link outside the conversation's workspace", () => {
     const filePath = "C:\\Users\\Maus\\_draft\\ollama-gen.js";
-    const render = (outsideWorkspace: boolean, href = filePath) => {
-      const save = vi.spyOn(LocalFileSave, "useLocalFileSave").mockReturnValue({
-        state: "failed",
-        reason: "the linked file is outside this conversation's workspace",
+    const render = (
+      outsideWorkspace: boolean,
+      href = filePath,
+      probedOutside: boolean | null = outsideWorkspace ? true : false,
+      saveFailed = outsideWorkspace,
+    ) => {
+      const probe = vi.spyOn(OutsideWorkspaceProbe, "useMessageFileOutsideWorkspace").mockReturnValue(probedOutside);
+      const save = vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
+        state: saveFailed ? "failed" : "idle",
+        reason: outsideWorkspace ? "the linked file is outside this conversation's workspace" : "",
         savedTo: "",
         outsideWorkspace,
+        canOpenOutside: false,
+        retryable: !outsideWorkspace,
         folder: null,
         save: vi.fn(async () => undefined),
       });
@@ -919,17 +965,19 @@ describe("ChatMarkdown attachments", () => {
         }));
       } finally {
         save.mockRestore();
+        probe.mockRestore();
       }
     };
     const revealInFolder = vi.fn(async () => "shown" as const);
 
-    it("offers Show in folder in the local desktop app, without printing the path", () => {
+    it("reveals the host path on the first click in the local desktop app when the probe already refused it", () => {
       vi.stubGlobal("window", { ogb: { revealInFolder, remoteClient: { active: false } } });
       try {
-        const html = render(true);
-        expect(html).toContain("This file is outside this chat&#x27;s working folder, so it can&#x27;t be saved from here");
+        const html = render(false, filePath, true);
+        expect(html).not.toContain("This file is outside this chat&#x27;s working folder, so it can&#x27;t be saved from here");
         expect(html).not.toContain("the linked file is outside");
-        expect(html).toContain("Show in folder");
+        expect(html).toContain('title="Show in folder"');
+        expect(html).toContain("lucide-folder-open");
         expect(html).not.toContain("<code");
       } finally {
         vi.unstubAllGlobals();
@@ -939,8 +987,8 @@ describe("ChatMarkdown attachments", () => {
     it("shows the full path as selectable text to a remote client instead", () => {
       vi.stubGlobal("window", { ogb: { revealInFolder, remoteClient: { active: true } } });
       try {
-        const html = render(true);
-        expect(html).not.toContain("Show in folder");
+        const html = render(true, filePath, null);
+        expect(html).not.toContain('title="Show in folder"');
         expect(html).toMatch(/<code[^>]*select-all[^>]*>C:\\Users\\Maus\\_draft\\ollama-gen\.js<\/code>/);
       } finally {
         vi.unstubAllGlobals();
@@ -948,36 +996,157 @@ describe("ChatMarkdown attachments", () => {
     });
 
     it("does not offer a retry for a refusal that happens on every try", () => {
-      expect(render(true)).not.toContain("lucide-rotate-ccw");
-      expect(render(true, "file:///Users/maus/Desktop/designs/Posts/2026-10-08_News")).not.toContain("lucide-rotate-ccw");
-      expect(render(false)).toContain("lucide-rotate-ccw");
+      vi.stubGlobal("window", { ogb: { revealInFolder, remoteClient: { active: false } } });
+      try {
+        expect(render(false, filePath, true)).not.toContain("lucide-rotate-ccw");
+        expect(render(false, "file:///Users/maus/Desktop/designs/Posts/2026-10-08_News", true)).not.toContain("lucide-rotate-ccw");
+        expect(render(false, filePath, false, true)).toContain("lucide-rotate-ccw");
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it("shows the path in a browser, which has no desktop bridge", () => {
-      expect(render(true)).toContain(`>${filePath}</code>`);
+      expect(render(true, filePath, null)).toContain(`>${filePath}</code>`);
+    });
+
+    it("keeps the link usable in a browser, where nothing probes it", () => {
+      const html = render(false, filePath, null);
+      expect(html).not.toContain("animate-spin");
+      expect(html).not.toContain('disabled=""');
+    });
+
+    describe("a backticked folder path with a space", () => {
+      const folder = "D:\\Claude Works\\v3\\";
+      const text = `The videos are in \`${folder}\``;
+      const outsideSave = () => {
+        vi.spyOn(OutsideWorkspaceProbe, "useMessageFileOutsideWorkspace").mockReturnValue(null);
+        return vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
+          state: "failed", reason: "", savedTo: "", outsideWorkspace: true, canOpenOutside: false, retryable: false, folder: null,
+          save: vi.fn(async () => undefined),
+        });
+      };
+
+      it("shows the real path in a browser, not the link's %20 spelling", () => {
+        const save = outsideSave();
+        try {
+          const html = renderToStaticMarkup(createElement(ChatMarkdown, { text, message: { threadId: "thread-1", messageId: "message-1" } }));
+          expect(html).toContain(`>${folder}</code>`);
+          expect(html).not.toContain("%20");
+        } finally {
+          save.mockRestore();
+        }
+      });
+
+      it("keeps a # or an escape in a file:// link's already-decoded path", () => {
+        const save = outsideSave();
+        try {
+          const html = renderToStaticMarkup(createElement(ChatMarkdown, { text: "[report](file:///tmp/Reports%23Final/100%2520x/)", message: { threadId: "thread-1", messageId: "message-1" } }));
+          expect(html).toContain(">/tmp/Reports#Final/100%20x/</code>");
+        } finally {
+          save.mockRestore();
+        }
+      });
+
+      it("asks the desktop app to show the real folder", async () => {
+        const save = outsideSave();
+        const probe = vi.spyOn(OutsideWorkspaceProbe, "useMessageFileOutsideWorkspace").mockReturnValue(true);
+        const ogb = (window as { ogb?: unknown }).ogb;
+        const reveal = vi.fn(async () => "shown" as const);
+        (window as { ogb?: unknown }).ogb = { revealInFolder: reveal, remoteClient: { active: false } };
+        vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
+          state: "idle", reason: "", savedTo: "", outsideWorkspace: false, canOpenOutside: false, retryable: false, folder: null,
+          save: vi.fn(async () => undefined),
+        });
+        const host = document.createElement("div");
+        document.body.append(host);
+        const root = createRoot(host);
+        try {
+          await act(async () => root.render(createElement(ChatMarkdown, { text, message: { threadId: "thread-1", messageId: "message-1" } })));
+          const show = host.querySelector('button[title="Show in folder"]') as HTMLButtonElement;
+          await act(async () => show.click());
+          expect(reveal).toHaveBeenCalledWith(folder);
+        } finally {
+          await act(async () => root.unmount());
+          host.remove();
+          (window as { ogb?: unknown }).ogb = ogb;
+          save.mockRestore();
+          probe.mockRestore();
+        }
+      });
     });
 
     it("leaves other failures alone", () => {
       vi.stubGlobal("window", { ogb: { revealInFolder, remoteClient: { active: false } } });
+      const probe = vi.spyOn(OutsideWorkspaceProbe, "useMessageFileOutsideWorkspace").mockReturnValue(false);
+      const save = vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
+        state: "failed",
+        reason: "the linked file is outside this conversation's workspace",
+        savedTo: "",
+        outsideWorkspace: false,
+        canOpenOutside: false,
+        retryable: true,
+        folder: null,
+        save: vi.fn(async () => undefined),
+      });
       try {
-        const html = render(false);
+        const html = renderToStaticMarkup(createElement(ChatMarkdown, {
+          text: `[ollama-gen.js](${filePath})`, message: { threadId: "thread-1", messageId: "message-1" },
+        }));
         expect(html).toContain("the linked file is outside this conversation&#x27;s workspace");
-        expect(html).not.toContain("Show in folder");
+        expect(html).not.toContain('title="Show in folder"');
         expect(html).not.toContain(filePath);
       } finally {
         vi.unstubAllGlobals();
+        save.mockRestore();
+        probe.mockRestore();
+      }
+    });
+
+    it("keeps Save this file available when revealOnClick is true and the server sets canOpenOutside", () => {
+      vi.stubGlobal("window", { ogb: { revealInFolder, remoteClient: { active: false } } });
+      const probe = vi.spyOn(OutsideWorkspaceProbe, "useMessageFileOutsideWorkspace").mockReturnValue(true);
+      const save = vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
+        state: "failed",
+        reason: "the linked file is outside this conversation's workspace",
+        savedTo: "",
+        outsideWorkspace: true,
+        canOpenOutside: true,
+        retryable: false,
+        folder: null,
+        save: vi.fn(async () => undefined),
+      });
+      try {
+        const html = renderToStaticMarkup(createElement(ChatMarkdown, {
+          text: "[report.html](C:\\Users\\Maus\\_draft\\report.html)", message: { threadId: "thread-1", messageId: "message-1" },
+        }));
+        expect(html).toContain("Save this file");
+        expect(html).toContain("This file is outside this chat&#x27;s working folder, so it can&#x27;t be saved from here");
+      } finally {
+        vi.unstubAllGlobals();
+        save.mockRestore();
+        probe.mockRestore();
       }
     });
   });
 
   it("makes a message-authorized file link downloadable", () => {
     const html = renderToStaticMarkup(createElement(ChatMarkdown, {
-      text: "[Download the report](/workspace/final-report.pdf)",
+      text: "[Download the report](/workspace/final-report.zip)",
       message: { threadId: "thread-1", messageId: "message-1" },
     }));
     expect(html).toContain('title="Save a copy"');
-    expect(html).not.toContain("/workspace/final-report.pdf");
+    expect(html).not.toContain("/workspace/final-report.zip");
     expect(html).toContain("type=\"button\"");
+  });
+
+  it("opens a linked PDF in the preview, keeping its path private", () => {
+    const html = renderToStaticMarkup(createElement(ChatMarkdown, {
+      text: "[final-report.pdf](/workspace/final-report.pdf)",
+      message: { threadId: "thread-1", messageId: "message-1" },
+    }));
+    expect(html).toContain('title="Preview: final-report.pdf"');
+    expect(html).not.toContain("/workspace/final-report.pdf");
   });
 
   it("does not nest a preview button in an anchor or block in a paragraph", () => {
@@ -1214,7 +1383,68 @@ describe("a fence's wrap directive", () => {
 describe("bidi: message content carries its own direction", () => {
   const ARABIC = "مرحبا بالعالم";
 
-  it("reads direction from the first strong letter, ignoring weak characters", () => {
+  it("goes with the script that has more words, so an Arabic answer opening on a Latin name stays right-to-left", () => {
+    expect(textDirection("Chrome 158 هو الإصدار الأحدث من المتصفح")).toBe("rtl");
+    expect(textDirection("Node.js بيئة تشغيل لجافاسكريبت على الخادم")).toBe("rtl");
+    expect(textDirection("SuperBot v0.1.169 صدر في 2026-11-18 مع إصلاحات كثيرة")).toBe("rtl");
+    expect(textDirection("The Arabic word مرحبا means hello")).toBe("ltr");
+    expect(textDirection("שלום is how you say hello in Hebrew, among other things")).toBe("ltr");
+  });
+
+  it("does not count a bare address, which is Latin in any language", () => {
+    expect(textDirection("راجع https://github.com/milind-soni/OpenMausBot/issues/6541 للتفاصيل")).toBe("rtl");
+    expect(textDirection("https://openmausbot.com/download هو رابط التحميل الرسمي")).toBe("rtl");
+    expect(textDirection("انظر www.example.com/a/very/long/path/to/the/release/notes هنا")).toBe("rtl");
+    expect(textDirection("https://example.com/page")).toBe("ltr");
+  });
+
+  it("keeps an Arabic sentence right-to-left when it holds long technical Latin tokens", () => {
+    expect(textDirection("شغّل pnpm install --frozen-lockfile بعدين")).toBe("rtl");
+    expect(textDirection("استخدم TypeScriptLanguageServer")).toBe("rtl");
+    expect(textDirection("راجع pnpm.io/installation/and/more/details/here للتفاصيل")).toBe("rtl");
+  });
+
+  it("keeps an English sentence left-to-right when it holds an Arabic name", () => {
+    expect(textDirection("Meeting with محمد عبد الرحمن at 5")).toBe("ltr");
+    expect(textDirection("Set process.env.NODE_ENV in config.ts for مرحبا")).toBe("ltr");
+  });
+
+  it("counts a word that ends a sentence, and still skips a dotted technical token", () => {
+    expect(textDirection("Hello. Welcome. مرحبا")).toBe("ltr");
+    expect(textDirection("Done! Thanks, really? مرحبا بك")).toBe("ltr");
+    expect(textDirection("افتح config.ts. ثم احفظ")).toBe("rtl");
+  });
+
+  it("does not count digits as words, Arabic-Indic ones included", () => {
+    expect(textDirection("١٢٣ hello")).toBe("ltr");
+    expect(textDirection("١٢٣ مرحبا")).toBe("rtl");
+    expect(textDirection("٤٥٦ ٧٨٩ hello world")).toBe("ltr");
+  });
+
+  it("does not let an address swallow the RTL text glued to it", () => {
+    expect(textDirection("API https://x.io/aوالتفاصيل هنا")).toBe("rtl");
+    expect(textDirection("التوثيق (https://pnpm.io/installation) فيه كل التفاصيل")).toBe("rtl");
+    expect(textDirection("مرحبا welcome https://example.com،والتفاصيل")).toBe("rtl");
+  });
+
+  it("keeps a link label and the Arabic prose right after it apart when judging the block", () => {
+    const html = renderToStaticMarkup(createElement(ChatMarkdown, {
+      text: "مرحبا welcome [https://example.com](https://example.com)،والتفاصيل",
+    }));
+    expect(html).toMatch(/<p dir="rtl"/);
+  });
+
+  it("gives a list whose items open on Latin names the direction of its text", () => {
+    const html = renderToStaticMarkup(createElement(ChatMarkdown, {
+      text: [
+        "- **Chrome**: متصفح من جوجل يعمل على كل الأنظمة",
+        "- **Firefox**: متصفح مفتوح المصدر من موزيلا",
+      ].join("\n"),
+    }));
+    expect(html).toMatch(/<ul dir="rtl"/);
+  });
+
+  it("breaks a tie with the first strong letter, ignoring weak characters", () => {
     expect(textDirection("مرحبا")).toBe("rtl");
     expect(textDirection("hello")).toBe("ltr");
     expect(textDirection("")).toBe("ltr");
@@ -1253,7 +1483,7 @@ describe("bidi: message content carries its own direction", () => {
       ].join("\n"),
     }));
 
-    expect(html).toContain('<div dir="rtl" class="mt-3 text-[18px] font-semibold">');
+    expect(html).toContain('<div dir="rtl" class="md-heading mt-3 text-[20px] font-semibold leading-[26px] tracking-[-0.01em]">');
     expect(html).toContain('<p dir="rtl">');
     expect(html).toContain('<p dir="ltr">An English paragraph');
     expect(html).toContain('<blockquote dir="rtl"');
@@ -1415,13 +1645,16 @@ describe("Simple mode's code block", () => {
 
   it("drops the header bar for a quiet surface, with Copy and a ⋯ menu on a hover plate", () => {
     const html = simple(() => renderToStaticMarkup(createElement(CodeBlock, { code: "const a = 1;", lang: "js" })));
-    expect(html).toMatch(/class="chat-code-block group\/code relative my-2\.5 overflow-hidden rounded-lg bg-ink\/\[0\.04\]"/);
+    expect(html).toMatch(/class="chat-code-block group\/code relative my-2\.5 overflow-hidden rounded-xl bg-ink\/\[0\.04\]"/);
     expect(html).not.toContain("border-hairline");
     expect(html).not.toContain('aria-label="Wrap long lines"');
     const plate = html.match(/<div data-code-plate="[^"]*" class="([^"]*)"/)?.[1] ?? "";
     expect(plate.split(" ")).toEqual(expect.arrayContaining(["opacity-0", "group-hover/code:opacity-100", "focus-within:opacity-100", "touch:opacity-100"]));
     expect(html).toContain('aria-label="Copy code"');
     expect(html).toContain('aria-label="More"');
+    // A finger-sized target on touch screens, and a ring on the menu's button for the keyboard.
+    expect(html.match(/<button[^>]*aria-label="Copy code"[^>]*>/)?.[0]).toContain("touch:size-11");
+    expect(html.match(/<button[^>]*aria-label="More"[^>]*>/)?.[0]).toContain("focus-visible:ring-2");
     expect(html).toMatch(/<pre class="[^"]*leading-5 px-3 py-2 text-ink-secondary/);
   });
 
@@ -1430,5 +1663,33 @@ describe("Simple mode's code block", () => {
     expect(html).toContain("data-code-plate");
     expect(html).toContain('aria-label="Copy diagram source"');
     expect(html).not.toContain('title="Mermaid diagram"');
+  });
+});
+
+describe("a code block far from the screen", () => {
+  it("stays plain until it comes near the screen, then is coloured", async () => {
+    let report: IntersectionObserverCallback | undefined;
+    (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = class {
+      constructor(callback: IntersectionObserverCallback) { report = callback; }
+      observe() {}
+      unobserve() {}
+    };
+    shiki.codeToHtml.mockReset();
+    shiki.codeToHtml.mockImplementation(async (code: string) => `<pre class="near-probe">${code}</pre>`);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(ChatMarkdown, { text: "```ts\nconst farAway = 1;\n```" })));
+      expect(shiki.codeToHtml).not.toHaveBeenCalled();
+      expect(host.textContent).toContain("const farAway = 1;");
+      await act(async () => report!([{ target: host.querySelector(".chat-code-block")!, isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
+      await vi.waitFor(() => expect(host.querySelector(".near-probe")?.textContent).toBe("const farAway = 1;"));
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      delete (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver;
+      shiki.codeToHtml.mockReset();
+    }
   });
 });

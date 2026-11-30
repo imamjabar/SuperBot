@@ -25,30 +25,33 @@ import {
 } from "./agents-bridge.ts";
 
 const flag = (on: boolean) => (on ? "1" : "0");
-const profile = (options: { chief?: boolean; skills?: boolean; shared?: boolean; voice?: boolean; reportsBack?: boolean; taskThread?: boolean; memory?: boolean; botId?: string } = {}): CatalogProfile =>
+const profile = (options: { chief?: boolean; skills?: boolean; shared?: boolean; voice?: boolean; cloudHome?: boolean; reportsBack?: boolean; taskThread?: boolean; memory?: boolean; images?: boolean; botId?: string } = {}): CatalogProfile =>
   catalogProfileFromEnv({
     OMB_BOT_ID: options.botId ?? "bot-bridge",
     OMB_CHIEF_OF_STAFF: flag(options.chief ?? false),
     OMB_SKILL_AUTHORING_ENABLED: flag(options.skills ?? false),
     OMB_SHARED_COMPUTERS_ENABLED: flag(options.shared ?? false),
     OMB_VOICE_NOTES: flag(options.voice ?? false),
+    OMB_CLOUD_HOME: flag(options.cloudHome ?? false),
     OMB_REPORTS_BACK: flag(options.reportsBack ?? false),
     OMB_TASK_THREAD: flag(options.taskThread ?? false),
     OMB_MEMORY_ENABLED: flag(options.memory ?? true),
     // A person's own request, which may pick its computer.
     OMB_COMPUTER_SELECTION: "1",
+    OMB_IMAGE_GENERATION: flag(options.images ?? false),
   });
 
 /** Every switch combination the harness can ask for, as the wire test's
  * matrix does, plus the two the matrix leaves out: memory off and Watcher. */
 function everyProfile(): Array<{ name: string; profile: CatalogProfile }> {
   const all: Array<{ name: string; profile: CatalogProfile }> = [];
-  for (const chief of [true, false]) for (const skills of [false, true]) for (const shared of [false, true]) for (const voice of [false, true]) {
-    all.push({ name: JSON.stringify({ chief, skills, shared, voice }), profile: profile({ chief, skills, shared, voice }) });
+  for (const chief of [true, false]) for (const skills of [false, true]) for (const shared of [false, true]) for (const voice of [false, true]) for (const cloudHome of [false, true]) {
+    all.push({ name: JSON.stringify({ chief, skills, shared, voice, cloudHome }), profile: profile({ chief, skills, shared, voice, cloudHome }) });
   }
   all.push({ name: "reports-back", profile: profile({ reportsBack: true }) });
   all.push({ name: "task", profile: profile({ taskThread: true }) });
   all.push({ name: "memory off", profile: profile({ memory: false }) });
+  all.push({ name: "images", profile: profile({ ...FULL_CHIEF, images: true }) });
   all.push({ name: "watcher", profile: profile({ botId: WATCHER_OPTIONS_CARD_BOT_ID }) });
   return all;
 }
@@ -82,10 +85,12 @@ describe("what a bridged turn is listed", () => {
       "attach_file",
       "publish_page",
       "post_to_room",
+      "post_to_thread",
       "request_credential",
       "request_sign_in",
       "fill_login",
       "message_person",
+      "share",
       "memory_update",
       FIND_TOOL,
       USE_TOOL,
@@ -102,11 +107,13 @@ describe("what a bridged turn is listed", () => {
       "attach_file",
       "publish_page",
       "post_to_room",
+      "post_to_thread",
       "request_credential",
       "request_sign_in",
       "fill_login",
       "send_voice_note",
       "message_person",
+      "share",
       "memory_update",
       FIND_TOOL,
       USE_TOOL,
@@ -116,12 +123,12 @@ describe("what a bridged turn is listed", () => {
   it("names every hot tool the catalog really has, so a renamed tool cannot fall out of the list unnoticed", () => {
     const everyName = new Set(everyProfile().flatMap(({ profile: turn }) => names(availableTools(turn))));
     for (const hot of BRIDGE_HOT_TOOL_NAMES) expect(everyName.has(hot), hot).toBe(true);
-    // 12 to 16 of them on any one turn, always fewer than the turn has
+    // 12 to 17 of them on any one turn, always fewer than the turn has
     for (const { name, profile: turn } of everyProfile()) {
       const tools = availableTools(turn);
       const hot = createToolBridge(tools as BridgeTool[]).listed.length - 2;
       expect(hot, name).toBeGreaterThanOrEqual(12);
-      expect(hot, name).toBeLessThanOrEqual(16);
+      expect(hot, name).toBeLessThanOrEqual(17);
       expect(hot, name).toBeLessThan(tools.length / 2);
     }
   });
@@ -132,6 +139,9 @@ describe("what a bridged turn is listed", () => {
     expect(names(bridgeFor({ botId: WATCHER_OPTIONS_CARD_BOT_ID }).listed)[0]).toBe("create_options_card");
     expect(names(bridgeFor().listed)).not.toContain("create_options_card");
     expect(names(bridgeFor({ memory: false }).listed)).not.toContain("memory_update");
+    // A changed instruction replaces the older note instead of sitting beside it.
+    expect(bridgeFor().listed.find((tool) => tool.name === "memory_update")!.description)
+      .toContain("supersede, not append, a changed fact or instruction");
     // A role and the other features change only what sits behind use_tool.
     for (const options of [{ chief: true }, { skills: true }, { shared: true }, { cloudHome: true }]) {
       expect(names(bridgeFor(options).listed), JSON.stringify(options)).toEqual(names(bridgeFor().listed));
@@ -161,14 +171,14 @@ describe("what a bridged turn is listed", () => {
     for (const { name, profile: turn } of everyProfile()) {
       const tools = availableTools(turn) as BridgeTool[];
       const bridge = createToolBridge(tools);
-      const outward = names(tools).filter((tool) => reportedAs(tool).some(isOutboundTool));
+      const outward = names(tools).filter((tool) => reportedAs(tool).some((name) => isOutboundTool(name)));
       expect(names(bridge.listed), name).toEqual(expect.arrayContaining(outward));
       for (const hidden of bridge.hidden) {
         for (const spelling of reportedAs(hidden.name)) expect(isOutboundTool(spelling), `${name}: ${spelling}`).toBe(false);
       }
     }
-    // today that is publish_page, listed for it alone, and the two the hot list names anyway
-    expect(names(availableTools(profile({ ...FULL_CHIEF }))).filter((tool) => reportedAs(tool).some(isOutboundTool))).toEqual(["publish_page", "post_to_room", "send_voice_note"]);
+    // today that is publish_page and share, listed for themselves, and the two the hot list names anyway
+    expect(names(availableTools(profile({ ...FULL_CHIEF }))).filter((tool) => reportedAs(tool).some((name) => isOutboundTool(name)))).toEqual(["publish_page", "post_to_room", "post_to_thread", "send_voice_note", "share"]);
     // and the bridge's own two names are not outward either
     for (const spelling of [...reportedAs(USE_TOOL), ...reportedAs(FIND_TOOL)]) expect(isOutboundTool(spelling), spelling).toBe(false);
     // derived, not listed by hand: a future tool named like a send is kept,
@@ -347,6 +357,8 @@ describe("find_tool", () => {
       const matches = answer.isError ? [] : (JSON.parse(answer.text) as FindPayload).matches;
       for (const match of matches) expect(allowed.has(match.name), `${query} → ${match.name}`).toBe(true);
     }
+    // and a Cloud home, which has no Local VM, cannot find its shell
+    expect(names((await found(bridgeFor({ cloudHome: true }), "run a shell command in the VM")).matches)).not.toContain("vm_exec");
     expect(names((await found(bridgeFor(), "run a shell command in the VM")).matches)).toContain("vm_exec");
   });
 

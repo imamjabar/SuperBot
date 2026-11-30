@@ -1,7 +1,7 @@
 export const READ_FILE_TOOL_DEFINITION = {
   name: "read_file",
   description:
-    "Get the text of a file the person attached or a file in your workspace: pass the path from an <attached-file> tag. PDF, Word (.docx), PowerPoint (.pptx), text, Markdown, HTML, JSON and code files. Up to 12,000 characters per call; pass offset to continue, or find to get only the passages around some words (' | ' for alternatives). Spreadsheets (.xlsx, .csv): use data_load for cells and tables. to_computer: true also copies the file into your Local VM workspace (/home/cua/workspace/uploads/<name>) for Python or shell work. Attached images you already see.",
+    "Text of an attached file (path from its <attached-file> tag) or a workspace file: PDF, Word, PowerPoint, text, Markdown, HTML, JSON, code. Up to 12,000 characters a call; offset continues, find returns passages (' | ' for alternatives). Spreadsheets: data_load. to_computer: true also copies it to your Local VM's uploads folder.",
   inputSchema: {
     type: "object",
     additionalProperties: false,

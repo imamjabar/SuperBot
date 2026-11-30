@@ -140,7 +140,7 @@ describe("POST /api/tasks", () => {
     expect(sent).toEqual([{ botId: bot.id, threadId, text: "Prepare the Q4 deck" }]);
 
     const nonTasks = store.tasks(bot.id).filter((task) => !isTaskThread(task));
-    expect(mainThread(nonTasks, store.bot(bot.id)!.threadId, store.bot(bot.id)!.mainThreadChoice)).toBe(mainBefore);
+    expect(mainThread(nonTasks, store.bot(bot.id)!.mainThreadChoice ?? store.bot(bot.id)!.threadId)).toBe(mainBefore);
   });
 
   it("returns 400 on empty text, 404 on unknown bot, and 403 for service loopback", async () => {

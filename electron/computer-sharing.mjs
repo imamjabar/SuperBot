@@ -11,7 +11,9 @@ import { createLendingActivity, describeSharedOperation } from "./lending-activi
 import { cuaUnavailable, SCREEN_LOCKED } from "./lent-screen-failures.mjs";
 import { createLentScreenPresence } from "./lent-screen-presence.mjs";
 import { BACKGROUND_HEADERS } from "./place-inbox-watch.mjs";
-import { shareableDrive } from "./shared-drives.mjs";
+import { isSystemDrive, shareableDrive } from "./shared-drives.mjs";
+import { allowedServerOrigin } from "./server-address.mjs";
+import { ownServerRefusal } from "./own-server-refusal.mjs";
 
 export const SHARING_NOT_SIGNED_IN = "SHARING_NOT_SIGNED_IN";
 
@@ -90,8 +92,8 @@ export async function existingFolders(folders, validate) {
   return found.filter(Boolean);
 }
 
-/** The home folder is always lent read only, whatever editing it asks for. */
-export async function validateSharedFolders(folders) {
+/** `homeEdits`: the home folder and system drive keep the editing they ask for; otherwise they are lent read only. */
+export async function validateSharedFolders(folders, { homeEdits = false, platform = process.platform } = {}) {
   if (!Array.isArray(folders) || folders.length > 20) throw Object.assign(new Error("Choose at most 20 shared folders"), { code: "TOO_MANY" });
   const result = [];
   const enclosing = await enclosingHomeIdentities();
@@ -99,17 +101,19 @@ export async function validateSharedFolders(folders) {
     if (!uuid(folder?.id) || typeof folder.path !== "string" || !path.isAbsolute(folder.path) || typeof folder.write !== "boolean") throw Object.assign(new Error("Choose folders using the desktop folder picker"), { code: "NOT_PICKED" });
     const canonical = await fsp.realpath(folder.path);
     if (!(await fsp.stat(canonical)).isDirectory()) throw Object.assign(new Error("Choose a folder, not a file"), { code: "NOT_FOLDER" });
-    // The home folder, everything above it and the system disk are never shared. A separate drive (an external disk, a data
-    // disk on a server, a drive letter) may be shared whole; any other mount point is still refused.
-    // The home folder itself is lent only when asked for by name (`home: true`); anything above it, and the system disk,
-    // are refused whatever is asked. Security: with editing, a write through it still never reaches its hidden files,
-    // Library or AppData (insideHomeSettings), where shell start-up files and ~/.ssh live.
     const home = folder.home === true && await isHomeFolder(canonical);
-    if (!home && (enclosing.has(await identify(canonical)) || ((await volumeRoot(canonical)) && !(await shareableDrive(canonical))))) throw Object.assign(new Error("Choose specific folders or a separate drive, not the entire computer or home folder"), { code: "HOME_OR_ROOT" });
+    const system = !home && folder.system === true && await isSystemDrive(canonical, platform);
+    if (!home && !system && (enclosing.has(await identify(canonical)) || ((await volumeRoot(canonical)) && !(await shareableDrive(canonical))))) throw Object.assign(new Error("Choose specific folders or a separate drive, not the entire computer or home folder"), { code: "HOME_OR_ROOT" });
     if (result.some(entry => entry.id === folder.id || entry.path === canonical)) continue;
-    result.push({ id: folder.id, path: canonical, name: path.basename(canonical).slice(0, 120), write: home ? false : folder.write, ...(home ? { home: true } : {}) });
+    result.push({ id: folder.id, path: canonical, name: path.basename(canonical).slice(0, 120), write: (home || system) && !homeEdits ? false : folder.write, ...(home ? { home: true } : {}), ...(system ? { system: true } : {}) });
   }
   return result;
+}
+
+/** A server of the person's own, by this desktop's sign-in there: its admin (owner) pairing on a server nobody else signs
+ * in to, as the server says (`own`, server/own-home.ts), and no Cloud, team or hosted server. */
+export function ownServerSession(auth) {
+  return auth?.kind === "session" && auth.own === true && Array.isArray(auth.scopes) && auth.scopes.includes("admin") && auth.cloudHome !== true && !auth.team && auth.hosted !== true;
 }
 
 const JOB_KEYS = new Set(["computer_id", "action", "folder_id", "path", "content", "encoding", "expected_sha256", "old_text", "new_text", "command", "timeout_seconds", "tool_name", "arguments"]);
@@ -167,8 +171,7 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
     fs.renameSync(temporary, file); records = next;
   };
   const request = async (env, route, body, signal, secret) => {
-    const origin = new URL(env.origin);
-    if (origin.protocol !== "https:" && !(origin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))) throw new Error("Computer sharing requires an HTTPS server address");
+    if (!allowedServerOrigin(env.origin)) throw new Error("Computer sharing needs the server's HTTPS address, or one on your own network");
     const response = await fetchImpl(`${env.origin}${route}`, {
       method: body === undefined ? "GET" : "POST", credentials: "include", redirect: "error", cache: "no-store",
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(35_000)]) : AbortSignal.timeout(10_000),
@@ -184,19 +187,24 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
     if (!response.ok) throw Object.assign(new Error(response.status === 401 || response.status === 403 ? "Pair this desktop again before sharing computer access." : `Server request failed (${response.status}). Update the server if needed.`), { status: response.status });
     return json;
   };
-  const describe = async env => {
+  const describe = async (env, required = true) => {
     const [authResult, descriptor] = await Promise.all([
       request(env, "/api/auth/session").then(value => ({ ok: true, value }), error => ({ ok: false, error })),
       request(env, "/.well-known/superbot/environment"),
     ]);
-    if (descriptor.capabilities?.sharedComputers !== true) throw new Error("Your server doesn't accept shared computers yet. Turn on Shared computers in its settings.");
     if (!authResult.ok) {
+      if (required && descriptor.capabilities?.sharedComputers !== true) throw new Error("Your server doesn't accept shared computers yet. Turn on Shared computers in its settings.");
       if (authResult.error?.status === 401 || authResult.error?.status === 403) throw new SharingNotSignedInError();
       throw authResult.error;
     }
     const auth = authResult.value;
-    if (auth.kind !== "session" || !uuid(auth.id) || !uuid(descriptor.environmentId)) throw new SharingNotSignedInError();
-    return { info: { sessionId: auth.id, environmentId: descriptor.environmentId }, edits: descriptor.capabilities?.fileEdits === true };
+    if (auth.kind !== "session" || !uuid(auth.id) || !uuid(descriptor.environmentId)) {
+      if (required && descriptor.capabilities?.sharedComputers !== true) throw new Error("Your server doesn't accept shared computers yet. Turn on Shared computers in its settings.");
+      throw new SharingNotSignedInError();
+    }
+    const offered = { ...descriptor.capabilities, ...(ownServerSession(auth) && auth.lending && typeof auth.lending === "object" ? auth.lending : {}) };
+    if (required && offered.sharedComputers !== true) throw new Error("Your server doesn't accept shared computers yet. Turn on Shared computers in its settings.");
+    return { supported: offered.sharedComputers === true, auth, info: { sessionId: auth.id, environmentId: descriptor.environmentId }, edits: offered.fileEdits === true };
   };
   const supportsEdits = new Set();
   const identity = async env => {
@@ -206,6 +214,14 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
     if (edits) supportsEdits.add(env.id); else supportsEdits.delete(env.id);
     return info;
   };
+  /** This desktop's sign-in on a server of the person's own, checked now (ownServerSession). */
+  const ownIdentity = async env => {
+    const described = await describe(env, false);
+    if (!ownServerSession(described.auth)) throw Object.assign(new Error("This server is not a personal server of yours."), { problem: "not-own", why: ownServerRefusal(described.auth) ?? "not-owner" });
+    if (!described.supported) throw Object.assign(new Error("This server does not support computer sharing. Update its SuperBot installation."), { why: "old" });
+    if (described.edits) supportsEdits.add(env.id); else supportsEdits.delete(env.id);
+    return described.info;
+  };
   const matches = (grant, info) => grant?.sessionId === info.sessionId && grant?.environmentId === info.environmentId;
   const stop = id => {
     const live = running.get(id);
@@ -214,7 +230,8 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
   };
   const run = (env, grant) => {
     stop(env.id);
-    if (closed || !grant.enabled || maintainerOff) return;
+    if (closed || !grant.enabled || (!grant.own && maintainerOff)) return;
+    const gate = () => (grant.own ? (closed ? Promise.reject(new Error("Lending stopped")) : Promise.resolve()) : requireEnabled());
     const live = { abort: new AbortController(), cua: null };
     running.set(env.id, live);
     const signal = live.abort.signal;
@@ -222,13 +239,14 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
     void (async () => {
       while (!signal.aborted) {
         try {
-          await requireEnabled();
-          if (!matches(grant, await identity(env))) throw new Error("Server sign-in changed. Review computer access again in Settings.");
+          await gate();
+          const current = grant.own ? await ownIdentity(env) : await identity(env);
+          if (!(grant.own ? current.environmentId === grant.environmentId : matches(grant, current))) throw new Error("Server sign-in changed. Review computer access again in Settings.");
           // A folder deleted since is left out, so the rest keeps working; any other refusal still stops lending.
-          const present = new Set((await existingFolders(grant.folders, validateSharedFolders)).map(folder => folder.id));
+          const present = new Set((await existingFolders(grant.folders, list => validateSharedFolders(list, { homeEdits: grant.own === true }))).map(folder => folder.id));
           const folders = grant.folders.filter(folder => present.has(folder.id));
           const effectiveGrant = { ...grant, folders, protectedPaths: protectedRoots };
-          await requireEnabled();
+          await gate();
           await request(env, "/api/shared-computers/connect", {
             id: grant.id, name: os.hostname().slice(0, 120), environmentId: grant.environmentId,
             folders: folders.map(({ id, name, write }) => ({ id, name, write })), terminal: grant.terminal, computer: grant.computer,
@@ -237,9 +255,9 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
           if (signal.aborted) break;
           status.set(env.id, { connected: true });
           while (!signal.aborted) {
-            await requireEnabled();
+            await gate();
             const { job } = await call("poll", {}, signal);
-            await requireEnabled();
+            await gate();
             if (!job) continue;
             if (!uuid(job.id)) throw new Error("Invalid computer request");
             if (!validSharedOperation(job.operation, grant.id)) {
@@ -257,7 +275,7 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
               if (leasing) return;
               leasing = true;
               try {
-                await requireEnabled();
+                await gate();
                 if (!(await call("lease", { jobId: job.id })).active) jobAbort.abort();
                 if (!ended) await (renewal = control?.renew());
               } catch { jobAbort.abort(); }
@@ -332,11 +350,11 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
       return info;
     },
     decline(env, info) { changeGrant(env.id); disconnect(env, records[env.id]); store({ ...records, [env.id]: { ...info, enabled: false, folders: [], terminal: false, computer: false } }); },
-    async save(env, input, info) {
+    async save(env, input, info, { homeEdits = false } = {}) {
       const version = changeGrant(env.id);
       const fresh = await identity(env);
       if (!matches(info, fresh)) throw new Error("Server sign-in changed. Review computer access again.");
-      const folders = await validateSharedFolders(input.folders);
+      const folders = await validateSharedFolders(input.folders, { homeEdits });
       await requireEnabled();
       const grant = { ...fresh, id: randomUUID(), secret: randomBytes(32).toString("hex"), enabled: true, folders, terminal: input.terminal === true, computer: input.computer === true };
       if (!folders.length && !grant.terminal && !grant.computer) throw new Error("Choose at least one folder or capability to share");
@@ -344,6 +362,27 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
       disconnect(env, records[env.id]);
       store({ ...records, [env.id]: grant }); run(env, grant); return state(env.id);
     },
+    ownServer: env => ownIdentity(env).catch(() => null),
+    ownRefusal: env => ownIdentity(env).then(() => null, error => error?.why ?? "unreachable"),
+    async ownOffer(env) {
+      const info = await ownIdentity(env).catch(() => null), kept = records[env.id];
+      if (!info) return false;
+      if (kept && kept.environmentId === info.environmentId && (kept.sessionId === info.sessionId || (kept.own && kept.enabled === true))) return null;
+      return info;
+    },
+    async lendOwn(env, input, { homeEdits = false } = {}) {
+      const version = changeGrant(env.id);
+      if (closed) throw new Error("Lending is unavailable while the app is closing.");
+      const info = await ownIdentity(env);
+      const folders = await validateSharedFolders(input?.folders ?? [], { homeEdits });
+      const grant = { ...info, id: randomUUID(), secret: randomBytes(32).toString("hex"), enabled: true, own: true, folders, terminal: input?.terminal === true, computer: input?.computer === true };
+      if (!folders.length && !grant.terminal && !grant.computer) throw new Error("Choose at least one folder or capability to share");
+      if (grantVersions.get(env.id) !== version) return state(env.id);
+      disconnect(env, records[env.id]);
+      store({ ...records, [env.id]: grant }); run(env, grant); return state(env.id);
+    },
+    declineOwn(env, info) { changeGrant(env.id); disconnect(env, records[env.id]); store({ ...records, [env.id]: { ...info, enabled: false, own: true, folders: [], terminal: false, computer: false } }); },
+    lendingSomewhere: () => running.size > 0,
     /** A server is using this computer now: a job is running on it. */
     busy: () => executing,
     revoke(env) {
@@ -354,10 +393,9 @@ export function createComputerSharing({ file, fetch: fetchImpl, environments, cu
     },
     forget(env) { changeGrant(env.id); disconnect(env, records[env.id]); const next = { ...records }; delete next[env.id]; store(next); },
     start({ maintainer = true } = {}) {
-      if (!maintainer || maintainerOff) return;
       for (const env of environments()) {
         const grant = records[env.id];
-        if (validRecord(grant)) run(env, grant);
+        if (validRecord(grant) && (grant.own || (maintainer && !maintainerOff))) run(env, grant);
       }
     },
     close() { closed = true; for (const id of running.keys()) stop(id); },

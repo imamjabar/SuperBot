@@ -191,6 +191,8 @@ export function createDesktopViewer(deps: {
       if (pending.head.length) remote.write(pending.head);
       pending.head = Buffer.alloc(0);
       socket.pipe(remote).pipe(socket);
+      // A phone that vanishes without closing is found by TCP keepalive; the lease's beats then stop.
+      socket.setKeepAlive(true, 15_000);
       connection.touch?.();
       recheck = setInterval(() => {
         if (!live() || !holds()) upgrade.close();
@@ -215,6 +217,8 @@ export function createDesktopViewer(deps: {
       }
       return closed;
     },
+    /** Desktop viewers open on this bot's computer now. */
+    viewing: (botId: string) => [...viewers.values()].filter((viewer) => viewer.botId === botId && !viewer.socket.destroyed).length,
     openViewers: (targetId: string): number => {
       let count = 0;
       for (const viewer of viewers.values()) {

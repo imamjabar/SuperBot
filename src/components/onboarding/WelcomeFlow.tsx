@@ -163,7 +163,7 @@ export function WelcomeFlow({
       {chief ? (
         <ChiefIntro replay={replay} onLeave={fadeScrim} onDone={(botId) => void finish("completed", botId)} />
       ) : (
-        <MeetScreen onNext={next} />
+        <MeetScreen hosted={false} onNext={next} />
       )}
     </div>
   );

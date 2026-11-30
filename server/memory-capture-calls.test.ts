@@ -8,7 +8,8 @@ import { DATA_DIR } from "./config.ts";
 import { CaptureBuffer, captureItemLimit, capturePrompt, MAX_CANDIDATES, parseCandidates, TRIVIAL_BYTES, worthCapturing, type CaptureTurn } from "./memory-capture.ts";
 import { flushMemoryJournal, readMemoryJournal } from "./memory-journal.ts";
 import { ORGANIZE_MARKER } from "./memory-organize.ts";
-import { CAPTURE_MAX_TURNS, createMemoryUpkeep, MODEL_TIMEOUT_MS, type UpkeepBot } from "./memory-upkeep.ts";
+import { CAPTURE_MAX_TURNS } from "./memory-capture-pending.ts";
+import { createMemoryUpkeep, MODEL_TIMEOUT_MS, type UpkeepBot } from "./memory-upkeep.ts";
 import { closeMessageDb } from "./message-db.ts";
 import { readMemoryTopic, workspaceDir, WORKSPACES_DIR } from "./workspace.ts";
 
@@ -256,6 +257,36 @@ describe("capture calls", () => {
     const rows = readMemoryJournal(LEAD.id, 10).filter((row) => row.via === "capture").map((row) => `${row.path} ${row.threadId}`);
     expect(rows.sort()).toEqual(["MEMORY.md t1", "MEMORY.md t2", "memory/launch.md t2"]);
     expect(aboutMe).toEqual(["The person is vegetarian"]);
+  });
+
+  it.each([
+    "Did I say I prefer short replies? I prefer short replies.",
+    "Imagine I prefer short replies. In fact, I prefer short replies.",
+  ])("keeps a real statement after an earlier non-statement of the same evidence: %s", async (person) => {
+    answer = () => JSON.stringify([{ text: "The person prefers short replies", kind: "preference", evidence: "I prefer short replies", aboutUser: true }]);
+    const upkeep = loop();
+    upkeep.noteTurn(LEAD.id, "confirmed", { person, bot: ACK });
+    upkeep.flushThread("confirmed");
+    await upkeep.idle();
+    expect(memory(LEAD.id)).toContain('from chat "confirmed" (noticed) · The person prefers short replies');
+    expect(aboutMe).toEqual(["The person prefers short replies"]);
+    await flushMemoryJournal(LEAD.id);
+    expect(readMemoryJournal(LEAD.id, 10).filter((row) => row.via === "capture").map((row) => row.threadId)).toEqual(["confirmed"]);
+  });
+
+  it.each([
+    "Did I say I prefer short replies? Have I said I prefer short replies?",
+    "Imagine I prefer short replies. Suppose I prefer short replies.",
+  ])("keeps repeated questions and hypotheticals out of persisted memory: %s", async (person) => {
+    answer = () => JSON.stringify([{ text: "The person prefers short replies", kind: "preference", evidence: "I prefer short replies", aboutUser: true }]);
+    const upkeep = loop();
+    upkeep.noteTurn(LEAD.id, "unconfirmed", { person, bot: ACK });
+    upkeep.flushThread("unconfirmed");
+    await upkeep.idle();
+    expect(memory(LEAD.id)).not.toContain("The person prefers short replies");
+    expect(aboutMe).toEqual([]);
+    await flushMemoryJournal(LEAD.id);
+    expect(readMemoryJournal(LEAD.id, 10).filter((row) => row.via === "capture")).toEqual([]);
   });
 
   it("adds to About me only from the owner's own conversations, also when one call reads both", async () => {

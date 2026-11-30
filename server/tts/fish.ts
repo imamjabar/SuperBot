@@ -1,5 +1,6 @@
 // The API key stays on the harness: the renderer gets only voice metadata and audio bytes.
 import type { FishTtsModel } from "../config.ts";
+import { userErrorThrown } from "../user-errors.ts";
 
 const API = (process.env.OMB_FISH_AUDIO_API || "https://api.fish.audio").replace(/\/+$/, "");
 export const DEFAULT_FISH_MODEL: FishTtsModel = "s2.1-pro";
@@ -64,6 +65,7 @@ export async function verifyKey(key: string): Promise<VerifyResult> {
     // The public catalog needs no key, so it proves nothing; `self=true` answers 401 for an absent or invalid Bearer token.
     const res = await fetch(`${API}/model?page_size=1&self=true`, {
       headers: { authorization: `Bearer ${key}` },
+      redirect: "error",
       signal: AbortSignal.timeout(20_000),
     });
     if (res.ok) return { ok: true };
@@ -78,6 +80,7 @@ async function fishGet(key: string, path: string): Promise<{ status: number; bod
   try {
     response = await fetch(`${API}${path}`, {
       headers: { authorization: `Bearer ${key}` },
+      redirect: "error",
       signal: AbortSignal.timeout(20_000),
     });
   } catch {
@@ -177,6 +180,7 @@ export async function synthesize(
   voiceId: string,
   key: string,
   model: FishTtsModel = DEFAULT_FISH_MODEL,
+  signal?: AbortSignal,
 ): Promise<Audio> {
   let res: Response;
   try {
@@ -196,7 +200,8 @@ export async function synthesize(
         mp3_bitrate: 64,
         latency: "normal",
       }),
-      signal: AbortSignal.timeout(60_000),
+      redirect: "error",
+      signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]),
     });
   } catch {
     throw new Error("Couldn't reach Fish Audio to generate speech — check your connection.");
@@ -217,10 +222,11 @@ export async function transcribe(audio: Uint8Array, mime: string, key: string): 
       method: "POST",
       headers: { authorization: `Bearer ${key}`, model: "transcribe-1-pro" },
       body: form,
+      redirect: "error",
       signal: AbortSignal.timeout(60_000),
     });
   } catch {
-    throw new Error("Couldn't reach Fish Audio to hear you — check your connection.");
+    throw userErrorThrown("serverError.voice.fishTranscribeConnection");
   }
   const body = await safeBody(res);
   if (!res.ok) throw new Error(errorMessage(res.status, "hearing you", body));

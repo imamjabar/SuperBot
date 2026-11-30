@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { parseSync } from "oxc-parser";
+import ts from "@typescript/typescript6";
 import { describe, expect, it, vi } from "vitest";
 import { createInternalSignInRoutes } from "./sign-in.ts";
 import { dispatchRoutes, PASS, type RouteContext } from "./table.ts";
@@ -18,7 +18,7 @@ function context(path: string, method = "POST", body: unknown = {}): RouteContex
 describe("internal sign-in route", () => {
   const result = { messageId: "card-1", site: "example.com", place: "browser" as const };
 
-  it("awaits the guarded reader before dispatching only site and reason", async () => {
+  it("awaits the guarded reader before dispatching only the ask's own fields", async () => {
     let release!: (body: { site: string; reason: string }) => void;
     const readBody = vi.fn(() => new Promise<{ site: string; reason: string }>(resolve => { release = resolve; }));
     const request = vi.fn(() => result);
@@ -26,9 +26,9 @@ describe("internal sign-in route", () => {
     const pending = dispatchRoutes([createInternalSignInRoutes({ readBody, request })], ctx);
     expect(readBody).toHaveBeenCalledOnce();
     expect(request).not.toHaveBeenCalled();
-    release({ site: "https://example.com/login", reason: "Fixture task" });
+    release({ site: "https://example.com/login", reason: "Fixture task", fromBotId: "other" } as never);
     expect(await pending).toBe(true);
-    expect(request).toHaveBeenCalledExactlyOnceWith("https://example.com/login", "Fixture task");
+    expect(request).toHaveBeenCalledExactlyOnceWith({ site: "https://example.com/login", reason: "Fixture task", instruction: undefined, kind: undefined, target: undefined });
     expect(ctx.readBody).not.toHaveBeenCalled();
     expect(ctx.json).toHaveBeenCalledExactlyOnceWith(ctx.res, 201, result);
   });
@@ -82,63 +82,21 @@ describe("internal sign-in route", () => {
   });
 });
 
-interface AstNode {
-  type: string;
-  start: number;
-  end: number;
-  callee?: AstNode;
-  arguments?: AstNode[];
-  test?: AstNode;
-  parent?: AstNode;
-  getText(source?: unknown): string;
-  getStart(source?: unknown): number;
-  [key: string]: unknown;
-}
-
-function internalDispatch(factory: string): { call: AstNode & { arguments: AstNode[] }; before: string; source: string } {
+function internalDispatch(factory: string): { call: ts.CallExpression; before: string; source: ts.SourceFile } {
   const text = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
-  const parsed = parseSync("index.ts", text, { lang: "ts" });
-  function walk(node: AstNode, parent?: AstNode) {
-    if (!node || typeof node !== "object") return;
-    node.parent = parent;
-    node.getText = () => text.slice(node.start, node.end);
-    node.getStart = () => node.start;
-    for (const key of Object.keys(node)) {
-      if (key === "parent" || key === "getText" || key === "getStart") continue;
-      const child = node[key];
-      if (Array.isArray(child)) {
-        for (const item of child) {
-          if (item && typeof item === "object" && typeof item.type === "string") walk(item as AstNode, node);
-        }
-      } else if (child && typeof child === "object" && typeof (child as AstNode).type === "string") {
-        walk(child as AstNode, node);
-      }
-    }
+  const source = ts.createSourceFile("index.ts", text, ts.ScriptTarget.Latest, true);
+  const calls: ts.CallExpression[] = [];
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node) && node.expression.getText(source) === factory) calls.push(node);
+    ts.forEachChild(node, visit);
   }
-  const root = parsed.program as unknown as AstNode;
-  walk(root);
-  const calls: AstNode[] = [];
-  function visit(node: AstNode) {
-    if (node.type === "CallExpression" && node.callee?.getText() === factory) calls.push(node);
-    for (const key of Object.keys(node)) {
-      if (key === "parent" || key === "getText" || key === "getStart") continue;
-      const child = node[key];
-      if (Array.isArray(child)) {
-        for (const item of child) {
-          if (item && typeof item === "object" && typeof item.type === "string") visit(item as AstNode);
-        }
-      } else if (child && typeof child === "object" && typeof (child as AstNode).type === "string") {
-        visit(child as AstNode);
-      }
-    }
-  }
-  visit(root);
+  visit(source);
   expect(calls).toHaveLength(1);
   const call = calls[0]!;
-  let enclosing: AstNode | undefined = call.parent;
-  while (enclosing && !(enclosing.type === "IfStatement" && enclosing.test?.getText() === 'path.startsWith("/api/internal/")')) enclosing = enclosing.parent;
+  let enclosing: ts.Node | undefined = call.parent;
+  while (enclosing && !(ts.isIfStatement(enclosing) && enclosing.expression.getText(source) === 'path.startsWith("/api/internal/")')) enclosing = enclosing.parent;
   expect(enclosing, `${factory} must not move into the global route table`).toBeDefined();
-  return { call: call as AstNode & { arguments: AstNode[] }, before: text.slice(enclosing!.start, call.start), source: text };
+  return { call, before: text.slice(enclosing!.getStart(source), call.getStart(source)), source };
 }
 
 it.each(["createInternalSignInRoutes", "createInternalThreadRoutes", "createInternalMcpRoutes"])("keeps %s inside the internal capability gate", (factory) => {
@@ -147,13 +105,12 @@ it.each(["createInternalSignInRoutes", "createInternalThreadRoutes", "createInte
     "authorizedInternalCapability(req.headers.authorization)", "!internalCapability", "!internalSender",
     "externalRuntimeMayCall(method, path)", "internalCapability.kind !== requiredCapabilityKind",
     "claimed !== internalSender.id", "claimedThread !== internalCapability.threadId",
-    "internalCapabilityIsActive(internalCapability)", "String(body[key]) !== internalSender.id",
-    "String(body[key]) !== internalCapability.threadId",
+    "internalCapabilityIsActive(internalCapability)", "internalBodyRefusal(body, internalSender.id, internalCapability.threadId)",
   ]) expect(before).toContain(guard);
 });
 
 it("hands the internal sign-in route the guarded reader and the caller's own thread", () => {
   const { call, source } = internalDispatch("createInternalSignInRoutes");
   expect(call.arguments[0]!.getText(source)).toContain("readBody: readInternalBody");
-  expect(call.arguments[0]!.getText(source)).toContain("requestSignIn(internalSender, internalCapability.threadId, site, reason)");
+  expect(call.arguments[0]!.getText(source)).toContain("handoffRequests.request(internalSender, internalCapability.threadId, body)");
 });

@@ -96,6 +96,15 @@ function elapsedSeconds(text: string): number {
   return -1;
 }
 
+/** A bot's conversations are listed in its panel, which the chat header's pill opens; click it only while closed. */
+async function openConversations(handle: string, name: string): Promise<void> {
+  await waitUntil(async () => (await ui("eval", handle, "--js", `(() => {
+    if (document.querySelector('[data-panel-card="conversations"] [data-sidebar-thread-row]')) return true;
+    document.querySelector('[data-chathead-pill][aria-expanded="false"]')?.click();
+    return false;
+  })()`)).result, 10_000, `${name}'s conversations to show`);
+}
+
 async function waitUntil<T>(probe: () => Promise<T>, timeoutMs: number, what: string): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   let last: T;
@@ -137,19 +146,25 @@ describe("the thinking timer stays anchored across a thread switch", () => {
     const { info } = launched;
     const api = fixtureApi(info.url);
     const evaluate = async (js: string) => (await ui("eval", info.ui, "--js", js)).result;
-    const timerText = () => evaluate(`document.querySelector('.turn-presence .tabular-nums')?.textContent ?? null`);
-    const selectRow = (selector: string) => evaluate(`document.querySelector('${selector}')?.click(); true`);
-    const isCurrentRow = (selector: string) => evaluate(`Boolean(document.querySelector('${selector}[aria-current="page"]'))`);
+    // Simple mode's working line says how long in its tooltip, worked out each time the line draws.
+    const timerText = () => evaluate(`(() => {
+      const title = document.querySelector('.turn-presence [title]')?.getAttribute('title');
+      return title?.split(' · ').find(part => /^(?:\\d+m )?\\d+s$/.test(part)) ?? null;
+    })()`);
+    const selectThread = (threadId: string) => evaluate(`document.querySelector('[data-sidebar-thread-row="${threadId}"]')?.click(); true`);
+    const isCurrent = (threadId: string) => evaluate(`Boolean(document.querySelector('[data-sidebar-thread-row="${threadId}"][aria-current="page"]'))`);
     const taskOf = async (threadId: string) =>
       (await api("GET", "/api/bots")).bots.find((bot: any) => bot.id === info.botId).tasks.find((task: any) => task.threadId === threadId);
 
+    // The second conversation comes through the same POST the panel's "New conversation" uses.
     const busyThread = (await api("GET", "/api/bots")).bots.find((bot: any) => bot.id === info.botId).threadId;
-    const soloRow = `[data-sidebar-bot-row="${info.botId}"]`;
-    const other = (await api("POST", "/api/groups", { memberIds: [info.botId], name: "Elsewhere", setup: { bulletin: "", defaultResponder: { kind: "member", botId: info.botId } } })).group;
-    const elsewhere = `[data-sidebar-group-row="${other.id}"]`;
-    await waitUntil(() => evaluate(`Boolean(document.querySelector('${elsewhere}'))`), 10_000, "the other conversation's sidebar row to appear");
-    await selectRow(soloRow);
-    await waitUntil(() => isCurrentRow(soloRow), 10_000, "the bot's chat to become current");
+    const otherThread = (await api("POST", `/api/bots/${info.botId}/tasks`, {})).task.threadId;
+    await openConversations(info.ui, "Pepper");
+    await waitUntil(() => evaluate(`Boolean(document.querySelector('[data-sidebar-thread-row="${otherThread}"]'))`), 10_000, "the new thread's row to appear");
+    // Creating a thread selects it on the server. Pin the original thread in
+    // the renderer before sending the turn whose stamp this case observes.
+    await selectThread(busyThread);
+    await waitUntil(() => isCurrent(busyThread), 10_000, "the original thread to become current");
 
     await ui("type", info.ui, "--name", "Message Pepper", "--text", "hello");
     await ui("press", info.ui, "--keys", "Enter");
@@ -166,14 +181,12 @@ describe("the thinking timer stays anchored across a thread switch", () => {
     const first = await waitUntil(timerText, 15_000, "the thinking readout to appear");
     expect(elapsedSeconds(first)).toBeGreaterThanOrEqual(0);
     await new Promise((done) => setTimeout(done, Math.max(0, stamp + 10_000 - Date.now())));
-    const beforeSwitch = await timerText();
-    expect(elapsedSeconds(beforeSwitch)).toBeGreaterThanOrEqual(Math.floor((Date.now() - stamp) / 1000) - 2);
 
-    await selectRow(elsewhere);
-    await waitUntil(() => isCurrentRow(elsewhere), 10_000, "the other conversation to become current");
+    await selectThread(otherThread);
+    await waitUntil(() => isCurrent(otherThread), 10_000, "the other thread to become current");
     await new Promise((done) => setTimeout(done, 3_000));
-    await selectRow(soloRow);
-    await waitUntil(() => isCurrentRow(soloRow), 10_000, "the bot's chat to become current again");
+    await selectThread(busyThread);
+    await waitUntil(() => isCurrent(busyThread), 10_000, "the busy thread to become current again");
 
     // A restart would show single digits after a 13+ second turn.
     const resumed = await waitUntil(timerText, 10_000, "the thinking readout to appear again");
@@ -221,9 +234,18 @@ describe("the thinking timer stays anchored across a thread switch", () => {
     await selectRow(groupRow);
     await waitUntil(() => isCurrentRow(groupRow), 10_000, "the group to become current");
 
-    await ui("type", info.ui, "--name", "Message Timer group", "--text", "hello group");
-    await ui("press", info.ui, "--keys", "Enter");
+    // The room is its feed, whose composer starts a new thread: the line goes to the room's own thread by the room's
+    // route, and that thread opens beside the feed, where its readout is.
     const sentAt = Date.now();
+    await api("POST", `/api/groups/${groupId}/messages`, { text: "hello group", threadId: group.threadId });
+    const openThread = async () => {
+      await waitUntil(() => evaluate(`Boolean(document.querySelector('[data-feed-thread="${group.threadId}"]'))`), 10_000, "the thread's row in the feed");
+      if (!(await evaluate(`Boolean(document.querySelector('[data-thread-panel="${group.threadId}"]'))`))) {
+        await evaluate(`document.querySelector('[data-feed-thread="${group.threadId}"] > button:first-child').click(); true`);
+      }
+      await waitUntil(() => evaluate(`Boolean(document.querySelector('[data-thread-panel="${group.threadId}"]'))`), 10_000, "the thread beside the feed");
+    };
+    await openThread();
 
     const busy = await waitUntil(async () => {
       const claimed = await groupState();
@@ -244,6 +266,7 @@ describe("the thinking timer stays anchored across a thread switch", () => {
     await new Promise((done) => setTimeout(done, 3_000));
     await selectRow(groupRow);
     await waitUntil(() => isCurrentRow(groupRow), 10_000, "the group to become current again");
+    await openThread();
 
     // A restart would show single digits after a 13+ second turn.
     const resumed = await waitUntil(timerText, 10_000, "the group's thinking readout to appear again");

@@ -1,12 +1,16 @@
 // What GET /api/config tells the app about the server and its settings (re-exported by store.tsx).
 import type { EffortLevel, LiveSettings } from "../../shared/wire";
+import type { ImageComplexity, ImageProvider } from "../../shared/image-generation";
+import type { ToolGroup } from "../../shared/tool-groups";
 import type { OnboardingStatus } from "@/lib/onboarding";
 import type { ModelSelection } from "./store";
 
 /** A saved credential: whether it is set and, for admins, its last four characters. The key itself never comes back. */
 export interface SavedKey { configured: boolean; last4?: string }
 
-export type NestedKeyName = "ttsKey" | "fishAudioKey" | "geminiTtsKey" | "jevApiKey" | "openrouterDeciderKey" | "workersAiToken" | "openaiImageApiKey" | "customImageApiKey" | "openaiLiveKey";
+export type NestedKeyName = "ttsKey" | "fishAudioKey" | "geminiTtsKey" | "jevApiKey" | "openrouterDeciderKey" | "workersAiToken" | "customDeciderKey" | "openaiImageApiKey" | "customImageApiKey" | "openaiLiveKey" | "geminiImageApiKey";
+
+export interface ImageSlotStatus { provider: ImageProvider; model: string; configured: boolean }
 
 /** GET /api/config — configured flags only; secrets are never echoed. */
 export interface ConfigStatus {
@@ -17,8 +21,14 @@ export interface ConfigStatus {
   cerebras?: SavedKey;
   groq?: SavedKey;
   greenference?: SavedKey;
+  modelgo?: SavedKey;
   deepseek?: SavedKey;
   meta?: SavedKey;
+  /** X research comes with SuperBot Cloud plans: `included` while this server holds the plan's relay credential;
+   * `unavailable` when the Admin said no to this desktop's paid sign-in. */
+  xResearch?: { included: boolean; unavailable?: boolean };
+  /** The built-in tool groups this workspace has, the ones a bot's Settings offer to turn off. */
+  toolGroups?: ToolGroup[];
   /** The person's own treg key for research: configured or not, never the key. */
   treg?: SavedKey;
   /** The Postiz organisation API key, and the Postiz server it belongs to when it is not Postiz Cloud. */
@@ -54,14 +64,34 @@ export interface ConfigStatus {
   };
   billing?: { currency?: string; prices?: Record<string, { inputPerMillion: number; outputPerMillion: number; cachedInputPerMillion?: number }> };
   composio: SavedKey & { mode?: "managed" | "self-hosted" | "unavailable" };
-  box: SavedKey;
-  vps: { configured: boolean; sshAlias: string };
+  /** `included`: cloud computers come with Cloud Pro, no key is saved. */
+  box: SavedKey & { included?: boolean };
+  /** `servers`: named servers for the per-bot picker; empty for client sessions, missing from an older server. */
+  vps: { configured: boolean; sshAlias: string; servers?: { name: string; sshAlias: string; memoryGb?: number; cpus?: number }[]; memoryGb?: number; cpus?: number };
   rooms: { turnTimeoutMinutes: number };
   /** Per-call ceiling (minutes) for a bot's MCP tools. Absent from servers
    * older than the setting; read it with mcpCallTimeoutMinutes(). */
   mcp?: { callTimeoutMinutes: number };
   /** Workspace defaults for new bots; absent effort = no level is sent. */
   newBots?: { effort?: EffortLevel };
+  /** This Cloud is on the Starter plan, as the Admin last said; absent or false otherwise. */
+  cloudStarter?: boolean;
+  /** The most bots this Cloud's plan makes, its SuperBot aside. Sent only by servers that capped Starter's bots; absent otherwise. */
+  botLimit?: number;
+  /** A task on this Cloud is waiting for memory right now. */
+  waitingForRoom?: boolean;
+  /** On Starter: the turns it runs at once and the hand-offs it holds waiting, and when work was last refused for a limit. */
+  planTurns?: { running: number; waiting: number; refusedAt?: number; refused?: "tasks" | "paused" };
+  /** On Starter: how many bots stay awake; absent when every bot does. */
+  awakeLimit?: number;
+  /** Bots paused for the plan's limit: kept, but taking no turns. */
+  pausedBots?: string[];
+  /** What the person paused (Pause in the sidebar menus): bots by id and departments by name. Absent from older servers. */
+  pausedByPerson?: { bots: string[]; departments: string[]; all?: true };
+  /** Every bot taking no new work because the person paused it or its department. */
+  heldBots?: string[];
+  /** The server cannot read its saved routines, so none runs until it can. */
+  routinesUnreadable?: true;
   threads?: { maxConcurrentPerBot: number; eventLogMaxBytes?: number; eventLogRetentionDays?: number };
   automaticRecovery?: { enabled: boolean; backup?: ModelSelection };
   /** Prompt-cache keep-warm for idle Claude threads. Absent from older servers. */
@@ -78,26 +108,42 @@ export interface ConfigStatus {
     configured: boolean;
     ready: boolean;
     voice: string;
-    provider?: "elevenlabs" | "fish" | "system" | "chatterbox" | "xai" | "gemini";
+    provider?: "elevenlabs" | "fish" | "system" | "chatterbox" | "xai" | "gemini" | "openai" | "deepseek";
     baseUrl?: string;
     model?: string;
+    /** Voice note with every reply, for every bot without its own choice. Absent from older servers. */
+    everyReply?: boolean;
+    /** "elevenlabs": the person chose to be heard through their own ElevenLabs key (Scribe). Absent: the default. */
+    hearWith?: "elevenlabs";
+    /** The language the person speaks to Scribe (ISO 639 code); absent lets Scribe detect it. */
+    hearLanguage?: string;
     /** Fish Audio speech model; present only while Fish is the provider. */
     fishModel?: "s2.1-pro" | "s2.1-pro-free";
     /** Server-side Whisper dictation is configured (`OMB_WHISPER_URL`). */
     whisper?: boolean;
+    /** ElevenLabs voice comes with Cloud Pro; no key is saved. */
+    included?: boolean;
   };
   /** The decision model: switches and whether a key is on file. The key
    * itself never comes back. `enabled` is the switch as it takes effect
-   * (off while no key is saved).
-   * OpenRouter only: `keySource` says which key is in use (its own, or
+   * (off while no key is saved). `included`: Cloud Pro's decisions, no key
+   * saved. OpenRouter only: `keySource` says which key is in use (its own, or
    * the one under Settings → API keys); `sharedKey`: that one is on file. */
   decider?: {
-    provider: "jev" | "workersai" | "openrouter";
-    /** The OpenRouter model in use; present only while OpenRouter is the provider. */
+    provider: "jev" | "workersai" | "openrouter" | "custom" | "gemini";
+    /** Jev, when the person picked it but the shared OpenRouter key decides until a Jev key is saved; OpenRouter, when
+     * it was picked but a saved Gemini key decides until an OpenRouter key is saved. */
+    chosen?: "jev" | "openrouter";
+    /** The OpenRouter or custom model in use; present only while that is the provider. */
     model?: string;
+    /** The custom endpoint's protocol, or the OpenRouter API. */
+    api?: "chat" | "decisions" | "systemone";
+    /** The custom endpoint's base URL (the person's own setting, not a secret); custom only. */
+    baseUrl?: string;
     configured: boolean;
     keySource?: "own" | "shared";
     sharedKey?: boolean;
+    included?: boolean;
     enabled: boolean;
     jobs: { roomRouting: boolean };
   };
@@ -106,31 +152,39 @@ export interface ConfigStatus {
     own: { jev: boolean; workersAi: boolean; openrouter: boolean };
     sharedKey?: boolean;
     workersAiAccountId?: string;
-    extraction: { provider?: "jev" | "workersai" | "openrouter"; ready: boolean };
+    extraction: { provider?: "jev" | "workersai" | "openrouter"; included?: boolean; ready: boolean };
   };
   /** Live calls (OpenAI GPT-Live): configured-or-not, never the key. */
   live?: LiveSettings;
   /** Keys kept inside another setting (voice, decisions, pictures, live calls), by their desktop credential name. */
   savedKeys?: Partial<Record<NestedKeyName, SavedKey>>;
-  /** Shared write-only credential for on-demand GPT Image avatars. */
   imageGen?: {
     configured: boolean;
-    provider?: "openai" | "xai" | "custom";
+    provider?: ImageProvider;
     model?: string;
+    primary?: ImageSlotStatus;
+    fallback?: ImageSlotStatus | null;
+    ready?: boolean;
+    maxPerTurn?: number;
+    complexity?: ImageComplexity;
     customUrl?: string;
     customModel?: string;
     openaiConfigured?: boolean;
     xaiConfigured?: boolean;
     customKeyConfigured?: boolean;
+    geminiConfigured?: boolean;
+    openrouterConfigured?: boolean;
   };
   /** who's using the app — collected in onboarding, shown in the sidebar */
   profile?: { name: string; email: string; aboutMe?: string; avatarUrl?: string };
+  /** Rules every bot follows, ahead of its department's context and its own instructions; sent to admins only. */
+  everyBotRules?: string;
   /** UI language override; "" (or absent) follows the system language. */
   language?: string;
   /** What a paired phone calls this computer; "" uses the default. */
   computerName?: string;
   /** Opt-in flags. Absent means off. */
-  features?: { skillAuthoring: boolean; skillReview?: boolean; skillReviewSteps?: number; showToolCalls?: boolean; browser?: boolean; sharedComputers?: boolean; claudeUserMcp?: boolean; llmThreadTitles?: boolean; skillsLibrary?: boolean; shareLearnedSkills?: "off" | "ask" | "auto"; roomMemoryCapture?: boolean; savedSteps?: boolean; savedStepsHere?: boolean };
+  features?: { skillAuthoring: boolean; skillReview?: boolean; skillReviewSteps?: number; showToolCalls?: boolean; browser?: boolean; sharedComputers?: boolean; claudeUserMcp?: boolean; llmThreadTitles?: boolean; skillsLibrary?: boolean; shareLearnedSkills?: "off" | "ask" | "auto"; roomMemoryCapture?: boolean; savedSteps?: boolean; savedStepsHere?: boolean; usbPhoneTakeover?: boolean; skillBurger?: boolean; threadTabs?: boolean; roomFeed?: boolean; roomFeedSince?: number; suggestedReplies?: boolean };
   /** First-run progress: whether the welcome tour was finished and which
    * one-time hints were dismissed. Server-owned so it follows the workspace. */
   onboarding?: OnboardingStatus;
@@ -142,6 +196,12 @@ export interface ConfigStatus {
   /** The enrolled organisation's read-only desktop policy; null when this
    * desktop is not enrolled or its Admin sends no policy. */
   managedPolicy?: ManagedPolicySummary | null;
+  /** This server is an OMB Cloud home: it offers no "this computer" and no
+   * Local VM (server/cloud-home.ts). Absent everywhere else. */
+  cloudHome?: boolean;
+  /** A Team Cloud: the team this server is the home of, and the Plan page (SuperBot Cloud) where its people and plan
+   * are managed. Absent everywhere else. */
+  team?: { id: string; name: string; cloudPage?: string };
   /** This server belongs to one person, who keeps one chat per bot. Absent where each person has their own chats. */
   oneMainChat?: boolean;
   /** Where this server's published pages are served (`<pagesUrl>/p/<id>/`); absent until its owner sets a public address for pages. */
@@ -156,8 +216,10 @@ export interface ManagedPolicySummary {
   mcp: { allowCustom: boolean; allowlist: string[] };
   computers: { thisComputer: boolean; localVm: boolean; box: boolean; vps: boolean };
   remoteAccess: boolean;
-  /** Connected apps by service slug; absent from an organisation's policy. */
+  /** Connected apps by service slug; absent from an older Team Cloud and from an organisation's policy. */
   apps?: { allowAll: boolean; allowlist: string[] };
+  /** A Team Cloud's rules rather than an organisation's. */
+  team?: true;
 }
 
 export interface BrowserEngineSummary {
@@ -168,16 +230,35 @@ export interface BrowserEngineSummary {
   /** The browser the engine starts, e.g. "Google Chrome 153 (installed)", or while Chrome for Testing downloads,
    * "Chrome for Testing 153.0.8010.47 (downloading: 52 of 182 MB)". */
   chrome?: string;
+  /** agent-browser runs Chromium's headless shell, which many sites refuse, only because no Google Chrome is installed here. */
+  noChrome?: true;
   installing?: boolean;
   installError?: string;
   /** Whether a browser profile can use "My Chrome", the person's own running
    * Chrome: only where the bots run on their computer (the desktop app). */
   myChrome?: boolean;
+  /** On My Cloud, the computer that lends its Chrome. */
+  myChromeOn?: { name: string; device: "PC" | "Mac" | "computer"; online: boolean };
+  /** On My Cloud with no computer lending Chrome: it can be lent from the desktop app. */
+  myChromeLendable?: true;
   /** browserEngine.engine: "chrome" when the bots' browsers run on SuperBot's own Chrome driver. */
   engine?: "agent-browser" | "chrome";
+  /** The desktop app shows the Chrome engine's browsers as panes the person uses directly (browserEngine.surface "pane"). */
+  pane?: true;
+  /** browserEngine.cloudDisplay is on and this server can run it: the panel shows the browser's window as a remote
+   * desktop (GET /api/bots/:id/browser/desktop), and falls back to the picture view when that closes with 4415. */
+  desktopView?: true;
+  /** The person can import a site's sign-in from their own browsers into a bot's (the desktop app, Chrome engine). */
+  cookieImport?: true;
   /** Self-hosted servers only: whether bots' browsers may open this server's own sites and its local network
-   * (browserEngine.egress.localNetwork, off by default). Absent on the desktop. */
+   * (browserEngine.egress.localNetwork, off by default). Absent on the desktop and on SuperBot Cloud. */
   serverSites?: boolean;
+  /** Whether an owner-configured SOCKS5 upstream is active; the endpoint is never exposed in config status. */
+  proxyConfigured?: boolean;
+  /** Whether an owner-configured SOCKS5 upstream is saved, even if the current browser engine cannot use it. */
+  proxySaved?: boolean;
+  /** Team Cloud only: whether this caller may change the shared SOCKS5 upstream. */
+  proxyEditable?: boolean;
 }
 
 export interface BrowserProfile {
@@ -189,50 +270,4 @@ export interface BrowserProfile {
   /** Read-only durable Electron routing inherited from legacy profiles.
    * Config PATCH payloads must omit it. */
   partitionId?: string;
-}
-
-// A section left out here is wiped from state.config whenever a config frame lands.
-export type ConfigStatusFrame = Pick<
-  ConfigStatus,
-  "xai" | "mistral" | "cerebras" | "groq" | "greenference" | "meta" | "deepseek" | "treg" | "postiz" | "anthropic" | "openai" | "openrouter" | "openaiCompat" | "fleet" | "composio" | "box" | "vps" | "rooms" | "mcp" | "threads" | "automaticRecovery" | "cacheKeepWarm" | "localVm" | "opencodeGo" | "tts" | "decider" | "helpers" | "imageGen" | "live" | "savedKeys" | "profile" | "language" | "features" | "onboarding" | "browserEngine" | "browserProfiles" | "edition" | "budgets" | "billing" | "managedPolicy" | "workspaceBanner" | "oneMainChat" | "pagesUrl"
->;
-
-export function configStatusFromFrame(frame: ConfigStatusFrame): ConfigStatus {
-  return {
-    xai: frame.xai,
-    mistral: frame.mistral,
-    cerebras: frame.cerebras,
-    groq: frame.groq, greenference: frame.greenference, deepseek: frame.deepseek,
-    meta: frame.meta, treg: frame.treg, postiz: frame.postiz,
-    anthropic: frame.anthropic,
-    openai: frame.openai,
-    openrouter: frame.openrouter,
-    openaiCompat: frame.openaiCompat,
-    fleet: frame.fleet,
-    composio: frame.composio,
-    box: frame.box,
-    vps: frame.vps,
-    rooms: frame.rooms,
-    mcp: frame.mcp,
-    threads: frame.threads,
-    automaticRecovery: frame.automaticRecovery,
-    cacheKeepWarm: frame.cacheKeepWarm,
-    localVm: frame.localVm,
-    opencodeGo: frame.opencodeGo,
-    tts: frame.tts,
-    decider: frame.decider, helpers: frame.helpers,
-    imageGen: frame.imageGen,
-    live: frame.live, savedKeys: frame.savedKeys,
-    profile: frame.profile,
-    language: frame.language,
-    features: frame.features,
-    onboarding: frame.onboarding,
-    browserEngine: frame.browserEngine,
-    browserProfiles: frame.browserProfiles,
-    edition: frame.edition,
-    budgets: frame.budgets,
-    billing: frame.billing,
-    managedPolicy: frame.managedPolicy,
-    ...(frame.workspaceBanner ? { workspaceBanner: frame.workspaceBanner } : {}), ...(frame.oneMainChat ? { oneMainChat: true } : {}), ...(frame.pagesUrl ? { pagesUrl: frame.pagesUrl } : {}),
-  };
 }

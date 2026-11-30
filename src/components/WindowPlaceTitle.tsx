@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { t } from "@/lib/i18n";
 import { usePlaceLook } from "@/lib/place-look";
-import { PlaceMark } from "./PlaceMark";
+import { type WorkspaceState, windowPlaceName } from "@/lib/places";
+import { useStore } from "@/state/store";
+import { PlaceMark } from "./PlacesRail";
 
-type WorkspaceState = Awaited<ReturnType<NonNullable<NonNullable<typeof window.ogb>["workspaces"]>["state"]>>;
+export { windowPlaceName };
 
 /** The place this window shows, as main tells this page: null in a browser, on a remote client, or until main answers. */
 export function useWindowPlace(): WorkspaceState | null {
@@ -20,23 +21,16 @@ export function useWindowPlace(): WorkspaceState | null {
   return place;
 }
 
-/** What the window's top bar calls the place: This computer, else the name it was saved under. */
-export function windowPlaceName(place: WorkspaceState): string {
-  if (place.local && !place.localPath) return t("rail.thisComputer");
-  return place.name;
-}
-
 /** The middle of the window frame's top bar: the place on screen, its mark as the rail draws it and its name, quiet. It
  * stays part of the bar's drag region. */
 export function WindowPlaceTitle() {
   const place = useWindowPlace();
   const look = usePlaceLook();
+  const { state } = useStore();
   if (!place) return <span aria-hidden="true" />;
-  const name = windowPlaceName(place);
-  return (
-    <div data-window-place className="flex min-w-0 items-center justify-center gap-1.5 px-2 text-caption font-medium text-ink-secondary">
-      <PlaceMark place={{ kind: place.local ? "computer" : "server", name, color: look?.color ?? place.color ?? null }} size={16} />
-      <span className="min-w-0 truncate">{name}</span>
-    </div>
-  );
+  const name = windowPlaceName(place, state.config?.team?.name);
+  return <div data-window-place className="flex min-w-0 items-center justify-center gap-1.5 px-2 text-[12px] font-medium text-ink-secondary">
+    <PlaceMark place={{ kind: place.local ? "computer" : place.role ? "team" : "cloud", name, color: look?.color ?? place.color ?? null }} size={16} />
+    <span className="min-w-0 truncate">{name}</span>
+  </div>;
 }

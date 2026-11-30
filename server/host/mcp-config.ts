@@ -1,12 +1,14 @@
+import type { UserError } from "../user-errors.ts";
 import { withMcpSignIn, type McpOAuthManager } from "../mcp-oauth.ts";
 import { brokeredServer, type BrokerPath } from "../bot-box/broker-probe.ts";
 import { probeMcpServer, type McpProbeOptions, type McpProbeResult } from "../mcp-probe.ts";
-import { MAX_MCP_SERVERS, isRemoteMcpServer, parseStoredMcpServer, type McpRunsOn, type StoredMcpServer, type StoredRemoteMcpServer } from "../mcp-registry.ts";
+import { isRemoteMcpServer, mcpServerLimitError, mcpServerNotFound, parseStoredMcpServer, type McpRunsOn, type StoredMcpServer, type StoredRemoteMcpServer } from "../mcp-registry.ts";
 import { postizKeyHeaders } from "../postiz/connection.ts";
 import type { AppConfig } from "../config.ts";
 import type { ChatAppsMcp } from "../chat-apps-mcp.ts";
 import type { BusyFlag } from "../routes/config.ts";
 import type { SessionRegistry } from "../sessions.ts";
+import type { McpKeys } from "../vault/mcp-keys.ts";
 
 export interface McpConfigDeps {
   cfg: Pick<AppConfig, "mcpServers" | "postiz">;
@@ -20,7 +22,6 @@ export interface McpConfigDeps {
   persistMcpServers(next: Record<string, unknown>): void;
   savedCustomDomain(): string | null;
   appCatalog?: Pick<ChatAppsMcp, "probeOptions" | "serverChanged" | "forgetServer"> & Partial<Pick<ChatAppsMcp, "hasApps">>;
-  /** A Team Cloud: each member's own key and sign-in for a removed server go with it. */
   /** Whether each command server starts for each bot: checked again when one is added, changed, turned on or restarted. */
   health?: { changed(name: string): void };
   /** A server was added or removed on purpose: a Cloud home's routines wait while every connection is gone. */
@@ -29,14 +30,19 @@ export interface McpConfigDeps {
   botsPath?(): BrokerPath | null;
   /** How Test starts a command server when no bot asks: as the turns of its bot, or of any bot (server/mcp-probe.ts `asBot`). */
   probeAs?(server: { bot?: string }): NonNullable<McpProbeOptions["asBot"]>;
+  /** Test for a server that runs on another computer: on that computer, through lending, for whoever tests (`lender`). */
+  testElsewhere?(name: string, server: StoredMcpServer & { runsOn: McpRunsOn }, lender: string | null, signal: AbortSignal): Promise<McpConfigResult>;
+  /** A server's `vault:<id>` keys, read when it is tested and given only to the server a move or a redeemed ref names. */
+  keys?: McpKeys;
 }
 
-export type McpConfigRefusal = { status: number; error: string; code?: string };
+export type McpConfigRefusal = { status: number; error: string; code?: string } & Partial<Pick<UserError, "errorKey" | "errorParams">>;
 export type McpConfigResult = { status: number; body: Record<string, unknown> } | McpConfigRefusal;
 
 export interface McpConfig {
-  add(name: string, server: StoredMcpServer): McpConfigResult;
-  replace(name: string, server: StoredMcpServer): McpConfigResult;
+  /** `keys`: the Vault items this server may read its `vault:<id>` keys from, when a move carries it (else a redeemed ref grants them). */
+  add(name: string, server: StoredMcpServer, keys?: readonly string[]): McpConfigResult;
+  replace(name: string, server: StoredMcpServer, keys?: readonly string[]): McpConfigResult;
   /** Several servers at once, all or none; they arrive disabled. `read` runs with the flag held, so another writer is
    * refused for the whole request, its body included. */
   addMany(read: () => Promise<{ servers: Record<string, StoredMcpServer> } | McpConfigRefusal>): Promise<McpConfigResult>;
@@ -49,8 +55,8 @@ export interface McpConfig {
   test(name: string, options: {
     asBot?: { id: string; cwd: string };
     signal: AbortSignal;
-    /** A person's own connection, asked for only when the server is theirs; null when there is no one to answer for it. */
-    person?: (url: string) => { oauth: McpOAuthManager; key?: { header: string; value: string } } | null;
+    /** Whose lent computers a server that runs elsewhere is tested on; null or absent: nobody's. */
+    lender?: string | null;
   }): Promise<McpConfigResult>;
   /** The one flag every writer of `cfg.mcpServers` takes: two writers must not interleave a read with a save. */
   busy: BusyFlag;
@@ -75,7 +81,6 @@ async function probeAsBots(path: BrokerPath, name: string, target: StoredRemoteM
 
 /** A server of another computer's: its program, files or address are there, so it is never started or signed in to here. */
 export const runsElsewhere = (runsOn: McpRunsOn) => `This server runs on ${runsOn.label}, so it isn't started here.`;
-
 
 const MAX_CONCURRENT_MCP_PROBES = 2;
 export const MCP_CONFIG_BUSY = "MCP servers are already being updated.";
@@ -109,7 +114,7 @@ export function createMcpConfig(deps: McpConfigDeps & { changed(): void }): McpC
   const saved = (status: number): McpConfigResult => ({ status, body: mcpServerResponse() });
   const stored = (name: string) => {
     const current = cfg.mcpServers ?? {};
-    if (!Object.hasOwn(current, name)) return { result: { status: 404, error: "MCP server not found." } as McpConfigResult };
+    if (!Object.hasOwn(current, name)) return { result: { status: 404, error: mcpServerNotFound(name) } as McpConfigResult };
     const existing = parseStoredMcpServer(name, current[name]);
     return existing.ok ? { current, existing: existing.server } : { result: { status: 400, error: existing.error } as McpConfigResult };
   };
@@ -120,14 +125,14 @@ export function createMcpConfig(deps: McpConfigDeps & { changed(): void }): McpC
 
   return {
     busy: mcpConfigBusy,
-    add: (name, server) => write(() => {
+    add: (name, server, keys) => write(() => {
       const current = cfg.mcpServers ?? {};
       if (Object.hasOwn(current, name)) return { status: 409, error: "An MCP server with that name already exists." };
-      if (Object.keys(current).length >= MAX_MCP_SERVERS) {
-        return { status: 400, error: `You can add at most ${MAX_MCP_SERVERS} MCP servers.` };
-      }
+      const limit = mcpServerLimitError(current, [server]);
+      if (limit) return { status: 400, error: limit };
       const refusal = refused(name, server);
       if (refusal) return refusal;
+      if (keys) deps.keys?.grant(name, keys);
       persistMcpServers({ ...current, [name]: server });
       appCatalog?.serverChanged(name);
       health?.changed(name);
@@ -144,20 +149,25 @@ export function createMcpConfig(deps: McpConfigDeps & { changed(): void }): McpC
       if (taken.length) {
         return { status: 409, error: `Already added: ${taken.join(", ")}. Remove or rename ${taken.length === 1 ? "it" : "them"} first.` };
       }
-      if (Object.keys(current).length + names.length > MAX_MCP_SERVERS) {
-        return { status: 400, error: `You can add at most ${MAX_MCP_SERVERS} MCP servers.` };
-      }
+      const limit = mcpServerLimitError(current, Object.values(servers));
+      if (limit) return { status: 400, error: limit };
       const blocked = names.filter((name) => mcpPolicyRefusal(name, servers[name] as object));
       if (blocked.length) return { status: 403, error: `${mcpPolicyRefusal(blocked[0]!, servers[blocked[0]!] as object)} Not approved: ${blocked.join(", ")}.`, code: "managed_policy" };
       persistMcpServers({ ...current, ...servers });
       deps.connectionsChanged?.("added");
       return announced({ status: 201, body: { ...mcpServerResponse(), added: names } });
     }),
-    replace: (name, server) => write(() => {
+    replace: (name, server, keys) => write(() => {
       const found = stored(name);
       if (!found.existing) return found.result!;
+      if (server.bot !== found.existing.bot) {
+        const { [name]: _replaced, ...others } = found.current;
+        const limit = mcpServerLimitError(others, [server]);
+        if (limit) return { status: 400, error: limit };
+      }
       const refusal = refused(name, server);
       if (refusal) return refusal;
+      if (keys) deps.keys?.grant(name, keys);
       persistMcpServers({ ...found.current, [name]: server });
       appCatalog?.forgetServer(name);
       appCatalog?.serverChanged(name);
@@ -200,48 +210,57 @@ export function createMcpConfig(deps: McpConfigDeps & { changed(): void }): McpC
     }),
     remove: (name) => write(() => {
       const current = cfg.mcpServers ?? {};
-      if (!Object.hasOwn(current, name)) return { status: 404, error: "MCP server not found." };
+      if (!Object.hasOwn(current, name)) return { status: 404, error: mcpServerNotFound(name) };
       const next = { ...current };
       delete next[name];
       persistMcpServers(next);
+      deps.keys?.forgetServer(name);
       mcpOAuth.forget(name);
       appCatalog?.forgetServer(name);
       deps.connectionsChanged?.("removed");
       return saved(200);
     }),
-    test: async (name, { signal, person: _person, asBot }) => {
+    test: async (name, { signal, asBot, lender }) => {
       const raw = cfg.mcpServers?.[name];
-      if (raw === undefined) return { status: 404, error: "MCP server not found." };
+      if (raw === undefined) return { status: 404, error: mcpServerNotFound(name) };
       const parsed = parseStoredMcpServer(name, raw);
       if (!parsed.ok) return { status: 400, error: parsed.error };
-      if (parsed.server.runsOn) return { status: 409, error: runsElsewhere(parsed.server.runsOn) };
+      const { runsOn } = parsed.server;
+      if (runsOn) return deps.testElsewhere ? deps.testElsewhere(name, { ...parsed.server, runsOn }, lender ?? null, signal) : { status: 409, error: runsElsewhere(runsOn) };
       if (mcpProbesInFlight >= MAX_CONCURRENT_MCP_PROBES) {
         return { status: 429, error: "Two MCP connection tests are already running." };
       }
       mcpProbesInFlight += 1;
       try {
         let target = parsed.server;
-        let oauth = mcpOAuth;
         if (isRemoteMcpServer(target)) {
           target = { ...target, headers: { ...target.headers, ...postizKeyHeaders(cfg.postiz, name, target) } };
         }
+        // Plain servers keep probing as they are saved; the app catalog is keyed by what actually runs.
+        let cataloged: StoredMcpServer = parsed.server;
+        if (deps.keys) {
+          await deps.keys.warm(name, target);
+          const keyed = deps.keys.resolve(name, target, asBot?.id);
+          if (!keyed.ok) return { status: 200, body: { ok: false, reason: "keys", error: keyed.why } satisfies McpProbeResult };
+          if (keyed.server !== target) cataloged = target = keyed.server;
+        }
         let sentSignIn = false;
-        if (isRemoteMcpServer(target) && oauth.authState(name, target.url) === "signed-in") {
-          const signedIn = (await withMcpSignIn({ [name]: target }, oauth))[name];
+        if (isRemoteMcpServer(target) && mcpOAuth.authState(name, target.url) === "signed-in") {
+          const signedIn = (await withMcpSignIn({ [name]: target }, mcpOAuth))[name];
           if (signedIn) {
             target = { ...signedIn, enabled: target.enabled } as typeof target;
             sentSignIn = true;
           }
         }
-        const options = { ...appCatalog?.probeOptions(name, parsed.server), ...(asBot ? { asBot } : isRemoteMcpServer(target) ? {} : { asBot: deps.probeAs?.(target) ?? {} }) };
+        const options = { tryReadOnlyTool: true, ...appCatalog?.probeOptions(name, cataloged), ...(asBot ? { asBot } : isRemoteMcpServer(target) ? {} : { asBot: deps.probeAs?.(target) ?? {} }) };
         const viaBots = isRemoteMcpServer(target) ? deps.botsPath?.() ?? null : null;
         const result = viaBots && isRemoteMcpServer(target)
           ? await probeAsBots(viaBots, name, target, signal, options)
           : await probeMcpServer(target, undefined, signal, options);
         if (!result.ok && result.auth === "required" && isRemoteMcpServer(target)) {
           // Only a Bearer we sent and the server refused drops the sign-in; a probe that sent none must not sign anyone out.
-          if (sentSignIn) oauth.markNeedsSignIn(name, target.url);
-          else oauth.requireSignIn(name, target.url);
+          if (sentSignIn) mcpOAuth.markNeedsSignIn(name, target.url);
+          else mcpOAuth.requireSignIn(name, target.url);
         }
         return { status: 200, body: result };
       } finally {

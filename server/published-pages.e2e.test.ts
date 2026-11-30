@@ -1,27 +1,72 @@
 // End-to-end: a bot on a real server and a real agents proxy publishes a page from its working folder, republishes it
-// to the same link, and the person unpublishes it from the card. The server serves the page from its own pages
-// listener on a loopback port; the test fetches the link. No external service is reached.
+// to the same link, and the person unpublishes it from the card. The desktop's pages access arrives on the private
+// parent port; one loopback stub stands in for the Admin's token route and the pages Worker. No external service is reached.
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { launchVerificationServer, runControlOmb } from "../scripts/control-omb.ts";
-import { freePortBlock } from "./testing/ports.ts";
+import { FAKE_DESKTOP_TOKEN, fakePagesService } from "./testing/fake-pages.ts";
 
 const owner = randomBytes(32).toString("base64url");
+const CAPABILITY_KEY = randomBytes(16).toString("hex");
 const realFetch = globalThis.fetch;
-let pagesUrl: string;
+let stub: Awaited<ReturnType<typeof serveStub>>;
 let fixture: Awaited<ReturnType<typeof launchVerificationServer>>;
 
+async function serveStub() {
+  let service!: ReturnType<typeof fakePagesService>;
+  let hold: { committed: boolean; arrived: () => void; aborted: () => void; released: Promise<void> } | null = null;
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    let gone = false;
+    res.once("close", () => { if (!res.writableEnded) { gone = true; held?.aborted(); } });
+    const held = req.method === "PUT" ? hold : null;
+    if (held) hold = null;
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", async () => {
+      const body = Buffer.concat(chunks);
+      if (held && !held.committed) {
+        held.arrived();
+        await held.released;
+        if (gone) return;
+      }
+      const answer = await service.fetch(new Request(`${url}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>,
+        ...(body.length ? { body } : {}) })).catch(() => new Response("{}", { status: 404 }));
+      if (held?.committed) {
+        held.arrived();
+        await held.released;
+        if (gone) return;
+      }
+      res.writeHead(answer.status, { "content-type": "application/json" });
+      res.end(Buffer.from(await answer.arrayBuffer()));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("no stub port");
+  const url = `http://127.0.0.1:${address.port}`;
+  service = fakePagesService({ admin: url, upload: url });
+  /** Keeps the next upload unanswered until `release`, the way a large upload is still in flight. */
+  const holdUpload = (committed: boolean) => {
+    let arrived!: () => void, aborted!: () => void, release!: () => void;
+    const upload = { arrived: new Promise<void>((resolve) => { arrived = resolve; }), aborted: new Promise<void>((resolve) => { aborted = resolve; }), release: () => release() };
+    hold = { committed, arrived, aborted, released: new Promise<void>((resolve) => { release = resolve; }) };
+    return upload;
+  };
+  return { server, url, service, holdUpload };
+}
+
 beforeAll(async () => {
-  const pagesPort = await freePortBlock([0]);
-  pagesUrl = `http://127.0.0.1:${pagesPort}`;
+  stub = await serveStub();
   globalThis.fetch = (input, init = {}) => realFetch(input, { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), "x-superbot-desktop-owner": owner } });
-  fixture = await launchVerificationServer({ ...process.env, OMB_TEST_DESKTOP_OWNER_TOKEN: owner, OMB_PAGES_PORT: String(pagesPort), OMB_PAGES_PUBLIC_URL: pagesUrl },
-    undefined, undefined, undefined, undefined, { scripted: true });
+  fixture = await launchVerificationServer({ ...process.env, OMB_TEST_DESKTOP_OWNER_TOKEN: owner, OMB_TEST_INTERNAL_CAPABILITY_KEY: CAPABILITY_KEY,
+    OMB_TEST_DESKTOP_PAGES_ACCESS: JSON.stringify({ url: `${stub.url}/api/cloud/pages/token`, token: FAKE_DESKTOP_TOKEN }) }, undefined, undefined, undefined, undefined, { scripted: true });
 }, 90_000);
 afterAll(async () => {
   globalThis.fetch = realFetch;
+  stub?.server.close();
   await fixture?.close();
 });
 
@@ -43,23 +88,17 @@ it("publishes a bot's page to a link shown inline, keeps the link and the card o
       results: evidence.filter((entry: any) => entry.step).map((entry: any) => entry.response.result.content[0].text as string) };
   };
 
-  const pagesDir = join(fixture.info.dataDir, "published-pages");
-  const livePages = () => (existsSync(pagesDir) ? readdirSync(pagesDir).filter((name) => /^[a-z0-9]{26}$/.test(name)) : []);
   const first = await turn([{ tool: "publish_page", arguments: { path: "site", title: "Bake sale" } }]);
   expect(first.tools).toEqual(expect.arrayContaining(["publish_page", "unpublish_page"]));
-  const [pageId] = livePages();
-  const url = `${pagesUrl}/p/${pageId}/`;
+  const [pageId] = [...stub.service.pages.keys()];
+  const url = `https://${pageId}.mausbot.page/`;
   expect(first.results[0]).toContain(`Published “Bake sale” at ${url}`);
-  const served = await realFetch(url);
-  expect(served.status).toBe(200);
-  expect(served.headers.get("content-security-policy")).toContain("sandbox");
-  expect(await served.text()).toBe("<!doctype html><h1>Bake sale</h1>");
+  expect(stub.service.minted).toEqual([{ action: "create", caller: "desktop" }]);
 
   writeFileSync(join(site, "index.html"), "<!doctype html><h1>Bake sale, Saturday</h1>");
   const second = await turn([{ tool: "publish_page", arguments: { path: "site", title: "Bake sale" } }]);
   expect(second.results[0]).toContain(`Updated “Bake sale” at the same link: ${url}`);
-  expect(livePages()).toEqual([pageId]);
-  expect(await (await realFetch(url)).text()).toBe("<!doctype html><h1>Bake sale, Saturday</h1>");
+  expect(stub.service.pages.get(pageId!)!.files.get("index.html")).toBe("<!doctype html><h1>Bake sale, Saturday</h1>");
 
   // The page shows in the chat as one inline card with its link; publishing the same folder again updates that card.
   const thread = await api(`/api/threads/${bot.activeTaskId}/messages?limit=50`);
@@ -70,9 +109,49 @@ it("publishes a bot's page to a link shown inline, keeps the link and the card o
   expect(doc.srcdoc).toContain("<h1>Bake sale, Saturday</h1>");
 
   expect(await api(`/api/published-pages/${pageId}/unpublish`, { method: "POST", body: "{}" })).toMatchObject({ ok: true, card: { state: "unpublished" } });
-  expect(livePages()).toEqual([]);
-  expect((await realFetch(url)).status).toBe(404);
+  expect(stub.service.pages.size).toBe(0);
   const after = await api(`/api/threads/${bot.activeTaskId}/messages?limit=50`);
   expect(after.messages.filter((message: any) => message.publishedPage).map((message: any) => [message.kind, message.text, message.publishedPage.state]))
     .toEqual([["app", "[App] Bake sale\nBake sale, Saturday", "unpublished"]]);
 }, 120_000);
+
+it.each([false, true])("keeps an Unpublish card when Stop aborts an upload whose Worker committed: %s", async (committed) => {
+  const cli = (...args: string[]) => runControlOmb(args, { env: { SUPERBOT_URL: fixture.info.url } }) as Promise<any>;
+  const api = async (path: string, init: RequestInit & { headers?: Record<string, string> } = {}) =>
+    fetch(`${fixture.info.url}${path}`, { ...init, headers: { "content-type": "application/json", ...init.headers } });
+  const bot = (await cli("new-bot", "--name", "Stopped publisher")).bot;
+  const site = join(fixture.info.dataDir, "workspaces", bot.id, "site");
+  mkdirSync(site, { recursive: true });
+  writeFileSync(join(site, "index.html"), "<!doctype html><h1>Draft</h1>");
+  const minted = await api("/api/testing/internal-capability", { method: "POST", headers: { "x-superbot-test-capability": CAPABILITY_KEY },
+    body: JSON.stringify({ botId: bot.id, threadId: bot.activeTaskId }) });
+  const { token } = await minted.json() as { token: string };
+  const pagesBefore = stub.service.pages.size;
+  const upload = stub.holdUpload(committed);
+
+  const published = api("/api/internal/pages/publish", { method: "POST", headers: { authorization: `Bearer ${token}` },
+    body: JSON.stringify({ path: "site", title: "Draft" }) });
+  await upload.arrived;
+  const storePath = join(fixture.info.dataDir, "published-pages.json");
+  const records = existsSync(storePath) ? JSON.parse(readFileSync(storePath, "utf8")).pages : [];
+  const record = records.find((page: any) => page.botId === bot.id);
+  expect(stub.service.pages.size).toBe(pagesBefore + Number(committed));
+  expect((await api(`/api/bots/${bot.id}/interrupt`, { method: "POST", body: JSON.stringify({ threadId: bot.activeTaskId }) })).status).toBe(200);
+  const outcome = await Promise.race([upload.aborted.then(() => "aborted"), new Promise((resolve) => setTimeout(resolve, 2_000, "still uploading"))]);
+  upload.release();
+
+  expect(outcome).toBe("aborted");
+  expect((await published).status).not.toBe(200);
+  expect(record).toMatchObject({ uncertain: true, title: "Draft" });
+  expect(stub.service.pages.size).toBe(pagesBefore + Number(committed));
+  const thread = await (await api(`/api/threads/${bot.activeTaskId}/messages?limit=50`)).json() as any;
+  const cards = thread.messages.filter((message: any) => message.publishedPage);
+  expect(cards).toHaveLength(1);
+  expect(cards[0].publishedPage).toMatchObject({ state: "live", pageId: record.pageId, uncertain: true });
+  expect(await (await api(`/api/published-pages/${record.pageId}/unpublish`, { method: "POST", body: "{}" })).json())
+    .toMatchObject({ ok: true, card: { state: "unpublished" } });
+  expect(stub.service.pages.size).toBe(pagesBefore);
+  const after = await (await api(`/api/threads/${bot.activeTaskId}/messages?limit=50`)).json() as any;
+  expect(after.messages.find((message: any) => message.id === cards[0].id).publishedPage.state).toBe("unpublished");
+  expect(JSON.parse(readFileSync(join(fixture.info.dataDir, "published-pages.json"), "utf8")).pages.some((page: any) => page.pageId === record.pageId)).toBe(false);
+}, 60_000);

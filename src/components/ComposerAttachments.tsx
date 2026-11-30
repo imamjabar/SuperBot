@@ -1,36 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, ClipboardPaste, File as FileIcon, Image as ImageIcon, LoaderCircle, MessageSquareText, RotateCcw, X } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { t } from "@/lib/i18n";
 import {
   attachmentImageUrl,
   intakeFiles,
-  formatSize,
   imageBytesLeft,
   imageSlotsLeft,
-  pasteSummary,
   type Attachment,
   type FileAttachment,
-  type ImageAttachment,
   type PasteAttachment,
 } from "@/lib/composer-attachments";
-import { previewImage, type PreviewImage } from "@/lib/local-file-save";
-import { lazyComponent } from "./lazy-component";
-const AttachmentPreviewDialog = lazyComponent(async () => (await import("./AttachmentPreviewDialog")).AttachmentPreviewDialog);
-const CitationBadge = lazyComponent(async () => (await import("./CitationUI")).CitationBadge);
-import { UploadProgressRing, useUploadRingVisible } from "./UploadProgressRing";
+import { AttachmentPreviewDialog, previewImage, type PreviewImage } from "./AttachmentPreview";
+import { CitationBadge } from "./CitationUI";
 import type { CitationAttachment } from "@/lib/citations";
+import { t } from "@/lib/i18n";
+import { attachNoticeText, pasteSummaryText, sizeText } from "@/lib/attach-notice";
 
 /** Electron 32 removed File.path — only the preload can name a file. */
 export function pathForFile(file: File): string {
   return window.ogb?.getPathForFile?.(file) ?? "";
 }
 
+/** A file's place for a bot on this same computer: the desktop app on its own server, never one paired to another. */
+export function localPathForFile(file: File): string {
+  return window.ogb?.remoteClient?.active === true ? "" : pathForFile(file);
+}
+
 export function ComposerAttachments({
   items,
   onAdd,
   onRemove,
-  onRetry,
   onChangeCitation,
   onDisplayInChatBox,
   allowImages = true,
@@ -38,12 +37,12 @@ export function ComposerAttachments({
   onNotice,
   onPendingChange,
   uploadImage,
+  onRetry,
   uploadFile,
 }: {
   items: Attachment[];
   onAdd: (attachments: Attachment[]) => void;
   onRemove: (id: string) => void;
-  onRetry?: (attachment: Attachment) => void;
   onChangeCitation: (citation: CitationAttachment) => void;
   onDisplayInChatBox: (attachment: PasteAttachment) => void;
   allowImages?: boolean;
@@ -51,6 +50,7 @@ export function ComposerAttachments({
   onNotice: (notice: string | null) => void;
   onPendingChange?: (pending: boolean) => void;
   uploadImage: (file: File) => Promise<Attachment | null>;
+  onRetry?: (attachment: Attachment) => void;
   uploadFile?: (file: File) => Promise<FileAttachment | null>;
 }) {
   const [dragging, setDragging] = useState(false);
@@ -91,15 +91,17 @@ export function ComposerAttachments({
       pendingDrops.current.add(operation);
       callbacks.current.onPendingChange?.(true);
       try {
-        const { attachments, notice: message } = await intakeFiles(files, {
+        const { attachments, problems } = await intakeFiles(files, {
           allowImages: callbacks.current.allowImages,
           getPath: pathForFile,
+          localPath: localPathForFile,
           uploadImage: callbacks.current.uploadImage,
           uploadFile: callbacks.current.uploadFile,
           imageSlots: callbacks.current.imageSlots,
           imageBytes: callbacks.current.imageBytes,
         });
         if (attachments.length) callbacks.current.onAdd(attachments);
+        const message = attachNoticeText(problems);
         if (message) callbacks.current.onNotice(message);
       } finally {
         if (pendingDrops.current.delete(operation)) callbacks.current.onPendingChange?.(false);
@@ -122,18 +124,18 @@ export function ComposerAttachments({
     <>
       {dragging && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-10">
-          <div className="rounded-2xl border-2 border-dashed border-accent/70 bg-panel/90 px-8 py-6 text-body-sm font-medium text-ink shadow-2xl">
-            Drop to attach
+          <div className="rounded-2xl border-2 border-dashed border-accent/70 bg-panel/90 px-8 py-6 text-[14px] font-medium text-ink shadow-2xl">
+            {t("composer.dropToAttach")}
           </div>
         </div>
       )}
 
       {notice && (
-        <div className="mb-2 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-caption text-warning">
+        <div className="mb-2 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[12px] text-warning">
           <span className="min-w-0 flex-1">{notice}</span>
           <button
             onClick={() => onNotice(null)}
-            aria-label="Dismiss"
+            aria-label={t("composer.notice.dismiss")}
             className="shrink-0 rounded p-0.5"
           >
             <X size={12} />
@@ -150,6 +152,7 @@ export function ComposerAttachments({
                 citation={a}
                 onChange={onChangeCitation}
                 onRemove={() => onRemove(a.id)}
+                solid
               />
             ) : a.kind === "paste" ? (
               <Chip
@@ -159,38 +162,66 @@ export function ComposerAttachments({
                 onRemove={() => onRemove(a.id)}
               >
                 <div className="relative h-[76px] overflow-hidden">
-                  <pre className="whitespace-pre-wrap break-words font-mono text-micro leading-[1.45] text-ink-secondary">
+                  <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-[1.45] text-ink-secondary">
                     {a.text.slice(0, 400)}
                   </pre>
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-b from-transparent to-raised" />
                 </div>
-                <div className="mt-1 text-micro text-ink-tertiary">{pasteSummary(a)}</div>
+                <div className="mt-1 text-[11px] text-ink-tertiary">{pasteSummaryText(a)}</div>
                 <button
                   type="button"
                   onClick={() => onDisplayInChatBox(a)}
-                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-accent/25 bg-accent/5 px-2 py-1.5 text-micro font-medium text-accent-text transition-colors hover:border-accent/50 hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60"
-                  aria-label="Display pasted text in chat box"
-                  title="Display in chat box"
+                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-accent/25 bg-accent/5 px-2 py-1.5 text-[11px] font-medium text-accent-text transition-colors hover:border-accent/50 hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60"
+                  aria-label={t("composer.chip.displayLabel")}
+                  title={t("composer.chip.display")}
                 >
                   <MessageSquareText size={12} aria-hidden="true" />
-                  <span>Display in chat box</span>
+                  <span>{t("composer.chip.display")}</span>
                 </button>
               </Chip>
             ) : a.kind === "image" ? (
-              <ImageTile
-                key={a.id}
-                attachment={a}
-                onPreview={setPreview}
-                onRemove={() => onRemove(a.id)}
-                onRetry={onRetry ? () => onRetry(a) : undefined}
-              />
+              <Chip key={a.id} label="IMAGE" title={a.name} onRemove={() => onRemove(a.id)}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const image = previewImage(a.path, a.name);
+                    const src = image?.src ?? a.previewUrl;
+                    if (src) setPreview(image ?? { src, name: a.name });
+                  }}
+                  disabled={!attachmentImageUrl(a.path) && !a.previewUrl}
+                  aria-busy={a.uploading || undefined}
+                  className="relative flex h-[76px] w-full items-center justify-center overflow-hidden rounded-lg bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-default"
+                  aria-label={t("attach.previewAria", { name: a.name })}
+                >
+                  <img
+                    src={attachmentImageUrl(a.path) ?? a.previewUrl}
+                    alt={a.name}
+                    loading="eager"
+                    fetchPriority="high"
+                    className="max-h-[76px] max-w-full object-contain"
+                  />
+                  {a.uploading && (
+                    <span className="absolute bottom-1.5 right-1.5 flex size-6 items-center justify-center rounded-full bg-black/65 text-white shadow-sm">
+                      <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                    </span>
+                  )}
+                </button>
+                <div className="mt-1 truncate text-[11px] text-ink-tertiary">
+                  {a.uploading ? t("composer.chip.uploading") : sizeText(a.size)}
+                </div>
+                {a.uploadError && <UploadErrorFooter onRetry={onRetry ? () => onRetry(a) : undefined} />}
+              </Chip>
             ) : (
-              <FileTile
-                key={a.id}
-                attachment={a}
-                onRemove={() => onRemove(a.id)}
-                onRetry={onRetry ? () => onRetry(a) : undefined}
-              />
+              <Chip key={a.id} label="FILE" title={a.path} onRemove={() => onRemove(a.id)}>
+                <div className="flex h-[76px] items-center gap-2">
+                  <FileIcon size={16} className="shrink-0 text-ink-secondary" />
+                  <div className="min-w-0">
+                    <div className="truncate text-[12px] text-ink">{a.name}</div>
+                    <div className="text-[11px] text-ink-tertiary">{sizeText(a.size)}</div>
+                  </div>
+                </div>
+                {a.uploadError && <UploadErrorFooter onRetry={onRetry ? () => onRetry(a) : undefined} />}
+              </Chip>
             ),
           )}
         </div>
@@ -200,101 +231,11 @@ export function ComposerAttachments({
   );
 }
 
-function ImageTile({
-  attachment: a,
-  onPreview,
-  onRemove,
-  onRetry,
-}: {
-  attachment: ImageAttachment;
-  onPreview: (image: PreviewImage) => void;
-  onRemove: () => void;
-  onRetry?: () => void;
-}) {
-  const showRing = useUploadRingVisible(a.size, a.uploadStartedAt, a.uploading);
-  const failed = Boolean(a.uploadError);
-  return (
-    <Chip label="IMAGE" title={a.uploadError ? `${a.name} — ${a.uploadError}` : a.name} errored={failed} onRemove={onRemove}>
-      <button
-        type="button"
-        onClick={() => {
-          const image = previewImage(a.path, a.name);
-          const src = image?.src ?? a.previewUrl;
-          if (src) onPreview(image ?? { src, name: a.name });
-        }}
-        disabled={!attachmentImageUrl(a.path) && !a.previewUrl}
-        aria-busy={a.uploading || undefined}
-        className="relative flex h-[76px] w-full items-center justify-center overflow-hidden rounded-lg bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-default"
-        aria-label={`Preview ${a.name}`}
-      >
-        <img
-          src={attachmentImageUrl(a.path) ?? a.previewUrl}
-          alt={a.name}
-          loading="eager"
-          fetchPriority="high"
-          className={cn("max-h-[76px] max-w-full object-contain", failed && "opacity-55")}
-        />
-        {a.uploading && (
-          <span className="absolute bottom-1.5 right-1.5 flex items-center justify-center">
-            {showRing ? (
-              <UploadProgressRing percent={a.uploadProgress ?? 0} />
-            ) : (
-              <span className="flex size-6 items-center justify-center rounded-full bg-black/65 text-white shadow-sm">
-                <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-              </span>
-            )}
-          </span>
-        )}
-      </button>
-      {failed ? (
-        <UploadErrorFooter onRetry={onRetry} />
-      ) : (
-        <div className="mt-1 truncate text-micro text-ink-tertiary">
-          {a.uploading ? (showRing ? `${a.uploadProgress ?? 0}%` : t("attach.uploading")) : formatSize(a.size)}
-        </div>
-      )}
-    </Chip>
-  );
-}
-
-function FileTile({
-  attachment: a,
-  onRemove,
-  onRetry,
-}: {
-  attachment: FileAttachment;
-  onRemove: () => void;
-  onRetry?: () => void;
-}) {
-  const showRing = useUploadRingVisible(a.size, a.uploadStartedAt, a.uploading);
-  const failed = Boolean(a.uploadError);
-  return (
-    <Chip label="FILE" title={a.uploadError ? `${a.name} — ${a.uploadError}` : (a.path || a.name)} errored={failed} onRemove={onRemove}>
-      <div className="flex h-[76px] items-center gap-2">
-        {a.uploading ? (
-          showRing ? (
-            <UploadProgressRing percent={a.uploadProgress ?? 0} />
-          ) : (
-            <LoaderCircle size={16} className="shrink-0 animate-spin text-ink-secondary" aria-hidden="true" />
-          )
-        ) : (
-          <FileIcon size={16} className={cn("shrink-0", failed ? "text-danger" : "text-ink-secondary")} />
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-caption text-ink">{a.name}</div>
-          <div className="text-micro text-ink-tertiary">
-            {a.uploading ? (showRing ? `${a.uploadProgress ?? 0}%` : t("attach.uploading")) : formatSize(a.size)}
-          </div>
-        </div>
-      </div>
-      {failed && <UploadErrorFooter onRetry={onRetry} />}
-    </Chip>
-  );
-}
+const CHIP_LABEL = { PASTED: "composer.chip.pasted", IMAGE: "composer.chip.image", FILE: "composer.chip.file" } as const;
 
 function UploadErrorFooter({ onRetry }: { onRetry?: () => void }) {
   return (
-    <div role="alert" className="mt-1 flex items-center justify-between gap-1 text-micro text-danger">
+    <div role="alert" className="mt-1 flex items-center justify-between gap-1 text-[11px] text-danger">
       <span className="inline-flex min-w-0 items-center gap-1 truncate">
         <AlertCircle size={11} className="shrink-0" aria-hidden="true" />
         <span className="truncate">{t("attach.uploadFailed")}</span>
@@ -303,7 +244,7 @@ function UploadErrorFooter({ onRetry }: { onRetry?: () => void }) {
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 font-medium text-ink hover:bg-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className="inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 font-medium text-ink hover:bg-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
         >
           <RotateCcw size={10} aria-hidden="true" />
           {t("chat.retry")}
@@ -317,13 +258,11 @@ function Chip({
   children,
   label,
   title,
-  errored = false,
   onRemove,
 }: {
   children: React.ReactNode;
   label: "PASTED" | "FILE" | "IMAGE";
   title: string;
-  errored?: boolean;
   onRemove: () => void;
 }) {
   const Icon = label === "PASTED" ? ClipboardPaste : label === "IMAGE" ? ImageIcon : FileIcon;
@@ -331,21 +270,21 @@ function Chip({
     <div
       title={title}
       className={cn(
-        "group relative w-[172px] rounded-xl border bg-raised px-2.5 py-2 transition-colors",
-        errored ? "border-danger/35 hover:border-danger/55" : "border-hairline/40 hover:border-hairline",
+        "group relative w-[172px] rounded-xl border border-hairline/40 bg-raised px-2.5 py-2",
+        "transition-colors hover:border-hairline",
       )}
     >
       {children}
       <div className="mt-1 flex items-center gap-1">
         <Icon size={11} className="text-ink-tertiary" />
         <span className="rounded border border-hairline/60 px-1 py-px text-[10px] font-medium tracking-wide text-ink-secondary">
-          {label}
+          {t(CHIP_LABEL[label])}
         </span>
       </div>
       {/* Not `hidden`: that would take the only way to remove a chip out of the keyboard's reach. */}
       <button
         onClick={onRemove}
-        aria-label={`Remove ${label === "PASTED" ? "pasted text" : "file"}`}
+        aria-label={t(label === "PASTED" ? "composer.chip.removePasted" : "composer.chip.removeFile")}
         className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border border-hairline/60 bg-panel text-ink-secondary opacity-0 transition-opacity hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
       >
         <X size={11} />

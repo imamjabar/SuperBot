@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
   dictation: { available: true } as Record<string, unknown>,
   config: { tts: { configured: false } } as Record<string, unknown> | null,
   bots: [] as unknown[],
+  showThreads: true,
   dispatch: vi.fn(),
   startCall: vi.fn(),
   endCall: vi.fn(),
@@ -54,8 +55,8 @@ vi.mock("./MenuMotion", async (importOriginal) => ({
   ...await importOriginal<typeof import("./MenuMotion")>(),
   useMenuMotion: (open: boolean) => ({ shown: open, closing: false, className: "", exitProps: {} }),
 }));
-vi.mock("./VoiceSetupDialog", () => ({
-  preloadVoiceSetupDialog: () => Promise.resolve(),
+vi.mock("./lazy-screens", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./lazy-screens")>(),
   VoiceSetupDialog: (props: Record<string, unknown>) => {
     fixture.dialog = props;
     return createElement("div", { "data-voice-setup-stub": (props.bot as Bot).id });
@@ -115,6 +116,7 @@ beforeEach(() => {
   fixture.dictation = { available: true };
   fixture.config = { tts: { configured: false } };
   fixture.bots = [pepper, basil];
+  fixture.showThreads = true;
   fixture.dispatch.mockClear();
   fixture.startCall.mockClear();
   fixture.endCall.mockClear();
@@ -243,6 +245,7 @@ describe("setting up a voice from the call button", () => {
   it("opens the member's chat as its row does with threads hidden: at its main thread", () => {
     vi.stubGlobal("window", { ogb: { speechStart: () => {}, remoteClient: { active: true } } });
     fixture.config = { tts: { configured: true, ready: true } };
+    fixture.showThreads = false;
     fixture.bots = [{ ...pepper, mainThreadId: "main", tasks: [{ threadId: "t", title: "Report", createdAt: 1 }, { threadId: "main", title: "Chat", createdAt: 2 }] }, basil];
     const room: Props = {
       targetId: "room-1",

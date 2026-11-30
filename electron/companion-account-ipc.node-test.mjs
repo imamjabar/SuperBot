@@ -19,6 +19,7 @@ test("the desktop holds its address on demand, read from the running companion",
   let running = false;
   let answer = async () => ({ enabled: true, devices: [], pairing: null });
   const stateReads = [];
+  const primed = [];
   const context = vm.createContext({
     companionAccountService: null,
     resolveCompanionControlPlaneURL: () => "",
@@ -45,6 +46,7 @@ test("the desktop holds its address on demand, read from the running companion",
       return answer();
     },
     managedEndpointNeed,
+    companionE2E: { prime: async () => { primed.push(1); } },
   });
   vm.runInContext(`${slice("function ensureCompanionAccountService()", "// Everything the bug-report bundle needs")}
     globalThis.ensure = ensureCompanionAccountService;`, context);
@@ -71,12 +73,16 @@ test("prepare is local-only, takes nothing from the page, and an organisation ca
   const origin = "http://127.0.0.1:49210";
   const handlers = new Map();
   const prepared = [];
+  const routes = [];
+  const primed = [];
   let refusal = null;
   localOrigin.setLocalOrigin(origin);
   const context = vm.createContext({
     ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
     localOnly: localOrigin.localOnly,
     managedRemoteAccessRefusal: () => refusal,
+    rememberCompanionRoute: async (route, on) => { routes.push([route, on]); },
+    companionE2E: { prime: async () => { primed.push(1); } },
     ensureCompanionAccountService: () => ({
       state: () => ({ status: "ready" }),
       requestCode: () => ({}),
@@ -101,4 +107,51 @@ test("prepare is local-only, takes nothing from the page, and an organisation ca
   refusal = "Example Org does not allow remote access to this computer.";
   assert.throws(() => prepare(local), /Example Org does not allow remote access/);
   assert.equal(prepared.length, 1);
+});
+
+test("the connector reports every status to the account service", () => {
+  let options;
+  const reported = [];
+  const context = vm.createContext({
+    managedCompanionConnector: null,
+    createManagedCompanionTunnel: (passed) => {
+      options = passed;
+      return { fixture: true };
+    },
+    resolveCloudflaredBinary: () => "/fixture/cloudflared",
+    resolveManagedCompanionGuardian: () => "/fixture/guardian.mjs",
+    app: { isPackaged: true, getAppPath: () => "/fixture", getPath: () => "/fixture" },
+    process: { resourcesPath: "/fixture", execPath: "/fixture/node" },
+    path: { join: (...parts) => parts.join("/") },
+    slog: () => {},
+    companionAccountService: { connectorChanged: (status) => reported.push(status.status) },
+    companionDesiredThisLaunch: false,
+  });
+  vm.runInContext(`${slice("function ensureManagedCompanionConnector()", "function reconcileCompanionAdvertisement(")}
+    globalThis.ensure = ensureManagedCompanionConnector;`, context);
+  context.ensure();
+  for (const status of ["starting", "retrying", "ready"]) options.onChange({ status, ready: status === "ready" });
+  assert.deepEqual(reported, ["starting", "retrying", "ready"]);
+});
+
+test("starting the phone link remembers enabled state and forwards waitForHosted", async () => {
+  const starts = [];
+  const remembered = [];
+  const context = vm.createContext({
+    managedRemoteAccessRefusal: () => null,
+    companionDesiredThisLaunch: false,
+    companionLaunchGeneration: 0,
+    startCompanion: async () => ({ enabled: true }),
+    companionLaunchOptions: () => ({}),
+    rememberCompanionEnabled: (on) => { remembered.push(on); },
+    startManagedCompanionConnection: async (options) => { starts.push(options); },
+    desktopCompanionState: async () => ({ enabled: true }),
+  });
+  vm.runInContext(`${slice("async function startDesktopCompanion(", "async function stopDesktopCompanion(")}
+    globalThis.start = startDesktopCompanion;`, context);
+
+  await context.start();
+  await context.start({ waitForHosted: false, remember: false });
+  assert.deepEqual(remembered, [true]);
+  assert.deepEqual(starts.map((o) => o.waitForVerification), [true, false]);
 });

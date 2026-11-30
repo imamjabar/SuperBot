@@ -3,23 +3,44 @@ import { Check, Clock3, ShieldCheck, Undo2, X } from "lucide-react";
 import { api, ApiError, StoreContext, type Bot, type Message, type OptionCardData } from "@/state/store";
 import { shareLearnedSkillsMode } from "@/lib/feature-flags";
 import { cn } from "@/lib/cn";
-import { t, tFromServer } from "@/lib/i18n";
+import { activeLocale, t, tFromServer } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 import { SkillRequestPreview } from "@/components/SkillRequestPreview";
-import { outboundSummary } from "@/lib/approval-summary";
-import { approvalCardOutcome, staleRoutineCard, titledCard, toolLabel } from "@/lib/approval-outcome";
-export { approvalCardOutcome, titledCard, toolLabel };
+import { approvalDetailText, composioActionPhrase, outboundSummary } from "@/lib/approval-summary";
 import { niceDate, niceTime, scheduleLabel } from "@/lib/schedule-label";
-import { cronScheduleLabel } from "../../shared/cron-label";
+import { cronPresetText, cronText } from "@/lib/cron-text";
 import { PROFILE_REQUEST_FIELDS, type ProfileRequestField } from "../../shared/profile-request";
+import { RESERVED_MCP_NAMES } from "../../shared/mcp-name";
 import type { RoutineRequestSchedule } from "../../shared/routine-request";
-import type { SkillShareRecord } from "../../shared/skill-request";
+import { isSkillSwitchAction, type SkillShareRecord } from "../../shared/skill-request";
 import { cardAutomation } from "@/lib/automations";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { yourComputerAsk } from "@/lib/your-computer";
 import { computerAskWords } from "@/lib/computer-ask";
+import { mcpRequestActionLabel } from "@/lib/mcp-request-label";
 import { TriggerCard } from "./TriggerCard";
 import { CardHint } from "./CardHint";
+
+interface ToolLabels {
+  [tool: string]: LocaleKey;
+}
+
+const ROUTINE_SETTLED_LABEL = {
+  create: "approval.status.routineScheduled",
+  update: "approval.status.routineUpdated",
+  pause: "approval.status.routinePaused",
+  resume: "approval.status.routineResumed",
+  run_now: "approval.status.routineRunQueued",
+  delete: "approval.status.routineDeleted",
+} as const;
+
+const SKILL_SETTLED_LABEL = {
+  create: "approval.status.skillEnabled",
+  update: "approval.status.skillUpdated",
+  enable: "approval.status.skillTurnedOn",
+  disable: "approval.status.skillTurnedOff",
+  delete: "approval.status.skillDeleted",
+} as const;
 
 /** Schedules and webhooks alike are "automations" to a person. */
 const AUTOMATION_APPLIED_LINE = {
@@ -40,6 +61,9 @@ const WAIT_APPLIED_LINE = {
 const SKILL_APPLIED_LINE = {
   create: "approval.applied.skill.create",
   update: "approval.applied.skill.update",
+  enable: "approval.applied.skill.enable",
+  disable: "approval.applied.skill.disable",
+  delete: "approval.applied.skill.delete",
 } as const;
 
 const PROFILE_FIELD_LABEL: Record<ProfileRequestField, LocaleKey> = {
@@ -52,6 +76,75 @@ const PROFILE_FIELD_LABEL: Record<ProfileRequestField, LocaleKey> = {
   speakReplies: "approval.applied.field.speakReplies",
 };
 
+/** A routine card no one answered is from before Triggers v2 applied changes on their own: nothing can confirm it now. */
+const staleRoutineCard = (card: OptionCardData) => Boolean(card.routineRequest && !card.answered);
+
+/** Cards whose server-written title and first option say what approving does. */
+export const titledCard = (card: OptionCardData | undefined) =>
+  Boolean(card?.teamSetupRequest || card?.mcpRequest || card?.lendingLift || isSkillSwitchAction(card?.skillRequest?.action) || card?.skillRequest?.allBots);
+
+export function titledCardAction(card: OptionCardData): string {
+  if (card.mcpRequest) return mcpRequestActionLabel(card.mcpRequest.action);
+  if (card.teamSetupRequest) return t(card.teamSetupRequest.deletion ? "approval.action.deleteBot" : "approval.action.applySetup");
+  return card.options[0] ?? t("approval.action.confirm");
+}
+
+export function approvalCardOutcome(card: OptionCardData): string | undefined {
+  const isProposal = Boolean(card.routineRequest || card.skillRequest || card.profileRequest || card.modelRequest || titledCard(card));
+  if (card.expired === true || staleRoutineCard(card)) return t(isProposal || !card.tool ? "approval.status.expired" : "approval.status.timedOut");
+  if (!card.answered) return undefined;
+  if (card.undone === true) return t("approval.status.undone");
+  if (card.answered !== "allow") return isProposal ? t("approval.status.cancelled") : t("approval.status.denied");
+  if (card.teamSetupRequest) return t(card.teamSetupRequest.deletion ? "approval.status.botDeleted" : "approval.status.teamApplied");
+  const routineAction = card.routineRequest?.operation.action;
+  if (routineAction) return t(ROUTINE_SETTLED_LABEL[routineAction]);
+  const skillAction = card.skillRequest?.action;
+  if (card.skillRequest?.teammates) return t("approval.status.teammateSkills");
+  if (skillAction) return t(SKILL_SETTLED_LABEL[skillAction]);
+  if (card.profileRequest) return t("approval.status.profileUpdated");
+  if (card.modelRequest) return t("approval.status.modelChanged");
+  if (card.routineRequest) return t("approval.status.routineConfirmed");
+  if (card.skillRequest) return t("approval.status.skillConfirmed");
+  return t("approval.status.allowed");
+}
+
+export function toolLabel(tool?: string): string {
+  if (!tool) return t("approval.tool.takeAction");
+  // MCP tool names are `mcp__<server>__<name>`; a server name may itself carry underscores, so the server is the
+  // second `__`-split segment and everything after it is the tool.
+  const mcp = tool.startsWith("mcp__") ? tool.split("__") : undefined;
+  const server = mcp?.[1];
+  const action = (mcp ? mcp.slice(2).join("__") : tool).replace(/_/g, " ");
+  const nice: ToolLabels = {
+    Bash: "approval.tool.runCommand",
+    Read: "approval.tool.readFile",
+    Write: "approval.tool.writeFile",
+    Edit: "approval.tool.editFile",
+    WebFetch: "approval.tool.fetchWebPage",
+    WebSearch: "approval.tool.searchWeb",
+    schedule_routine: "approval.tool.scheduleRoutine",
+    manage_routine: "approval.tool.changeRoutine",
+    stage_skill: "approval.tool.enableSkill",
+    update_skill: "approval.tool.updateSkill",
+    update_profile: "approval.tool.updateProfile",
+    // ACP drivers may send the protocol's toolCall kind as the tool, so every kind maps to a phrase ("shell" is
+    // execute; "tool" is no kind at all).
+    shell: "approval.tool.runCommand",
+    edit: "approval.tool.editFile",
+    read: "approval.tool.readFile",
+    fetch: "approval.tool.fetchWebPage",
+    delete: "approval.tool.deleteFile",
+    think: "approval.tool.think",
+    other: "approval.tool.takeAction",
+    tool: "approval.tool.useTool",
+  };
+  const key = nice[tool];
+  if (key) return t(key);
+  // A custom MCP server's tools read like the app's own unless the card names the server asking.
+  const phrase = mcp ? composioActionPhrase(mcp.slice(2).join("__")) ?? action : action;
+  return server && !RESERVED_MCP_NAMES.has(server) ? `${server} · ${phrase}` : phrase;
+}
+
 function plainWhen(schedule: RoutineRequestSchedule): string {
   if (schedule.type === "once") {
     return new Date(schedule.at).toDateString() === new Date().toDateString()
@@ -59,8 +152,7 @@ function plainWhen(schedule: RoutineRequestSchedule): string {
       : `${niceDate(schedule.at)}, ${niceTime(schedule.at)}`;
   }
   if (schedule.type === "cron") {
-    const label = cronScheduleLabel(schedule);
-    return label.startsWith("Cron ") ? "" : label;
+    return cronPresetText(schedule) ? cronText(schedule) : "";
   }
   if (schedule.type === "interval") return scheduleLabel({ ...schedule, anchorAt: schedule.anchorAt ?? 0 });
   if (schedule.type === "limit_reset") return scheduleLabel({ ...schedule, at: null });
@@ -68,6 +160,8 @@ function plainWhen(schedule: RoutineRequestSchedule): string {
 }
 
 export function appliedChange(card: OptionCardData, name: string): { line: string; canUndo: boolean; cancels?: boolean } | undefined {
+  const setting = card.appSettingRequest;
+  if (setting) return { line: t("approval.applied.appSetting", { name, title: `${setting.label}: ${approvalDetailText(card)}` }), canUndo: true };
   const routine = card.routineRequest;
   if (routine) {
     const operation = routine.operation;
@@ -96,8 +190,8 @@ export function appliedChange(card: OptionCardData, name: string): { line: strin
   const skill = card.skillRequest;
   if (skill) {
     return {
-      line: t(SKILL_APPLIED_LINE[skill.action], { name, title: skill.name }),
-      canUndo: skill.action === "create" || Boolean(skill.previous),
+      line: t(skill.teammates ? "approval.applied.skill.teammates" : SKILL_APPLIED_LINE[skill.action], { name, title: skill.allBots ? `${skill.name} · ${t("skills.allBots.tag")}` : skill.name }),
+      canUndo: skill.action === "create" || skill.action === "enable" || skill.action === "disable" || Boolean(skill.previous),
     };
   }
   const profile = card.profileRequest;
@@ -131,14 +225,22 @@ export function appliedChange(card: OptionCardData, name: string): { line: strin
   return undefined;
 }
 
+/** What Details shows under an applied change: for a teammate skills batch, each teammate's change. */
+export function appliedDetails(card: OptionCardData, name: string): string {
+  if (activeLocale() !== "en" && card.waitRequest) return t("approval.applied.waitFollowUp", { name, followUp: card.waitRequest.followUp ?? "" });
+  return card.skillRequest?.teammates && card.skillRequest.preview ? card.skillRequest.preview : card.subtitle;
+}
+
 function AppliedChangeLine({
   card,
   name,
+  originalName,
   threadId,
   summary,
 }: {
   card: OptionCardData;
   name: string;
+  originalName?: string;
   threadId?: string;
   summary: { line: string; canUndo: boolean; cancels?: boolean };
 }) {
@@ -155,7 +257,7 @@ function AppliedChangeLine({
   const cancels = summary.cancels === true;
   const skill = card.skillRequest;
   const shared = skill?.shared ?? (sharedNow && sharedNow.requestId === card.requestId ? sharedNow.shared : undefined);
-  const canShare = Boolean(skill && !shared && !undone && threadId && card.requestId)
+  const canShare = Boolean(skill && !isSkillSwitchAction(skill.action) && !shared && !undone && threadId && card.requestId)
     && shareLearnedSkillsMode(config) === "ask";
   const share = () => {
     const requestId = card.requestId;
@@ -187,7 +289,7 @@ function AppliedChangeLine({
       .finally(() => setUndoing(false));
   };
   return (
-    <div className="w-full max-w-[840px] text-small text-ink-tertiary" data-applied-change={name}>
+    <div className="w-full max-w-[840px] text-[13px] text-ink-tertiary" data-applied-change={name}>
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 leading-5">
         {undone ? <Undo2 size={13} className="shrink-0 self-center" /> : <Check size={13} className="shrink-0 self-center text-success/80" />}
         <span className="min-w-0 break-words">
@@ -227,19 +329,19 @@ function AppliedChangeLine({
         </button>
       </div>
       {shared && !undone && skippedNames.length > 0 && (
-        <div className="mt-1 text-small text-ink-tertiary">{t("approval.applied.shareSkipped", { names: skippedNames.join(", ") })}</div>
+        <div className="mt-1 text-[13px] text-ink-tertiary">{t("approval.applied.shareSkipped", { names: skippedNames.join(", ") })}</div>
       )}
       {!error && !shared && !undone && skill?.shareError && (
-        <div className="mt-1 text-small text-warning">{t("approval.applied.shareFailed", { error: skill.shareError })}</div>
+        <div className="mt-1 text-[13px] text-warning">{t("approval.applied.shareFailed", { error: skill.shareError })}</div>
       )}
-      {error && <div role="alert" className="mt-1 text-small text-warning">{error}</div>}
+      {error && <div role="alert" className="mt-1 text-[13px] text-warning">{error}</div>}
       {open && (
         <pre
           tabIndex={0}
           aria-label={t("approval.aria.appliedDetails")}
-          className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-inset px-4 py-3 font-mono text-small leading-relaxed text-ink"
+          className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-inset px-4 py-3 font-mono text-[13px] leading-relaxed text-ink"
         >
-          {card.subtitle}
+          {appliedDetails(card, originalName ?? name)}
         </pre>
       )}
     </div>
@@ -247,7 +349,7 @@ function AppliedChangeLine({
 }
 
 export const APPROVAL_CODE_CHIP =
-  "inline-flex min-w-0 max-w-full items-baseline rounded-full bg-inset px-2 pb-px pt-[3px] font-mono text-small leading-5 text-ink";
+  "inline-flex min-w-0 max-w-full items-baseline rounded-full bg-inset px-2 pb-px pt-[3px] font-mono text-[13px] leading-5 text-ink";
 
 const TEXT_ACTION =
   "inline-flex h-6 items-center rounded-full px-2 hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";
@@ -293,7 +395,7 @@ function CompactApprovalRow({
     <div
       data-tour={waiting ? "approval" : undefined}
       data-approval-row={waiting ? "pending" : "settled"}
-      className={cn("w-full max-w-[840px] text-small", waiting ? "text-ink-secondary" : "text-ink-tertiary")}
+      className={cn("w-full max-w-[840px] text-[13px]", waiting ? "text-ink-secondary" : "text-ink-tertiary")}
     >
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 leading-5">
         {waiting
@@ -335,13 +437,20 @@ function CompactApprovalRow({
         <pre
           tabIndex={0}
           aria-label={t("approval.aria.details")}
-          className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-inset px-4 py-3 font-mono text-caption leading-relaxed text-ink"
+          className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-inset px-4 py-3 font-mono text-[12px] leading-relaxed text-ink"
         >
           {detail}
         </pre>
       )}
     </div>
   );
+}
+
+/** A guest on someone's My Cloud sees why the card waits: only that Cloud's owner may answer it. `guest` overrides the session. */
+export function CloudGuestApprovalNote({ guest, className }: { guest?: boolean; className?: string }) {
+  const known = false;
+  if (!(guest ?? known)) return null;
+  return <p data-cloud-guest-note className={cn("text-[13px] text-ink-secondary", className)}>{t("chat.cloudGuest.ownerApproves")}</p>;
 }
 
 export function ApprovalCard({
@@ -359,7 +468,7 @@ export function ApprovalCard({
   const applied = card.autoApplied === true && card.answered === "allow" && !card.held
     ? appliedChange(card, bot?.name ?? t("approval.someone"))
     : undefined;
-  if (applied) return <AppliedChangeLine card={card} name={bot?.name ?? t("approval.someone")} threadId={threadId} summary={applied} />;
+  if (applied) return <AppliedChangeLine card={card} name={bot?.name ?? t("approval.someone")} originalName={message.from?.name} threadId={threadId} summary={applied} />;
   const settled = card.answered;
   const expired = card.expired === true || staleRoutineCard(card);
   const via = card.answeredBy?.via;
@@ -379,6 +488,9 @@ export function ApprovalCard({
       ? skillAction === "update" ? "update_skill" : "stage_skill"
     : isProfileRequest
       ? "update_profile"
+    // An ACP permission request without a tool kind carries the qualified MCP tool name as its title: label the
+    // action with it instead of "use a tool".
+    : (!card.tool || card.tool === "tool") && (card.title ?? "").startsWith("mcp__") ? card.title
     : card.tool;
   const profileHeader = isProfileRequest && card.profileRequest
     ? card.profileRequest.targetBotId === card.profileRequest.botId
@@ -403,18 +515,16 @@ export function ApprovalCard({
   if (!isRoutineRequest && !isSkillRequest && !isProfileRequest && !titled && !card.modelRequest) {
     const waiting = !settled && !expired;
     const ask = yourComputerAsk(card, bot?.name ?? t("approval.someone"));
-    const mcpHint = card.mcpToolHint;
-    const actionName = mcpHint ? `${mcpHint.title} (${mcpHint.label})` : toolLabel(displayTool);
     const header = ask ? ask.line : outbound
       ? waiting ? outbound.headline : outbound.headline.replace(/\s*[?？]$/, "")
       : bot
-        ? t("approval.card.namedWantsTo", { name: bot.name, action: actionName })
-        : t("approval.card.wantsTo", { action: actionName });
+        ? t("approval.card.namedWantsTo", { name: bot.name, action: toolLabel(displayTool) })
+        : t("approval.card.wantsTo", { action: toolLabel(displayTool) });
     const row = (
       <CompactApprovalRow
         header={header}
         summary={outbound?.summary || undefined}
-        detail={ask?.detail ?? card.subtitle}
+        detail={ask?.detail ?? approvalDetailText(card)}
         showDetailInline={!outbound}
         outcome={outcome}
         allowed={settled === "allow" && !expired}
@@ -424,7 +534,7 @@ export function ApprovalCard({
         answeredBelow={Boolean(card.requestId && card.tool && !card.dismissed)}
       />
     );
-    return waiting && card.requestId && card.tool ? <div className="flex w-full flex-col gap-1">{row}<CardHint id="spot.approval" /></div> : row;
+    return waiting && card.requestId && card.tool ? <div className="flex w-full flex-col gap-1">{row}<CloudGuestApprovalNote /><CardHint id="spot.approval" /></div> : row;
   }
 
   return (
@@ -436,7 +546,7 @@ export function ApprovalCard({
       )}
     >
       <div className="flex items-baseline justify-between gap-3">
-        <div className="text-body font-semibold text-ink">
+        <div className="text-[15px] font-semibold text-ink">
           {titled ? card.title : outbound ? outbound.headline : profileHeader ?? (
             <>
               {bot
@@ -445,9 +555,9 @@ export function ApprovalCard({
             </>
           )}
         </div>
-        {displayTool && !titled && !outbound && <span className="shrink-0 font-mono text-micro text-ink-secondary">{displayTool}</span>}
+        {displayTool && !titled && !outbound && <span className="shrink-0 font-mono text-[11px] text-ink-secondary">{displayTool}</span>}
       </div>
-      {outbound?.summary && <div className="mt-0.5 text-small text-ink-secondary">{outbound.summary}</div>}
+      {outbound?.summary && <div className="mt-0.5 text-[13px] text-ink-secondary">{outbound.summary}</div>}
 
       <pre
         tabIndex={0}
@@ -460,20 +570,20 @@ export function ApprovalCard({
                 ? t("approval.aria.profileChange")
                 : t("approval.aria.details")
         }
-        className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-inset px-3 py-2 font-mono text-small leading-relaxed text-ink"
+        className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-inset px-3 py-2 font-mono text-[13px] leading-relaxed text-ink"
       >
-        {card.subtitle}
+        {approvalDetailText(card)}
       </pre>
 
       {card.skillRequest && <SkillRequestPreview request={card.skillRequest} />}
 
       {heldNote && (
-        <div className="mt-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-small text-warning">
+        <div className="mt-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[13px] text-warning">
           {heldNote}
         </div>
       )}
 
-      <div className="mt-3 flex items-center gap-1.5 text-small text-ink-secondary">
+      <div className="mt-3 flex items-center gap-1.5 text-[13px] text-ink-secondary">
         {outcome ? (
           <>
             {settled === "allow" && !expired ? <Check size={14} className="text-success" /> : <X size={14} />} {outcome}
@@ -488,6 +598,7 @@ export function ApprovalCard({
           </>
         )}
       </div>
+      {!outcome && <CloudGuestApprovalNote className="mt-2" />}
     </div>
   );
 }

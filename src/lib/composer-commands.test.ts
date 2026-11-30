@@ -1,12 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { activeLocale, loadLocale, setLocale, t } from "./i18n";
 import {
   composerSlashTrigger,
   goalTextFromComposer,
   replaceComposerSlashTrigger,
   skillSlashCommands,
   slashCommandMatches,
-  type ComposerSlashCommandId,
-} from "./composer-commands";
+  threadCommandFromComposer,
+  type ComposerSlashCommandId, builtInCommandText } from "./composer-commands";
 import { enabledSlashSkills } from "./use-slash-skills";
 
 describe("composer slash commands", () => {
@@ -33,6 +34,28 @@ describe("composer slash commands", () => {
     expect(composerSlashTrigger("```\nx\n```\n/st", 13)).toEqual({ query: "st", start: 10, end: 13 });
   });
 
+  describe("localized search", () => {
+    let previousLocale: string;
+    beforeEach(() => { previousLocale = activeLocale(); });
+    afterEach(() => { setLocale(previousLocale); });
+
+    it.each([["zh", "让这"], ["zh-tw", "讓這"]])("finds the translated goal description for %s without translating the command", async (locale, query) => {
+      expect(await loadLocale(locale)).toBe(locale);
+      const text = `/${query}`;
+      const trigger = composerSlashTrigger(text, text.length);
+      expect(trigger).toEqual({ query, start: 0, end: text.length });
+      expect(slashCommandMatches({ kind: "command", id: "goal", label: "/goal", description: t("composer.command.goalBotDesc") }, trigger!.query)).toBe(true);
+      expect(goalTextFromComposer(text)).toBeNull();
+      expect(skillSlashCommands([{ name: query, description: "Not an executable skill name" }])).toEqual([]);
+    });
+
+    it("keeps localized queries out of URLs and code", () => {
+      expect(composerSlashTrigger("https://host/让这", 15)).toBeNull();
+      expect(composerSlashTrigger("```\n/讓這", 7)).toBeNull();
+      expect(composerSlashTrigger("`a /让这`", 6)).toBeNull();
+    });
+  });
+
   it("replaces the active token without losing text after the caret", () => {
     expect(
       replaceComposerSlashTrigger("/go later", { query: "go", start: 0, end: 3 }, ""),
@@ -49,6 +72,15 @@ describe("composer slash commands", () => {
     );
     expect(goalTextFromComposer("/goalie says hello")).toBeNull();
     expect(goalTextFromComposer("discuss /goal later")).toBeNull();
+  });
+
+  it("reads a whole /archive or /delete as a command on the conversation", () => {
+    expect(threadCommandFromComposer("/archive")).toBe("archive");
+    expect(threadCommandFromComposer("/ARCHIVE  ")).toBe("archive");
+    expect(threadCommandFromComposer("/delete")).toBe("delete");
+    expect(threadCommandFromComposer("/archive this")).toBeNull();
+    expect(threadCommandFromComposer("please /delete")).toBeNull();
+    expect(threadCommandFromComposer("/deleted")).toBeNull();
   });
 
   it("offers setup as a slash command id and keeps the typed token", () => {
@@ -92,5 +124,16 @@ describe("composer slash commands", () => {
       { name: "bare", description: "" },
     ]);
     expect(enabledSlashSkills(null)).toEqual([]);
+  });
+});
+
+describe("burst", () => {
+  it("leaves /burst in the composer for the person to finish, and /goal only flips the mode", () => {
+    expect(builtInCommandText("burst")).toBe("/burst ");
+    expect(builtInCommandText("learn")).toBe("/learn ");
+    expect(builtInCommandText("setup")).toBe("/setup ");
+    expect(builtInCommandText("archive")).toBe("/archive ");
+    expect(builtInCommandText("delete")).toBe("/delete ");
+    expect(builtInCommandText("goal")).toBe("");
   });
 });

@@ -1,12 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { api, useStore, type ConfigStatus } from "@/state/store";
+import { api, type ConfigStatus } from "@/state/store";
 import { t } from "@/lib/i18n";
+import { avatarMarks } from "@/lib/avatar-marks";
+import { saveTeamProfile } from "@/lib/own-profile";
 import { IMAGE_MAX_BYTES, imageAttachmentFromFile, isImageFile } from "@/lib/composer-attachments";
 import type { LocaleKey } from "@/locales";
-import { botAvatarUrlFromStoredPath } from "../../shared/bot-avatar-runtime";
+import { botAvatarUrlFromStoredPath } from "../../shared/bot-avatar";
 import { AboutMeSettings } from "./AboutMeSettings";
+import { EveryBotRules } from "./EveryBotRules";
+import { SETTINGS_INPUT, SettingsField } from "./SettingsPrimitives";
 import { profileInitials } from "./SidebarProfileMenu";
 import { User } from "lucide-react";
+import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { serverFetch } from "@/lib/relay-server";
 
 const PHOTO_MIN_SIDE = 64;
 const PHOTO_MAX_SIDE = 8192;
@@ -60,8 +66,8 @@ function croppedPhoto(file: File, zoom: number): Promise<File> {
 }
 
 /** The person's own picture beside their name in the sidebar. Kept in the app's attachment store; "" removes it. */
-function ProfilePhoto() {
-  const { state, dispatch } = useStore();
+function ProfilePhoto({ initials }: { initials: string }) {
+  const state = useStoreSelector((s) => ({ config: s.config }), sameFields), dispatch = useStoreDispatch();
   const avatarUrl = state.config?.profile?.avatarUrl ?? "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,8 +82,11 @@ function ProfilePhoto() {
   useEffect(() => () => {
     if (draftRef.current) URL.revokeObjectURL(draftRef.current.previewUrl);
   }, []);
+  const team = Boolean(state.config?.team);
   const store = async (next: string) => {
-    const profile = (await api<ConfigStatus>("/api/config", { method: "PUT", body: JSON.stringify({ profile: { avatarUrl: next } }) })).profile;
+    const profile = team
+      ? await saveTeamProfile({ avatarUrl: next })
+      : (await api<ConfigStatus>("/api/config", { method: "PUT", body: JSON.stringify({ profile: { avatarUrl: next } }) })).profile;
     dispatch({ type: "profileSaved", profile: { avatarUrl: profile?.avatarUrl } });
   };
   const pick = (file: File | undefined) => {
@@ -119,57 +128,54 @@ function ProfilePhoto() {
                 <img src={draft.previewUrl} alt="" className="size-full object-cover" style={{ transform: `scale(${draft.zoom})` }} />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-caption font-medium text-ink">{t("settings.profile.avatar.cropTitle")}</div>
-                <div className="text-micro text-ink-secondary">{draft.width} × {draft.height}px</div>
-                <label className="mt-1 block text-micro text-ink-secondary">{t("settings.profile.avatar.zoom")}
+                <div className="text-[12px] font-medium text-ink">{t("settings.profile.avatar.cropTitle")}</div>
+                <div className="text-[11px] text-ink-secondary">{draft.width} × {draft.height}px</div>
+                <label className="mt-1 block text-[11px] text-ink-secondary">{t("settings.profile.avatar.zoom")}
                   <input aria-label={t("settings.profile.avatar.zoom")} type="range" min="1" max="2.5" step="0.05" value={draft.zoom} onChange={(event) => replaceDraft({ ...draft, zoom: Number(event.target.value) })} className="ml-2 w-28 align-middle accent-accent" />
                 </label>
               </div>
-              <button type="button" className="rounded-md px-2 py-1 text-caption text-ink-secondary hover:bg-control" onClick={() => replaceDraft(null)}>{t("settings.profile.avatar.cancel")}</button>
-              <button type="button" className="rounded-md bg-control px-2 py-1 text-caption text-ink hover:bg-raised-hover" disabled={busy} onClick={() => save(draft)}>{t("settings.profile.avatar.save")}</button>
+              <button type="button" className="rounded-md px-2 py-1 text-[12px] text-ink-secondary hover:bg-control" onClick={() => replaceDraft(null)}>{t("settings.profile.avatar.cancel")}</button>
+              <button type="button" className="rounded-md bg-control px-2 py-1 text-[12px] text-ink hover:bg-raised-hover" disabled={busy} onClick={() => save(draft)}>{t("settings.profile.avatar.save")}</button>
             </div>
           </div>
-        ) : avatarUrl ? <img src={avatarUrl} alt="" className="size-12 rounded-full object-cover" /> : <div className="size-12 rounded-full bg-raised" />}
-        <label className="cursor-pointer rounded-lg bg-control px-3 py-2 text-caption text-ink hover:bg-raised-hover">
-          {busy ? t("settings.profile.avatar.uploading") : t("settings.profile.avatar.choose")}
+        ) : avatarUrl ? <img {...avatarMarks("person", "picture")} src={avatarUrl} alt="" className="size-10 rounded-full object-cover" />
+          : <span {...avatarMarks("person", "initials")} aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-ink/[0.08] text-[14px] font-medium leading-[18px] text-ink-secondary">{initials}</span>}
+        <label className="ui-button ui-button-md cursor-pointer rounded-full">
+          {busy ? t("settings.profile.avatar.uploading") : t(avatarUrl ? "settings.profile.avatar.change" : "settings.profile.avatar.choose")}
           <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" className="sr-only" disabled={busy} onChange={(event) => {
             const file = event.target.files?.[0];
             event.currentTarget.value = "";
             pick(file);
           }} />
         </label>
-        {avatarUrl && !draft && <button type="button" className="text-caption text-ink-secondary underline" onClick={remove}>{t("settings.profile.avatar.remove")}</button>}
+        {avatarUrl && !draft && <button type="button" data-danger="" className="settings-quiet cursor-pointer" onClick={remove}>{t("settings.profile.avatar.remove")}</button>}
       </div>
-      {error && <div role="alert" className="text-caption text-danger">{error}</div>}
+      {error && <div role="alert" className="text-[12px] text-danger">{error}</div>}
     </>
   );
 }
 
 export function ProfileFields() {
-  const { state, dispatch } = useStore();
+  const state = useStoreSelector((s) => ({ config: s.config }), sameFields), dispatch = useStoreDispatch();
   const [name, setName] = useState(state.config?.profile?.name ?? "");
   const [email, setEmail] = useState(state.config?.profile?.email ?? "");
-  const draftRef = useRef({ name, email });
-  draftRef.current = { name, email };
-  const savedRef = useRef({
-    name: (state.config?.profile?.name ?? "").trim(),
-    email: (state.config?.profile?.email ?? "").trim().toLowerCase(),
-  });
   useEffect(() => {
-    const nextName = state.config?.profile?.name ?? "";
-    const nextEmail = state.config?.profile?.email ?? "";
-    setName(nextName);
-    setEmail(nextEmail);
-    savedRef.current = { name: nextName.trim(), email: nextEmail.trim().toLowerCase() };
+    setName(state.config?.profile?.name ?? "");
+    setEmail(state.config?.profile?.email ?? "");
   }, [state.config?.profile?.name, state.config?.profile?.email]);
-  const persist = (force: boolean) => {
-    const next = { name: draftRef.current.name.trim(), email: draftRef.current.email.trim().toLowerCase() };
-    if (!force && next.name === savedRef.current.name && next.email === savedRef.current.email) return;
-    savedRef.current = next;
-    void fetch("/api/config", {
+
+  const team = Boolean(state.config?.team);
+  const save = () => {
+    if (team) {
+      void saveTeamProfile({ name: name.trim() })
+        .then((profile) => dispatch({ type: "profileSaved", profile: { name: profile.name, email: profile.email } }))
+        .catch(() => {});
+      return;
+    }
+    void serverFetch("/api/config", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ profile: next }),
+      body: JSON.stringify({ profile: { name: name.trim(), email: email.trim().toLowerCase() } }),
     })
       .then((r) => { if (!r.ok) throw new Error("Profile save failed"); return r.json(); })
       .then((config: ConfigStatus) => {
@@ -177,26 +183,27 @@ export function ProfileFields() {
       })
       .catch(() => {});
   };
-  useEffect(() => () => persist(false), []);
-  const save = () => persist(true);
 
-  const inputClass =
-    "w-full rounded-lg border border-hairline/40 bg-inset px-3 py-2 text-body-sm text-ink placeholder:text-ink-secondary focus:outline-none";
   return (
-    <div className="flex flex-col gap-3">
-      <ProfilePhoto />
-      <input aria-label={t("settings.profile.name")} value={name} onChange={(e) => setName(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") save(); }} placeholder={t("settings.profile.name")} className={inputClass} />
-      <input
-        type="email"
-        aria-label={t("phone.signIn.email")}
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => { if (e.key === "Enter") save(); }}
-        placeholder="you@example.com"
-        className={inputClass}
-      />
+    <div className="flex flex-col gap-4">
+      <ProfilePhoto initials={profileInitials({ name, email })} />
+      <SettingsField label={t("settings.profile.name")}>
+        <input id="profile-name" aria-label={t("settings.profile.name")} value={name} onChange={(e) => setName(e.target.value)} onBlur={save} placeholder={t("settings.profile.name")} className={SETTINGS_INPUT} />
+      </SettingsField>
+      <SettingsField label={t("phone.signIn.email")}>
+        <input
+          type="email"
+          aria-label={t("phone.signIn.email")}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          onBlur={team ? undefined : save}
+          readOnly={team}
+          placeholder={t("common.emailPlaceholder")}
+          className={SETTINGS_INPUT}
+        />
+      </SettingsField>
       <AboutMeSettings />
+      <EveryBotRules />
     </div>
   );
 }
@@ -206,7 +213,7 @@ function ProfileAvatar({ profile }: { profile?: { name?: string; email?: string;
   const initials = profileInitials(profile);
   const photo = profile?.avatarUrl && failed !== profile.avatarUrl ? profile.avatarUrl : null;
   return (
-    <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink/[0.06] text-body font-medium text-ink-secondary">
+    <span {...avatarMarks("person", photo ? "picture" : "initials")} className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink/[0.06] text-[15px] font-medium text-ink-secondary">
       {photo ? <img src={photo} alt="" onError={() => setFailed(photo)} className="size-full object-cover" />
         : initials !== "?" ? initials : <User size={20} aria-hidden="true" />}
     </span>
@@ -214,7 +221,7 @@ function ProfileAvatar({ profile }: { profile?: { name?: string; email?: string;
 }
 
 export function ProfileSummaryRow() {
-  const { state } = useStore();
+  const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
   const [editing, setEditing] = useState(false);
   const profile = state.config?.profile;
   const name = profile?.name?.trim() ?? "";
@@ -230,9 +237,12 @@ export function ProfileSummaryRow() {
         <ProfileAvatar profile={profile} />
         <div className="min-w-0 flex-1">
           {name || email ? <>
-            <div className="truncate text-body-sm leading-5 text-ink">{name || email}</div>
-            {name && email && <div className="truncate text-small leading-[18px] text-ink-secondary">{email}</div>}
-          </> : <div className="truncate text-body-sm leading-5 text-ink-secondary">{t("settings.simple.account.noName")}</div>}
+            <div className="truncate text-[14px] leading-5 text-ink">{name || email}</div>
+            {name && email && <div className="truncate text-[13px] leading-[18px] text-ink-secondary">{email}</div>}
+          </> : <>
+            <div className="truncate text-[14px] leading-5 text-ink">{t("settings.simple.account.yourName")}</div>
+            <div className="truncate text-[13px] leading-[18px] text-ink-secondary">{t("settings.simple.account.noNameHint")}</div>
+          </>}
         </div>
         <button type="button" aria-expanded={editing} aria-controls={fieldsId} className="ui-button shrink-0" onClick={() => setEditing(!editing)}>
           {editing ? t("common.done") : t(name || email ? "settings.simple.account.edit" : "settings.simple.account.add")}

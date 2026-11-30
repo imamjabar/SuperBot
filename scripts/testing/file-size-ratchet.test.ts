@@ -30,26 +30,28 @@ const LINES: Record<string, number> = {
   "server/config.ts": 1277,
   "src/components/ChatView.tsx": 1307,
   "server/routine-requests.ts": 1484,
-  "src/components/GroupView.tsx": 1221,
   "src/components/LocalComputerSection.tsx": 1477,
   "src/components/CursorAvatar.tsx": 1324,
   "server/skills.ts": 1385,
-  "server/composio.ts": 1091,
   "server/vps-computer.ts": 1369,
   "scripts/mcp-server.ts": 1414,
   "server/boat.ts": 1258,
-  "server/drivers/pi.ts": 1036,
+  "server/plan-usage.ts": 1022,
   "server/container-computer.ts": 1382,
   "src/components/ModelPicker.tsx": 1046,
   "src/components/PhoneSetupFlow.tsx": 1146,
   "server/cli.ts": 1080,
   "src/components/AttachmentPreview.tsx": 1037,
+  "server/drivers/pi.ts": 1036,
   "server/drivers/openai-chat.ts": 1033,
+  "server/meetings/meetbot.ts": 1047,
   "shared/wire.ts": 1006,
+  "packages/phone-protocol/src/wire.ts": 1006,
+  "electron/data-dir-lease.node-test.mjs": 846, // the data-folder lease's own tests: many platform cases (Windows probes in data-dir-lease-windows.node-test.mjs)
 };
 
 function sourceFiles(): string[] {
-  const out = execFileSync("git", ["ls-files", "server", "shared", "src", "scripts", "evals", "electron", "companion"], { cwd: ROOT, encoding: "utf8" });
+  const out = execFileSync("git", ["ls-files", "server", "shared", "packages", "src", "scripts", "evals", "electron", "companion"], { cwd: ROOT, encoding: "utf8" });
   return out.split("\n").filter((file) => /\.(ts|tsx|mjs|cjs)$/.test(file))
     .filter((file) => !file.includes(".test.") && !file.includes("/testing/") && !file.includes("goldens") && !file.startsWith("electron/vendor/"))
     .filter((file) => existsSync(new URL(file, ROOT)));

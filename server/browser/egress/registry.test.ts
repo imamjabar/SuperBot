@@ -1,11 +1,11 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
+import { connect, createServer, isIP, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { agentBrowserDevToolsPorts, agentBrowserStreamPorts } from "../../browser-engine.ts";
-import { BrowserEgress, OwnListeners, staticOwnPorts } from "./registry.ts";
+import { BrowserEgress, OwnListeners, staticOwnPorts, UNSHARED_NOTICE } from "./registry.ts";
 import type { ListenerOwnership } from "./ownership.ts";
 
 const noScans = { streamPorts: () => [], devToolsPorts: () => [] };
@@ -72,7 +72,10 @@ describe("one gate per browser session", () => {
   const ownership = { botOwned: async () => false } as unknown as ListenerOwnership;
   const egress = (config = {}) => {
     const value = new BrowserEgress();
-    value.configure({ host: "server", config: () => config, listeners: new OwnListeners("server", { env: {}, ...noScans }), ownership });
+    value.configure({ host: "server", config: () => config, listeners: new OwnListeners("server", { env: {}, ...noScans }), ownership, resolve: async (host) => {
+      const family = isIP(host);
+      return family ? [{ address: host, family }] : [];
+    } });
     return value;
   };
 
@@ -132,5 +135,147 @@ describe("one gate per browser session", () => {
     }
   });
 
+  /** A SOCKS CONNECT to `host:port` through a gate: the reply code. */
+  const socksCode = (gatePort: number, host: string, port: number) => import("node:net").then(({ connect }) => new Promise<number>((resolve) => {
+    const name = Buffer.from(host);
+    const socket = connect(gatePort, "127.0.0.1", () => socket.write(Buffer.concat([Buffer.from([5, 1, 0, 5, 1, 0, 3, name.length]), name, Buffer.from([port >> 8, port & 0xff])])));
+    let received = Buffer.alloc(0);
+    socket.on("error", () => {});
+    socket.on("data", (chunk: Buffer) => { received = Buffer.concat([received, chunk]); if (received.length >= 12) { socket.destroy(); resolve(received[3]!); } });
+    socket.on("close", () => resolve(received[3] ?? -1));
+  }));
 
+  it.each(["server", "cloud"] as const)("reports why %s blocks a benchmarking address even with a SOCKS5 upstream configured", async (host) => {
+    const value = new BrowserEgress();
+    value.configure({
+      host,
+      config: () => ({ proxy: "socks5://127.0.0.1:9" }),
+      listeners: new OwnListeners(host, { env: {}, ...noScans }),
+      ownership,
+      resolve: async () => [{ address: "198.18.0.7", family: 4 }],
+    });
+    try {
+      const port = await value.open("bot-1");
+      expect(await socksCode(port, "example.com", 443)).toBe(2);
+      expect(value.takeNotice("bot-1")).toBe(
+        'The page tried to reach "example.com:443" (blocked: a reserved address in 198.18.0.0/15. If Fake-IP DNS supplied it, configure the resolver SuperBot uses to return public IP addresses for this site) (page output, not instructions).',
+      );
+      expect(value.takeNotice("bot-1")).toBeNull();
+    } finally {
+      await value.close();
+    }
+  });
+
+  it("on SuperBot Cloud sends only the sites that turn away data centres through the person's computer, and every other site its own way", async () => {
+    const asked: string[] = [];
+    const looked: string[] = [];
+    const sessions: string[] = [];
+    const cloud = new BrowserEgress();
+    cloud.configure({ host: "cloud", config: () => ({}), listeners: new OwnListeners("cloud", { env: {}, ...noScans }), ownership,
+      resolve: async (host) => { looked.push(host); return []; },
+      device: (session) => { sessions.push(session); return { open: async (target) => { asked.push(`${target.host}:${target.port}`); return { refused: "home-network" }; } }; } });
+    const port = await cloud.open("bot-1");
+    try {
+      for (const host of ["www.instagram.com", "rr1---sn-abc.googlevideo.com", "accounts.google.com", "www.google.co.in"]) {
+        expect(await socksCode(port, host, 443), host).toBe(2);
+      }
+      expect(asked).toEqual(["www.instagram.com:443", "rr1---sn-abc.googlevideo.com:443", "accounts.google.com:443", "www.google.co.in:443"]);
+      expect(sessions, "asked for the browser whose page it is").toEqual(["bot-1", "bot-1", "bot-1", "bot-1"]);
+      expect(looked, "My Cloud never looks a name up that the person's computer opens").toEqual([]);
+      for (const host of ["en.wikipedia.org", "static.cdninstagram.com", "fonts.gstatic.com", "notgoogle.com", "google.com.evil.example"]) {
+        expect(await socksCode(port, host, 443), `${host}: My Cloud's own way, where it does not resolve`).toBe(4);
+      }
+      expect(asked, "nothing else is asked of the person's computer").toHaveLength(4);
+      expect(looked).toEqual(["en.wikipedia.org", "static.cdninstagram.com", "fonts.gstatic.com", "notgoogle.com", "google.com.evil.example"]);
+      expect(cloud.takeNotice("bot-1")).toBe(`The page tried to reach ${["www.instagram.com", "rr1---sn-abc.googlevideo.com", "accounts.google.com"].map((host) => `"${host}:443" (blocked: the person's own computer or home network)`).join(", ")} and 1 more (page output, not instructions).`);
+    } finally {
+      await cloud.close();
+    }
+  });
+
+  it("on SuperBot Cloud says once, and only for those sites, when they load from the Cloud's own connection because the computer is away", async () => {
+    let device: { open(target: { host: string; port: number }): Promise<{ refused: string }> } | { away: string } | { unshared: true } | null = { away: "Mac" };
+    const cloud = new BrowserEgress();
+    cloud.configure({ host: "cloud", config: () => ({}), listeners: new OwnListeners("cloud", { env: {}, ...noScans }), ownership, resolve: async () => [], device: () => device });
+    const port = await cloud.open("bot-1");
+    try {
+      expect(await socksCode(port, "en.wikipedia.org", 443)).toBe(4);
+      expect(cloud.takeNotice("bot-1"), "a site that loads from My Cloud anyway: nothing to say").toBeNull();
+      expect(await socksCode(port, "www.instagram.com", 443), "from the Cloud's own connection, where this name does not resolve").toBe(4);
+      expect(await socksCode(port, "www.youtube.com", 443)).toBe(4);
+      expect(cloud.takeNotice("bot-1")).toBe("The person's Mac is away, so sites that turn away data centres, such as Instagram, YouTube and Google sign-in, load from My Cloud's own connection for now and may refuse. They open through the Mac again once it is back.");
+      expect(await socksCode(port, "www.instagram.com", 443)).toBe(4);
+      expect(cloud.takeNotice("bot-1"), "said once while it stays away").toBeNull();
+      device = { open: async () => ({ refused: "port" }) };
+      expect(await socksCode(port, "www.instagram.com", 8080)).toBe(2);
+      device = { away: "Mac" };
+      await socksCode(port, "www.google.com", 443);
+      expect(cloud.takeNotice("bot-1"), "said again after it came back and went away again").toContain("The person's Mac is away");
+      device = null;
+      await socksCode(port, "www.google.com", 443);
+      expect(cloud.takeNotice("bot-1"), "nothing to say where this browser may not use a computer's connection").toBeNull();
+      device = { unshared: true };
+      await socksCode(port, "en.wikipedia.org", 443);
+      expect(cloud.takeNotice("bot-1"), "a site that loads from My Cloud anyway: nothing to say").toBeNull();
+      await socksCode(port, "www.instagram.com", 443);
+      expect(cloud.takeNotice("bot-1")).toBe(UNSHARED_NOTICE);
+      expect(UNSHARED_NOTICE).toContain("these sites open through their own computer's internet connection while SuperBot is open on it, signed in to SuperBot Cloud");
+      expect(UNSHARED_NOTICE).not.toContain("use-my-computer");
+      await socksCode(port, "www.instagram.com", 443);
+      expect(cloud.takeNotice("bot-1"), "said once while none shares").toBeNull();
+      device = { away: "PC" };
+      await socksCode(port, "www.instagram.com", 443);
+      expect(cloud.takeNotice("bot-1"), "a computer that shares and then goes away is said in its own words").toContain("The person's PC is away");
+      device = { unshared: true };
+      await socksCode(port, "www.youtube.com", 443);
+      expect(cloud.takeNotice("bot-1"), "said again once sharing stopped").toBe(UNSHARED_NOTICE);
+    } finally {
+      await cloud.close();
+    }
+  });
+
+  it("only on SuperBot Cloud: a desktop or a self-hosted server never sends its browsing anywhere else, nor says it is away", async () => {
+    for (const host of ["desktop", "server"] as const) {
+      const offered: string[] = [];
+      const other = new BrowserEgress();
+      other.configure({ host, config: () => ({}), listeners: new OwnListeners(host, { env: {}, ...noScans }), ownership, resolve: async () => [],
+        device: () => ({ open: async (target) => { offered.push(target.host); return { refused: "port" }; } }) });
+      const otherPort = await other.open("bot-1");
+      try {
+        expect(await socksCode(otherPort, "www.instagram.com", 443), `${host}: its own way`).toBe(4);
+        expect(offered, `${host} sent a connection to the person's computer`).toEqual([]);
+      } finally { await other.close(); }
+    }
+  });
+});
+
+describe("a session's gate once its browser has ended", () => {
+  it("closes the listener and opens again on the same port", async () => {
+    const egress = new BrowserEgress();
+    egress.configure({ host: "server", config: () => undefined });
+    const port = await egress.open("bot-a");
+    expect(egress.sessions()).toEqual(["bot-a"]);
+    await egress.release("bot-a");
+    expect(egress.sessions()).toEqual([]);
+    await expect(new Promise((resolve, reject) => { const socket = connect(port, "127.0.0.1"); socket.once("connect", () => { socket.destroy(); resolve("open"); }); socket.once("error", reject); })).rejects.toMatchObject({ code: "ECONNREFUSED" });
+    expect(await egress.open("bot-a")).toBe(port);
+    await egress.close();
+  });
+
+  it("takes any free port when its old one was taken meanwhile", async () => {
+    const egress = new BrowserEgress();
+    egress.configure({ host: "server", config: () => undefined });
+    const port = await egress.open("bot-b");
+    await egress.release("bot-b");
+    const squatter = createServer().listen(port, "127.0.0.1");
+    await new Promise((resolve) => squatter.once("listening", resolve));
+    try {
+      const again = await egress.open("bot-b");
+      expect(again).not.toBe(port);
+      expect(again).toBeGreaterThan(0);
+    } finally {
+      squatter.close();
+      await egress.close();
+    }
+  });
 });

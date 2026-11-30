@@ -16,6 +16,8 @@ function browserSources(): UsageSources {
     request: (path) => api(path, { background: true }),
     connectedApps: () => preloadConnectedApps(false, true),
     companion: local ? companion : null,
+    cloudAccount: null,
+    cloudPlan: null,
     platform: navigator.userAgent.includes("Electron") ? "desktop" : "browser",
     remoteClient,
   };

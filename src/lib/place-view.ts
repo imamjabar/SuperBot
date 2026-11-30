@@ -1,19 +1,31 @@
+import { useEffect, useState } from "react";
+import type { CloudAccountState } from "../../electron/cloud-account.mjs";
 import { activeLocale, t } from "@/lib/i18n";
+import { cloudPlanView } from "@/lib/cloud-plan";
 import { engineSignedOut } from "@/lib/failed-turn";
 import { browserAvailable, builtInBrowserEnabled, type FeatureFlagConfig } from "@/lib/feature-flags";
 import { writeComputerPanelView } from "@/lib/computer-panel-view";
 import { useAdvancedMode } from "@/lib/interface-mode";
+import { pageOnRemoteServer } from "@/lib/local-computer";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { openBotSettings } from "@/components/bot-panel/panel-link";
 import { openKeySettings } from "@/components/keys/key-focus";
 import type { Action, Bot, ConfigStatus, InstanceInfo } from "@/state/store";
 import type { LocaleKey } from "@/locales";
 import {
-  placeRowView, placeView, type Place, type PlaceActionId, type PlaceFacts, type PlaceRow, type PlaceTranslate, type PlaceView, type ServerKind,
+  cloudLimitFromBody, cloudRefusal, placeRowView, placeView, type Place, type PlaceActionId, type PlaceFacts, type PlaceRow, type PlaceTranslate, type PlaceView,
+  type ServerKind,
 } from "../../shared/place-view";
 import { canUseMcpServer } from "../../shared/tool-scope";
 
 export const placeTranslate: PlaceTranslate = (key, params) => t(key as LocaleKey, params);
+
+/** A cloud desktop's failed start, read from the server's error: its words, its status and the Admin's limit. */
+export function panelCloudRefusal(error: unknown, message: string, included: boolean): NonNullable<PlaceFacts["refusal"]> {
+  const { status, body } = Object(error) as { status?: unknown; body?: { cloudLimit?: unknown } };
+  const limit = cloudLimitFromBody(body?.cloudLimit);
+  return cloudRefusal({ message, status: Number(status ?? 0) || undefined, ...(limit ? { limit } : {}) }, included);
+}
 
 export interface PlaceSeat {
   server: ServerKind;
@@ -22,7 +34,10 @@ export interface PlaceSeat {
   mode: "simple" | "advanced";
 }
 
-export function serverKind(platform: DesktopCapabilities["host"]["platform"]): ServerKind {
+export function serverKind(config: Pick<ConfigStatus, "cloudHome"> | null | undefined, capabilities: DesktopCapabilities): ServerKind {
+  if (config?.cloudHome) return "my-cloud";
+  if (pageOnRemoteServer(capabilities)) return "remote";
+  const { platform } = capabilities.host;
   return platform === "darwin" ? "mac" : platform === "win32" ? "pc" : "linux";
 }
 
@@ -54,7 +69,7 @@ export function placeFacts(input: {
     server: seat.server,
     bot: bot.name,
     plan: seat.plan,
-    boat: config?.box?.configured ? "own-key" : "none",
+    boat: config?.box?.configured ? (config.box.included ? "included" : "own-key") : "none",
     backend: bot.cloudBackend === "vps" ? "vps" : "box",
     engine: engineFacts(instance, bot.modelSelection.model),
     toolsAllowComputer: canUseMcpServer(bot.toolScope, "computer"),
@@ -86,11 +101,24 @@ export function placeHasIssue(view: PlaceView): boolean {
     || view.state === "cc-unavailable";
 }
 
+export function useCloudPlanPaid(): boolean {
+  const bridge = typeof window === "undefined" || window.ogb?.remoteClient?.active ? undefined : window.ogb?.cloudAccount;
+  const [account, setAccount] = useState<CloudAccountState | null>(null);
+  useEffect(() => {
+    if (!bridge) return;
+    let active = true, updated = false;
+    const unsubscribe = bridge.onState((next) => { updated = true; if (active) setAccount(next); });
+    void bridge.state().then((next) => { if (active && !updated) setAccount(next); }).catch(() => {});
+    return () => { active = false; unsubscribe(); };
+  }, [bridge]);
+  return Boolean(bridge) && cloudPlanView(account).kind === "paid";
+}
 
-export function usePlaceSeat(platform: DesktopCapabilities["host"]["platform"]): PlaceSeat {
+export function usePlaceSeat(config: Pick<ConfigStatus, "cloudHome"> | null | undefined, capabilities: DesktopCapabilities): PlaceSeat {
+  const plan = useCloudPlanPaid();
   const ownerOrAdmin = useOwnerOrAdmin();
   const advanced = useAdvancedMode();
-  return { server: serverKind(platform), plan: false, role: ownerOrAdmin === false ? "user" : "admin", mode: advanced ? "advanced" : "simple" };
+  return { server: serverKind(config, capabilities), plan, role: ownerOrAdmin === false ? "user" : "admin", mode: advanced ? "advanced" : "simple" };
 }
 
 export function openPlaceAction(
@@ -98,7 +126,7 @@ export function openPlaceAction(
   target: { botId: string; threadId?: string; place?: Place },
   dispatch: (action: Action) => void,
 ): boolean {
-  const appSettings = (section: "engines" | "computer") =>
+  const appSettings = (section: "engines" | "computer" | "cloudAccount") =>
     dispatch({ type: "toggleAppSettings", open: true, section });
   switch (id) {
     case "choose-model": openBotSettings(dispatch, "model", { botId: target.botId }); return true;
@@ -112,6 +140,19 @@ export function openPlaceAction(
       appSettings("computer");
       return true;
     case "open-team-map": dispatch({ type: "showTeamMap" }); return true;
+    case "see-plan": {
+      const desktop = window.ogb?.remoteClient?.active ? undefined : window.ogb?.cloudAccount;
+      if (desktop) { void desktop.openDashboard().catch(() => {}); return true; }
+      if (window.ogb?.cloudPlan) { void window.ogb.cloudPlan.manage().catch(() => {}); return true; }
+      appSettings("cloudAccount");
+      return true;
+    }
+    case "open-my-cloud": {
+      const desktop = window.ogb?.remoteClient?.active ? undefined : window.ogb?.cloudAccount;
+      if (desktop) void desktop.connectHome().catch(() => {});
+      else appSettings("cloudAccount");
+      return true;
+    }
     case "clear-pin":
       if (!target.threadId) return false;
       dispatch({ type: "updateTask", botId: target.botId, threadId: target.threadId, patch: { surface: null } });

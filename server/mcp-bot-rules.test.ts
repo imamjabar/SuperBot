@@ -28,7 +28,7 @@ describe("mcpOwner and botMayChange", () => {
     expect(owner(stdio({ bot: "bot2" }))).toBe("theirs");
     expect(botMayChange("theirs")).toEqual({ ok: false, error: "That server belongs to another bot." });
   });
-  it("a Team Cloud personal server wins over everything else", () => {
+  it("a server on the person's own list is the person's, whoever added it", () => {
     expect(owner(remote(), ["x"])).toBe("person");
     expect(owner(stdio({ bot: "bot2" }), ["x"])).toBe("person");
     expect(botMayChange("person")).toEqual({ ok: false, error: "This connection is each person's own. Change it in Settings." });

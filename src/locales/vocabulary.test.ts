@@ -2,11 +2,12 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { makeLineAt, parseSource, walkChildren, type AstNode } from "./ast-walk.ts";
+import ts from "@typescript/typescript6";
 import { describe, expect, it } from "vitest";
 
 import en from "./en.json";
 import { locales } from "./index";
+import ptBr from "./pt-br.json";
 
 const RETIRED: ReadonlyArray<readonly [string, RegExp, string]> = [
   ["OMB Cloud", /OMB Cloud/i, "SuperBot Cloud"],
@@ -39,6 +40,7 @@ function retiredIn(text: string, boat: RegExp = BOAT): string[] {
 }
 
 const PENDING_KEY_PREFIXES: string[] = [];
+const CHECKED_PACKS: Record<string, Record<string, string | undefined>> = { "pt-br": ptBr };
 const EN_ALLOWED: Record<string, string> = {
   "botAccess.cloud.boat": "the own-key provider picker names its two providers, Boat and a VPS",
   "botAccess.cloud.hostedBackendDescription": "the own-key provider picker names its two providers, Boat and a VPS",
@@ -49,15 +51,16 @@ const EN_ALLOWED: Record<string, string> = {
 };
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const SCANNED = ["src", "server", "electron", "shared"];
+const SCANNED = ["src", "server", "electron", "shared", "packages/phone-protocol/src"];
 // Test fixtures and generated output are not copy anyone reads.
 const SKIPPED_DIRS = new Set(["node_modules", "resources", "testing", "dist"]);
 const isSource = (name: string) => /\.(?:ts|tsx|mjs|cjs|js)$/.test(name) && !/\.test\.|\.node-test\.|\.d\.ts$/.test(name);
 
 /** No snippet keeps the word file-wide; otherwise only literals containing the snippet. */
 const ALLOWED: ReadonlyArray<{ file: string; snippet?: string; why: string }> = [
-  { file: "shared/credential-request.ts", snippet: "when Boat is selected", why: "the card that asks for a person's own Boat key" },
+  { file: "packages/phone-protocol/src/credential-request.ts", snippet: "when Boat is selected", why: "the card that asks for a person's own Boat key" },
   { file: "server/boat-create-idempotency.ts", snippet: "unnamed Boat", why: "own-key repair: boat.dev's own name for a machine" },
+  { file: "src/lib/boat-offer.ts", snippet: "SuperBot introduced me", why: "the email a person sends Boat to claim its credit" },
   { file: "server/workspace-backup.ts", snippet: "OMB-WORKSPACE-1", why: "a backup file's format marker" },
   { file: "electron/company-backups.mjs", snippet: "OMB-WORKSPACE-1", why: "a backup file's format marker" },
 ];
@@ -72,23 +75,16 @@ function* sources(dir: string): Generator<string> {
 }
 
 function literals(path: string): Array<{ line: number; text: string }> {
-  const text = readFileSync(path, "utf8");
-  const program = parseSource(path, text);
-  const lineAt = makeLineAt(text);
+  const kind = path.endsWith(".tsx") ? ts.ScriptKind.TSX : /\.(?:mjs|cjs|js)$/.test(path) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, false, kind);
   const found: Array<{ line: number; text: string }> = [];
-  const visit = (node: AstNode) => {
-    if (node.type === "Literal" && typeof node.value === "string") {
-      found.push({ line: lineAt(node.start), text: node.value });
-    } else if (node.type === "TemplateElement" && typeof node.value === "object" && node.value !== null) {
-      const quasi = node.value as { cooked?: unknown; raw?: unknown };
-      const val = typeof quasi.cooked === "string" ? quasi.cooked : typeof quasi.raw === "string" ? quasi.raw : "";
-      found.push({ line: lineAt(node.start), text: val });
-    } else if (node.type === "JSXText" && typeof node.value === "string") {
-      found.push({ line: lineAt(node.start), text: node.value });
+  const visit = (node: ts.Node) => {
+    if (ts.isStringLiteralLike(node) || ts.isJsxText(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+      found.push({ line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, text: node.text });
     }
-    walkChildren(node, visit);
+    ts.forEachChild(node, visit);
   };
-  visit(program);
+  visit(file);
   return found;
 }
 
@@ -160,14 +156,26 @@ describe("one name per thing", () => {
   it("copy that points at a control names it exactly as the control is labelled", () => {
     const e = en as Record<string, string>;
     const source = (file: string) => readFileSync(join(ROOT, file), "utf8");
-    const thisComputer = /local: true, name: "([^"]+)"/.exec(source("electron/environments.cjs"))?.[1];
-    const serverMenuLocal = /\{ label: "([^"]+)", type: "radio", checked: !active/.exec(source("electron/menu.mjs"))?.[1];
-    expect([thisComputer, serverMenuLocal]).toEqual([e["place.local"], e["place.local"]]);
-    const pointers: Array<[string, string[]]> = [
-      ["computer.routines.offWarning", [e["routines.runsOn.boat"]!]],
+    const myCloud = /CLOUD_HOME_NAME = "([^"]+)"/.exec(source("electron/cloud-home.mjs"))?.[1];
+    const thisComputer = /id: "workspace-local", label: t\("([^"]+)"\)/.exec(source("electron/environments.cjs"))?.[1];
+    const serverMenuLocal = /\{ label: t\("([^"]+)"\), type: "radio", checked: !active/.exec(source("electron/menu.mjs"))?.[1];
+    expect([myCloud, thisComputer, serverMenuLocal]).toEqual([e["cloudSetup.myCloud"], "place.local", "place.local"]);
+    type Text = (key: string) => string;
+    const label = (key: string) => (text: Text) => text(key);
+    const settings = (...sections: string[]) => (text: Text) => [text("settings.title"), ...sections.map(text)].join(" → ");
+    const pointers: Array<[string, Array<(text: Text) => string>]> = [
+      ["cloudAccount.storageFailed", [label("settings.account.signOutShort")]],
+      ["cloudAccount.codeExpired", [label("settings.account.signIn")]],
+      ["computer.routines.offWarning", [label("routines.runsOn.boat")]],
+      ["native.boot.unhealthy.body", [label("native.menu.server")]],
+      ["native.dialog.share.detail", [settings("settings.page.app", "settings.app.computers")]],
     ];
-    const stale = pointers.flatMap(([key, labels]) => labels.filter((label) => !e[key]!.includes(label)).map((label) => `${key} → ${label}`));
-    expect(stale).toEqual([]);
+    const staleIn = (text: Text, prefix: string) => pointers.flatMap(([key, labels]) => labels.map((of) => of(text))
+      .filter((shown) => !text(key).includes(shown)).map((shown) => `${prefix}${key} → ${shown}`));
+    expect(staleIn((key) => e[key]!, "")).toEqual([]);
+    for (const [code, pack] of Object.entries(CHECKED_PACKS)) {
+      expect(staleIn((key) => pack[key] ?? e[key]!, `${code}: `)).toEqual([]);
+    }
   });
 
   it("the check catches each retired word, and lets own-key Boat and env names through", () => {
@@ -179,7 +187,7 @@ describe("one name per thing", () => {
       "Auto uses this Boat", "New Boat computer",
     ]) expect(retiredIn(bad), bad).not.toEqual([]);
     for (const good of [
-      "Sign in to SuperBot Cloud", "Pro active · verified by SuperBot Cloud", "Restart OpenMausBot", "locked by another OpenMausBot process",
+      "Sign in to SuperBot Cloud", "Pro active · verified by SuperBot Cloud", "Restart SuperBot", "locked by another SuperBot process",
       "set OMB_PUBLIC_IPV4", "Open My Cloud", "Open the Cloud", "Choose Cloud desktop to wake", "Auto, Cloud desktop or Browser",
       "Included with your Cloud plan", "Add a Boat API key in Settings → API keys", "Connect Boat", "Check boat.dev",
       "Bots here can get their own cloud desktops from Boat, a paid service", "Cloud desktops by Boat",

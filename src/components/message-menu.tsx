@@ -1,4 +1,4 @@
-import { Code, Copy, Eye, Pencil, Pin, PinOff, RefreshCw, Square, Volume2 } from "lucide-react";
+import { Code, Copy, Eye, Pencil, Pin, PinOff, RefreshCw, Reply, Square, Volume2 } from "lucide-react";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import type { ConfigStatus, Group, Message, useStore } from "@/state/store";
@@ -7,7 +7,14 @@ import { useSpeakAction } from "@/components/SpeakButton";
 
 export type PinAction = { pinned: boolean; onToggle: () => void; hint?: string };
 
-export function roomPin(group: Group, message: Message, dispatch: ReturnType<typeof useStore>["dispatch"]): PinAction | undefined {
+export function replyAndCopy(onReply: () => void, text: string): MessageMenuItem[] {
+  return [
+    { key: "reply", icon: <Reply {...ACTION_ICON} />, label: t("chat.reply"), onSelect: onReply },
+    ...(text.trim() ? [{ key: "copy", icon: <Copy {...ACTION_ICON} />, label: t("chat.copyMessage"), onSelect: () => { void copyText(text); } }] : []),
+  ];
+}
+
+export function roomPin(group: Pick<Group, "id" | "pinnedMessageId">, message: Message, dispatch: ReturnType<typeof useStore>["dispatch"]): PinAction | undefined {
   if (window.ogb?.remoteClient?.active) return undefined;
   const pinned = group.pinnedMessageId === message.id;
   return {
@@ -32,9 +39,15 @@ function idItem(messageId: string): MessageMenuItem {
   return { key: "copy-id", icon: <Copy {...ACTION_ICON} />, label: t("chat.copyMessageId"), onSelect: () => { void copyText(messageId); } };
 }
 
+/** "Save to team memory" on a message of a team bot's conversation; nothing in a group chat or off a team. */
+function useTeamMemoryItem(_text: string, _messageId: string, _botId?: string, _threadId?: string): MessageMenuItem[] {
+  return [];
+}
+
 export function useBotMessageMenu({
   text,
   botId,
+  threadId,
   messageId,
   voiceId,
   tts,
@@ -47,6 +60,8 @@ export function useBotMessageMenu({
 }: {
   text: string;
   botId?: string;
+  /** The bot's conversation the message is in; a group chat names none. */
+  threadId?: string;
   messageId: string;
   voiceId?: string;
   tts: ConfigStatus["tts"];
@@ -58,8 +73,10 @@ export function useBotMessageMenu({
   pin?: PinAction;
 }): MessageMenuItem[] {
   const speak = useSpeakAction({ text, botId, messageId, voiceId, tts, localVoice });
+  const teamMemory = useTeamMemoryItem(text, messageId, botId, threadId);
   const items: MessageMenuItem[] = [];
-  if (canSpeak && text) {
+  // Once a voice is set up, Read this aloud is its own button in the hover bar; the menu keeps only the setup hint.
+  if (canSpeak && text && !speak.ready) {
     items.push({
       key: "speak",
       icon: speak.mine ? <Square {...ACTION_ICON} /> : <Volume2 {...ACTION_ICON} />,
@@ -77,14 +94,16 @@ export function useBotMessageMenu({
       onSelect: onToggleRaw,
     });
   }
-  if (onRegenerate) items.push({ key: "regenerate", icon: <RefreshCw {...ACTION_ICON} />, label: t("chat.regenerate"), onSelect: onRegenerate });
-  items.push(...pinItem(pin), idItem(messageId));
+  if (onRegenerate) items.push({ key: "regenerate", icon: <RefreshCw {...ACTION_ICON} />, label: t("chat.regenerate"), onSelect: onRegenerate, idleOnly: true });
+  items.push(...teamMemory, ...pinItem(pin), idItem(messageId));
   return items;
 }
 
-export function userMessageMenu({ messageId, onEdit, pin }: { messageId: string; onEdit?: () => void; pin?: PinAction }): MessageMenuItem[] {
+/** `save`: the message's "Save to team memory", as the bot menu's hook made it. */
+export function userMessageMenu({ messageId, onEdit, pin, save = [] }: { messageId: string; onEdit?: () => void; pin?: PinAction; save?: MessageMenuItem[] }): MessageMenuItem[] {
   return [
     ...(onEdit ? [{ key: "edit", icon: <Pencil {...ACTION_ICON} />, label: t("chat.editMessage"), onSelect: onEdit, idleOnly: true }] : []),
+    ...save,
     ...pinItem(pin),
     idItem(messageId),
   ];

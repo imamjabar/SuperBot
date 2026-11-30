@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { transformSync } from "esbuild";
+import ts from "@typescript/typescript6";
 import { describe, expect, it, vi } from "vitest";
 
 import type { EngineAccess, ModelCatalog, ModelSelection, ProviderSnapshot } from "./contracts.ts";
@@ -28,6 +28,14 @@ describe("new bot default model selection", () => {
     const instance = { ...codex, instanceId: "mistral", driverKind: "mistral", access: "api" as const };
     const preferred = { instanceId: "mistral", model: "selected-model" };
     expect(selectDefaultModelSelection([instance], preferred)).toEqual(preferred);
+  });
+  it("starts a new bot on the person's own plan, not a custom endpoint on the same driver", () => {
+    const endpoint = { ...claude, instanceId: "claude-endpoint", access: "custom" as const,
+      models: { default: "deepseek-chat", options: [{ id: "deepseek-chat", label: "deepseek-chat" }] } };
+    // Listed first, so only the rank keeps the plan ahead of it.
+    expect(selectDefaultModelSelection([endpoint, claude])).toEqual({ instanceId: "claude", model: "claude-default" });
+    // Alone it is still the engine a new bot starts on.
+    expect(selectDefaultModelSelection([endpoint])).toEqual({ instanceId: "claude-endpoint", model: "deepseek-chat" });
   });
   it("keeps a saved custom endpoint even when its account sign-in is false", () => {
     const instance = { ...codex, access: "custom" as const, snapshot: { state: "available", authenticated: false } satisfies ProviderSnapshot };
@@ -62,6 +70,24 @@ describe("new bot default model selection", () => {
     expect(selection).toEqual({ instanceId: "codex", model: "selected-model" });
     expect(selection).not.toHaveProperty("effort");
     expect(preferred.effort).toBe("high");
+  });
+
+  it("drops a saved effort level unsupported by that specific model even when the engine advertises it", () => {
+    const preferred = { instanceId: "codex", model: "gpt-6-luna", effort: "ultra" as const };
+    const modelScopedCodex = {
+      ...codex,
+      models: {
+        default: "gpt-6.2-sol",
+        options: [
+          { id: "gpt-6.2-sol", label: "GPT-6.2-Sol", effortLevels: ["low", "medium", "high", "xhigh", "max", "ultra"] as const },
+          { id: "gpt-6-luna", label: "GPT-6-Luna", effortLevels: ["low", "medium", "high", "xhigh", "max"] as const },
+        ],
+      },
+      capabilities: { effortLevels: ["low", "medium", "high", "xhigh", "max", "ultra"] as const },
+    };
+    expect(selectDefaultModelSelection([modelScopedCodex], preferred)).toEqual({ instanceId: "codex", model: "gpt-6-luna" });
+    expect(selectDefaultModelSelection([modelScopedCodex], { instanceId: "codex", model: "gpt-6.2-sol", effort: "ultra" }))
+      .toEqual({ instanceId: "codex", model: "gpt-6.2-sol", effort: "ultra" });
   });
 
   it("accepts the provider default even when it is not repeated in its options", () => {
@@ -250,10 +276,8 @@ describe("new bot default model selection wiring in index.ts", () => {
     expect(start).toBeGreaterThan(0); expect(end).toBeGreaterThan(start);
     return source.slice(start + 1, end + close.length - 1);
   };
-  const code = transformSync(
-    `${extract("function policyModelRefusal(")}\n${extract("function selectableInstances<")}\n${extract("async function defaultSelection(")}\n${extract("const selectionContext = {", "\n};\n")}`,
-    { loader: "ts", target: "esnext" },
-  ).code;
+  const code = ts.transpileModule(`${extract("function policyModelRefusal(")}\n${extract("function selectableInstances<")}\n${extract("async function defaultSelection(")}\n${extract("const selectionContext = {", "\n};\n")}`,
+    { compilerOptions: { target: ts.ScriptTarget.ESNext } }).outputText;
   const companyRouter = {
     instanceId: "company.fixture.openrouter", driverKind: "openai-compat",
     snapshot: { state: "available", authenticated: true } satisfies ProviderSnapshot,
@@ -294,6 +318,15 @@ describe("new bot default model selection wiring in index.ts", () => {
     await expect(fixture.defaultSelection(null, [codex])).resolves.toEqual({ instanceId: "codex", model: "codex-default" });
     expect(fixture.describe).not.toHaveBeenCalled();
     fixture.close();
+  });
+
+  it("on a Cloud home, the trial's Claude credit runs a new bot only while nothing of the person's own can", async () => {
+    const credit = { instanceId: "trial-credit", driverKind: "openai-compat", snapshot: { state: "available", authenticated: true } satisfies ProviderSnapshot,
+      models: { default: "claude-haiku-4-5", options: [{ id: "claude-haiku-4-5", label: "Claude Haiku 4.5" }] } };
+    // Their Claude is signed out: the credit, not a sign-in screen.
+    await expect(server([signedOut, credit], { credit: "trial-credit" }).defaultSelection()).resolves.toEqual({ instanceId: "trial-credit", model: "claude-haiku-4-5" });
+    await expect(server([credit, claude], { credit: "trial-credit" }).defaultSelection()).resolves.toEqual({ instanceId: "claude", model: "claude-default" });
+    await expect(server([credit, codex], { credit: "trial-credit" }).defaultSelection()).resolves.toMatchObject({ instanceId: "codex" });
   });
 
   it("passes the enrolment into the choice, and is the plain choice without one", async () => {

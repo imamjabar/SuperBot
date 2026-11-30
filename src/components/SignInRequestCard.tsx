@@ -2,14 +2,17 @@ import { useState } from "react";
 import { Check, Hand, KeyRound, Loader2, LockKeyhole, LogIn, RefreshCw, X } from "lucide-react";
 
 import type { ComputerHelpRef } from "../../shared/wire";
-import { signInOutcome } from "../../shared/sign-in-request";
+import { browserMatesOf } from "../../shared/browser-mates";
+import { isHandoff, signInOutcome } from "../../shared/sign-in-request";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { cardSaveTarget, saveLoginFromCard } from "@/lib/logins";
 import { answerSignIn, signInHostIsHere } from "@/lib/sign-in";
 import { useStore, type Bot, type Message } from "@/state/store";
 import { ASK_CHIP, ASK_CHIP_IDLE, askPrimary, ASK_QUIET_BUTTON, AskCard, AskSettledLine, returnFocusToComposer } from "./AskCard";
+import { HandoffCard } from "./HandoffCard";
 import { LoginForm } from "./LoginForm";
+import { VaultChoices } from "./VaultChoices";
 
 // Security: a saved login is encrypted on the server and filled by fill_login; neither the bot nor any screen ever gets
 // it back.
@@ -22,21 +25,26 @@ const WHERE = {
   host: "signIn.where.host",
 } as const;
 
-export function SignInRequestCard({
-  botId,
-  botName,
-  color,
-  threadId,
-  message,
-}: {
+type CardProps = {
   botId: string;
   botName: string;
   color?: Bot["color"];
   threadId: string;
   message: Message;
-}) {
-  const { dispatch } = useStore();
+  /** False when the host already pins the card in a reserved slot outside the scrollport. */
+  stays?: boolean;
+};
+
+/** A bot's handoff (its own instruction) or a site sign-in. */
+export function SignInRequestCard(props: CardProps) {
+  return isHandoff(props.message.signIn) ? <HandoffCard {...props} /> : <SiteSignInCard {...props} />;
+}
+
+export function SiteSignInCard({ botId, botName, color, threadId, message, stays = true }: CardProps) {
+  const { state, dispatch } = useStore();
   const card = message.signIn!;
+  // A login saved here is kept to every bot this browser signs in (server/bot-logins.ts cardBots).
+  const mates = browserMatesOf(state.bots, botId).flatMap((id) => state.bots.find((bot) => bot.id === id)?.name ?? []);
   const [pending, setPending] = useState<"done" | "cancel" | null>(null);
   const [explained, setExplained] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -103,7 +111,7 @@ export function SignInRequestCard({
         ariaLabel={t("signIn.title")}
         icon={outcome === "cancelled" ? <X size={13} className="text-ink-tertiary" /> : card.resumed || stopped ? undefined : error ? <LogIn size={13} /> : <Loader2 size={13} className="animate-spin" />}
         action={retry}
-        detail={error && <p role="alert" className="ms-[19px] mt-1 text-caption text-danger">{error}</p>}
+        detail={error && <p role="alert" className="ms-[19px] mt-1 text-[12px] text-danger">{error}</p>}
       >
         <span className="text-ink-secondary">{card.savedLogin
           ? t("signIn.settled.saved", { site: card.savedLogin })
@@ -124,10 +132,10 @@ export function SignInRequestCard({
   try { pageHost = new URL(card.url).hostname; } catch {}
   return (
     <AskCard
+      stays={stays}
       ariaLabel={t("signIn.cardLabel", { name: botName, site: card.site })}
       icon={<LogIn size={15} />}
       title={t("signIn.title")}
-      stays
       footer={saving ? undefined : <>
         <button type="button" onClick={() => void answer("cancel")} disabled={pending !== null} className={cn(ASK_CHIP, ASK_CHIP_IDLE)}>
           {pending === "cancel" ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />}
@@ -151,13 +159,16 @@ export function SignInRequestCard({
     >
       <div dir="ltr" className="break-all text-[20px] font-semibold leading-7 text-ink" data-testid="sign-in-site">{card.site}</div>
       {card.reason && (
-        <blockquote className="mt-1.5 border-s-2 border-hairline ps-2.5 text-small leading-snug text-ink-secondary">
+        <blockquote className="mt-1.5 border-s-2 border-hairline ps-2.5 text-[13px] leading-snug text-ink-secondary">
           <bdi dir="auto">“{card.reason}”</bdi> <span className="text-ink-tertiary">— {botName}</span>
         </blockquote>
       )}
+      {canSave && !saving && <div className="mt-2.5"><VaultChoices kind="login" botId={botId} botName={botName} threadId={threadId} messageId={message.id} /></div>}
       {saving ? (
         <div className="mt-2.5" data-testid="sign-in-save">
-          <p className="mb-2 text-small leading-snug text-ink-secondary">{t("signIn.save.note", { name: botName, site: target?.site ?? pageHost })}</p>
+          <p className="mb-2 text-[13px] leading-snug text-ink-secondary">{mates.length
+            ? t("signIn.save.noteShared", { name: botName, site: target?.site ?? pageHost, bots: mates.join(", ") })
+            : t("signIn.save.note", { name: botName, site: target?.site ?? pageHost })}</p>
           <LoginForm submitLabel={t("signIn.save.submit")} autoFocus onCancel={() => setSaving(false)}
             onSubmit={async (fields) => {
               await saveLoginFromCard({ botId, threadId, messageId: message.id }, fields, alsoThere ? target?.signInHost : undefined);
@@ -165,23 +176,23 @@ export function SignInRequestCard({
               returnFocusToComposer();
             }}>
             {target?.signInHost && (
-              <label className="flex items-start gap-2 text-small leading-snug text-ink" data-testid="sign-in-save-elsewhere">
+              <label className="flex items-start gap-2 text-[13px] leading-snug text-ink" data-testid="sign-in-save-elsewhere">
                 <input type="checkbox" name="signInHost" className="mt-[2px]" checked={alsoThere} onChange={(event) => setAlsoThere(event.target.checked)} />
                 <span dir="auto">{t("signIn.save.elsewhere", { host: target.signInHost })}</span>
               </label>
             )}
           </LoginForm>
         </div>
-      ) : <p className="mt-2 text-small leading-snug text-ink-secondary">{t(where, { name: botName })}</p>}
+      ) : <p className="mt-2 text-[13px] leading-snug text-ink-secondary">{t(where, { name: botName })}</p>}
       {explained && (
-        <p role="note" className="mt-1.5 text-small leading-snug text-ink">{t(here ? "signIn.local.explain" : "signIn.local.explainHost", { name: botName })}</p>
+        <p role="note" className="mt-1.5 text-[13px] leading-snug text-ink">{t(here ? "signIn.local.explain" : "signIn.local.explainHost", { name: botName })}</p>
       )}
       {!saving && (
-        <p className="mt-2 flex items-center gap-1 text-caption text-ink-tertiary">
+        <p className="mt-2 flex items-center gap-1 text-[12px] text-ink-tertiary">
           <LockKeyhole size={11} aria-hidden="true" /> {t("signIn.private")}
         </p>
       )}
-      {error && <p role="alert" className="mt-2 text-caption text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-[12px] text-danger">{error}</p>}
     </AskCard>
   );
 }
@@ -208,11 +219,11 @@ export function SignInBanner({
   };
   return (
     <div className="mt-3 rounded-xl border border-warning/25 bg-warning/10 p-4 text-start" data-testid="sign-in-banner">
-      <div className="text-small leading-relaxed text-warning">
-        <b>{askerName}</b> {t("signIn.banner", { site: help.site })}
+      <div className="text-[13px] leading-relaxed text-warning">
+        <b>{askerName}</b> {help.instruction ? <bdi dir="auto">{help.instruction}</bdi> : t("signIn.banner", { site: help.site })}
       </div>
       {help.place === "local" && (
-        <div className="mt-1 text-caption leading-relaxed text-ink-secondary">
+        <div className="mt-1 text-[12px] leading-relaxed text-ink-secondary">
           {t(signInHostIsHere() ? "signIn.where.local" : "signIn.where.host", { name: askerName })}
         </div>
       )}
@@ -222,7 +233,7 @@ export function SignInBanner({
             type="button"
             onClick={takeControl.onClick}
             disabled={takeControl.disabled}
-            className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-accent py-2 text-small font-medium text-accent-ink hover:brightness-110 disabled:opacity-50"
+            className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-accent py-2 text-[13px] font-medium text-accent-ink hover:brightness-110 disabled:opacity-50"
           >
             {takeControl.pending ? <Loader2 size={14} className="animate-spin" /> : <Hand size={14} />}
             {t("computer.takeControl")}
@@ -232,7 +243,7 @@ export function SignInBanner({
           type="button"
           onClick={() => void answer("done")}
           disabled={pending !== null}
-          className={cn("flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-small font-medium disabled:opacity-50",
+          className={cn("flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-[13px] font-medium disabled:opacity-50",
             takeControl ? "bg-control text-ink hover:bg-raised-hover" : "flex-1 bg-accent text-accent-ink hover:brightness-110")}
         >
           {pending === "done" ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
@@ -242,7 +253,7 @@ export function SignInBanner({
           type="button"
           onClick={() => void answer("cancel")}
           disabled={pending !== null}
-          className="rounded-lg bg-control px-3 py-2 text-small text-ink hover:bg-raised-hover disabled:opacity-50"
+          className="rounded-lg bg-control px-3 py-2 text-[13px] text-ink hover:bg-raised-hover disabled:opacity-50"
         >
           {t("signIn.cancel")}
         </button>

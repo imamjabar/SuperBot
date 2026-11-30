@@ -31,6 +31,8 @@ export type McpServerListing = (StdioMcpListing | RemoteMcpListing) & {
   bot?: string;
   /** The bots it is off for, because it doesn't start for them. */
   offFor?: string[];
+  /** Its key was deleted from the Vault. */
+  keyOff?: boolean;
 };
 
 export function isRemoteMcpListing(server: McpServerListing): server is RemoteMcpListing {
@@ -194,3 +196,9 @@ export function draftBody(
   return { ok: true, body: { command, args: parseMcpArguments(draft.args), env: env.values } };
 }
 
+/** The one key a URL server is reached with, which a Team Cloud keeps as this person's own when it's only for them. */
+export function soleKey(draft: McpDraft): string | null {
+  if (draft.transport !== "remote" || draft.oauthClientId.trim()) return null;
+  const named = draft.headers.filter((row) => row.name.trim());
+  return named.length === 1 ? rowValue(named[0]!).trim() || null : null;
+}

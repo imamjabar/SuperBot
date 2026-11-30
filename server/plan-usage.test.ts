@@ -10,11 +10,13 @@ import {
   parseClaudeUsage,
   parseCodexUsage,
   parseGrokUsage,
+  parseOpenCodeUsage,
   planAccountsFromInstances,
   type PlanAccount,
   type PlanFetch,
   type PlanResponse,
 } from "./plan-usage.ts";
+import { chatgptAccountHome } from "./drivers/codex-account-home.ts";
 
 const SECRET = "plan-usage-fixture-secret";
 const NOW = 1_800_000_000_000;
@@ -31,10 +33,12 @@ function jsonResponse(body: unknown, status = 200): PlanResponse {
   };
 }
 
+/** A plan account for one driver, named as the panel names it. */
 function account(driver: PlanAccount["driver"], extras: Partial<PlanAccount> = {}): PlanAccount {
+  const name = driver === "claude" ? "Claude" : driver === "codex" ? "Codex" : driver === "opencode" ? "OpenCode" : "Grok";
   return {
     id: driver,
-    name: driver === "claude" ? "Claude" : driver === "codex" ? "Codex" : "Grok",
+    name,
     driver,
     environment: {},
     ...extras,
@@ -138,6 +142,53 @@ describe("plan usage parsers", () => {
     expect(parsed.models).toEqual([]);
   });
 
+  it("shows a per-model weekly limit that arrives in the limits list", () => {
+    const resetsAt = "2026-12-01T15:00:00.000Z";
+    const parsed = parseClaudeUsage({
+      five_hour: null,
+      seven_day: { utilization: 79, resets_at: resetsAt },
+      limits: [
+        { kind: "weekly_scoped", group: "weekly", percent: 95, resets_at: resetsAt, scope: { model: { display_name: "Fable" } } },
+      ],
+    });
+    expect(parsed.weekly).toMatchObject({ available: true, usedPercent: 79, remainingPercent: 21 });
+    expect(parsed.models).toEqual([
+      { name: "Fable", windows: [expect.objectContaining({ label: "Weekly", usedPercent: 95, remainingPercent: 5, resetsAt })] },
+    ]);
+    expect(parsed.extra).toEqual([]);
+  });
+
+  it("lists a model's weekly limit once when it comes both as a key and in the limits list", () => {
+    const parsed = parseClaudeUsage({
+      seven_day_opus: { utilization: 40, resets_at: "2026-12-01T15:00:00.000Z" },
+      seven_day_fable: { utilization: 94 },
+      limits: [
+        { kind: "weekly_scoped", percent: 41, resets_at: 1_800_000_000, scope: { model: { display_name: "Opus 4.5" } } },
+        { kind: "weekly_scoped", percent: 95, scope: { model: { display_name: "Fable" } } },
+        { kind: "weekly_scoped", percent: 7, scope: { model: { display_name: "Haiku\nsk-ant-abc" } } },
+        { kind: "session", percent: 10, scope: { model: { display_name: "Haiku" } } },
+        { kind: "weekly_scoped", percent: "high", scope: { model: { display_name: "Sonnet" } } },
+        { kind: "weekly_scoped", percent: 5, scope: {} },
+        null,
+      ],
+    });
+    expect(parsed.models).toEqual([
+      { name: "Opus", windows: [expect.objectContaining({ label: "Weekly", usedPercent: 40 })] },
+    ]);
+    expect(parsed.extra).toEqual([expect.objectContaining({ label: "Fable", usedPercent: 94 })]);
+  });
+
+  it("still shows a model's weekly limit from the limits list when only its 5-hour window comes as a key", () => {
+    const parsed = parseClaudeUsage({
+      five_hour_fable: { utilization: 30 },
+      limits: [{ kind: "weekly_scoped", percent: 95, scope: { model: { display_name: "Fable" } } }],
+    });
+    expect(parsed.models).toEqual([
+      { name: "Fable", windows: [expect.objectContaining({ label: "Weekly", usedPercent: 95 })] },
+    ]);
+    expect(parsed.extra).toEqual([expect.objectContaining({ label: "Fable", usedPercent: 30 })]);
+  });
+
   it("classifies Codex windows by duration and does not stuff a 30-day window into weekly", () => {
     const parsed = parseCodexUsage({
       plan_type: "plus",
@@ -168,6 +219,23 @@ describe("plan usage parsers", () => {
     ]);
     expect(parsed.models).toEqual([]);
     expect(JSON.stringify(parsed)).not.toContain(SECRET);
+  });
+
+  it("marks Codex credits only for a positive balance or an unlimited account", () => {
+    const flag = (credits: unknown) => parseCodexUsage({ plan_type: "plus", ...(credits === undefined ? {} : { credits }) }).codexCredits;
+    expect(flag({ has_credits: true, unlimited: false, balance: "12.50" })).toBe(true);
+    expect(flag({ has_credits: false, unlimited: true, balance: null })).toBe(true);
+    const odd = [
+      undefined, null, "yes", 1, [], {},
+      { has_credits: "true", unlimited: 1 }, { has_credits: null, unlimited: null },
+      { has_credits: false, unlimited: false, balance: "0" },
+      { has_credits: true, unlimited: false, balance: "0" },
+      { has_credits: true, balance: null },
+      { has_credits: true, balance: "abc" },
+      { has_credits: true, balance: true },
+      { has_credits: true, balance: "1,234.00" },
+    ];
+    for (const credits of odd) expect(flag(credits)).toBeUndefined();
   });
 
   it("keeps Codex model windows separate from the account plan", () => {
@@ -238,6 +306,31 @@ describe("plan usage parsers", () => {
       { name: "Grok Chat", windows: [expect.objectContaining({ label: "Weekly", usedPercent: 2, remainingPercent: 98 })] },
     ]);
     expect(JSON.stringify(parsed)).not.toContain(SECRET);
+  });
+});
+
+/** OpenCode Go's meters as the panel shows them: the running window, the week and the month. */
+describe("an OpenCode Go allowance", () => {
+  const body = {
+    usage: {
+      rolling: { status: "ok", percent: 5, resetsAt: "2026-11-04T22:20:18.000Z" },
+      weekly: { status: "rate-limited", percent: 100, resetsAt: "2026-11-09T00:00:00.000Z" },
+      monthly: { status: "ok", percent: 17, resetsAt: "2026-11-24T21:32:14.000Z" },
+    },
+  };
+
+  it("reads the running window, the week and the month", () => {
+    const parsed = parseOpenCodeUsage(body);
+    expect(parsed.plan).toBe("Go");
+    expect(parsed.fiveHour).toEqual({ available: true, usedPercent: 5, remainingPercent: 95, resetsAt: "2026-11-04T22:20:18.000Z" });
+    expect(parsed.weekly).toMatchObject({ usedPercent: 100, remainingPercent: 0 });
+    expect(parsed.extra).toEqual([{ label: "Monthly", usedPercent: 17, remainingPercent: 83, resetsAt: "2026-11-24T21:32:14.000Z" }]);
+  });
+
+  it("says nothing it was not given", () => {
+    expect(parseOpenCodeUsage({}).plan).toBeNull();
+    expect(parseOpenCodeUsage({ usage: {} }).fiveHour.available).toBe(false);
+    expect(parseOpenCodeUsage({ usage: { rolling: { status: "ok", percent: "5" } } }).fiveHour.available).toBe(false);
   });
 });
 
@@ -438,6 +531,26 @@ describe("plan usage fetcher", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
+  it("serves a caller that asks for some of a report's accounts from that read, and reads again for one it does not hold", async () => {
+    const fetchImpl = vi.fn<PlanFetch>(async () => jsonResponse({
+      five_hour: { utilization: 25, resets_at: "2026-09-26T12:00:00.000Z" },
+      seven_day: { utilization: 40, resets_at: "2026-10-03T00:00:00.000Z" },
+    }));
+    const both = [account("claude"), account("claude", { id: "second", name: "Second" })];
+    const credentials = { read: () => ({ token: SECRET, accountId: null, expired: false }) };
+    await loadPlanUsage({ accounts: both, now: NOW, fetch: fetchImpl, credentials });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const some = await loadPlanUsage({ accounts: [both[1]!], now: NOW + 1_000, fetch: fetchImpl, credentials });
+    expect(some.providers.map((row) => row.id)).toEqual(["second"]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect((await loadPlanUsage({ accounts: both, now: NOW + 2_000, fetch: fetchImpl, credentials })).providers).toHaveLength(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    await loadPlanUsage({ accounts: [account("claude", { id: "third", name: "Third" })], now: NOW + 3_000, fetch: fetchImpl, credentials });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    await loadPlanUsage({ accounts: [{ ...both[1]!, configDir: "/elsewhere" }], now: NOW + 4_000, fetch: fetchImpl, credentials });
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
   it("does not share the cache when GROK_HOME changes", async () => {
     const fetchImpl = vi.fn<PlanFetch>(async () => jsonResponse({
       five_hour: { utilization: 25, resets_at: "2026-09-26T12:00:00.000Z" },
@@ -473,6 +586,99 @@ describe("plan usage fetcher", () => {
     ]);
   });
 
+/** An OpenCode instance becomes an account under the driver the panel knows. */
+  it("lists an OpenCode instance under the key its environment carries", () => {
+    expect(planAccountsFromInstances({
+      open: { driver: "opencodeGo", environment: { OPENCODE_API_KEY: SECRET } },
+    })).toEqual([{ id: "open", name: "OpenCode", driver: "opencode", environment: { OPENCODE_API_KEY: SECRET } }]);
+  });
+
+/** The saved key is the Bearer, and the three meters land in their slots. */
+  it("reads OpenCode Go's allowance with the key saved on the instance", async () => {
+    const fetchImpl = vi.fn<PlanFetch>(async () => jsonResponse({
+      usage: {
+        rolling: { status: "ok", percent: 5, resetsAt: "2026-11-04T22:20:18.000Z" },
+        weekly: { status: "ok", percent: 15, resetsAt: "2026-11-09T00:00:00.000Z" },
+        monthly: { status: "ok", percent: 17, resetsAt: "2026-11-24T21:32:14.000Z" },
+      },
+    }));
+    const report = await fetchPlanUsage([account("opencode", { environment: { OPENCODE_API_KEY: SECRET } })], {
+      fetch: fetchImpl,
+      now: () => NOW,
+      credentials: fileCredentialReader({ now: () => NOW, env: {}, readText: () => null }),
+    });
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe("https://opencode.ai/zen/go/v1/usage");
+    expect(fetchImpl.mock.calls[0]?.[1].headers.Authorization).toBe(`Bearer ${SECRET}`);
+    expect(report.providers[0]).toMatchObject({
+      driver: "opencode",
+      ok: true,
+      error: null,
+      plan: "Go",
+      fiveHour: { available: true, usedPercent: 5, remainingPercent: 95 },
+      weekly: { available: true, usedPercent: 15 },
+    });
+    expect(report.providers[0]?.extra[0]).toMatchObject({ label: "Monthly", usedPercent: 17 });
+    expect(JSON.stringify(report)).not.toContain(SECRET);
+  });
+
+/** With no key, the CLI login is used, and the Go entry wins over the Zen one. */
+  it("takes the CLI's OpenCode Go login when no key is saved, before the Zen one", async () => {
+    const goLogin = "opencode-go-fixture-login";
+    const zenLogin = "opencode-zen-fixture-login";
+    const fetchImpl = vi.fn<PlanFetch>(async () => jsonResponse({ usage: { rolling: { status: "ok", percent: 4, resetsAt: null } } }));
+    const auth = (entries: Record<string, unknown>) => ({ OPENCODE_AUTH_CONTENT: JSON.stringify(entries) });
+    await fetchPlanUsage([
+      account("opencode", { id: "go", environment: auth({ opencode: { type: "key", key: zenLogin }, "opencode-go": { type: "oauth", access: goLogin, expires: NOW + 600_000 } }) }),
+      account("opencode", { id: "zen", environment: auth({ opencode: { type: "key", key: zenLogin } }) }),
+    ], {
+      fetch: fetchImpl,
+      now: () => NOW,
+      credentials: fileCredentialReader({ now: () => NOW, env: {}, readText: () => null }),
+    });
+    expect(fetchImpl.mock.calls.map((call) => call[1].headers.Authorization)).toEqual([`Bearer ${goLogin}`, `Bearer ${zenLogin}`]);
+  });
+
+  /** The row reads the login the CLI keeps when the environment carries no key and no auth content. */
+  it("falls back to the CLI's auth.json when OPENCODE_AUTH_CONTENT is empty", async () => {
+    const login = "opencode-file-fixture-login";
+    const fetchImpl = vi.fn<PlanFetch>(async () => jsonResponse({ usage: { rolling: { status: "ok", percent: 2, resetsAt: null } } }));
+    await fetchPlanUsage([account("opencode", { environment: { OPENCODE_AUTH_CONTENT: "   " } })], {
+      fetch: fetchImpl,
+      now: () => NOW,
+      credentials: fileCredentialReader({ now: () => NOW, env: { HOME: tmpdir() }, readText: () => JSON.stringify({ "opencode-go": { access: login } }) }),
+    });
+    expect(fetchImpl.mock.calls[0]?.[1].headers.Authorization).toBe(`Bearer ${login}`);
+  });
+
+  /** A 200 that carries no meter is an unreadable answer, not an empty allowance. */
+  it("does not call a 200 without meters a working row", async () => {
+    const report = await fetchPlanUsage([account("opencode", { environment: { OPENCODE_API_KEY: SECRET } })], {
+      fetch: async () => jsonResponse({}),
+      now: () => NOW,
+      credentials: fileCredentialReader({ now: () => NOW, env: {}, readText: () => null }),
+    });
+    expect(report.providers[0]).toMatchObject({ ok: false, error: "OpenCode returned an unexpected usage response" });
+  });
+
+/** No Go plan is a quiet row; a refused key is named. */
+  it("keeps the OpenCode row when there is no Go plan, and names a refused key", async () => {
+    const credentials = fileCredentialReader({ now: () => NOW, env: {}, readText: () => null });
+    const instances = [account("opencode", { environment: { OPENCODE_API_KEY: SECRET } })];
+    const noGo = await fetchPlanUsage(instances, {
+      fetch: async () => jsonResponse({ _tag: "Forbidden" }, 403),
+      now: () => NOW,
+      credentials,
+    });
+    expect(noGo.providers[0]).toMatchObject({ ok: true, error: null, plan: null, fiveHour: { available: false }, extra: [] });
+
+    const refused = await fetchPlanUsage(instances, {
+      fetch: async () => jsonResponse({ error: "unauthorized" }, 401),
+      now: () => NOW,
+      credentials,
+    });
+    expect(refused.providers[0]).toMatchObject({ ok: false, error: "OpenCode refused the saved credentials" });
+  });
+
   it("reads no usage for a ChatGPT-plan provider, whose sign-in is not the shared Codex login", async () => {
     // Reading ~/.codex/auth.json for it reported (and held) the default Codex account's limit on a different account.
     const accounts = planAccountsFromInstances({
@@ -492,5 +698,64 @@ describe("plan usage fetcher", () => {
     });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(report.providers.map((row) => row.id)).toEqual(["codex"]);
+  });
+
+  it("reads each Cloud ChatGPT account's limits from its own Codex home, never the first account's", async () => {
+    const instances = {
+      codex: { driver: "codex" },
+      chatgpt: { driver: "codex", displayName: "ChatGPT plan", config: { authMode: "chatgpt-plan" } },
+      "chatgpt-work": { driver: "codex", displayName: "Work", config: { authMode: "chatgpt-plan" } },
+    };
+    const accounts = planAccountsFromInstances(instances, { OMB_CLOUD_ROLE: "home" });
+    expect(accounts).toEqual([
+      { id: "codex", name: "Codex", driver: "codex", environment: {} },
+      { id: "chatgpt", name: "ChatGPT plan", driver: "codex", environment: { CODEX_HOME: chatgptAccountHome("chatgpt") } },
+      { id: "chatgpt-work", name: "Work", driver: "codex", environment: { CODEX_HOME: chatgptAccountHome("chatgpt-work") } },
+    ]);
+    const tokens = new Map([
+      [join("/home/fixture/.codex", "auth.json"), "first-fixture"],
+      [join(chatgptAccountHome("chatgpt-work"), "auth.json"), "work-fixture"],
+    ]);
+    const reader = fileCredentialReader({ now: () => NOW, env: { HOME: "/home/fixture" },
+      readText: (path) => tokens.has(path) ? JSON.stringify({ tokens: { access_token: tokens.get(path) } }) : null });
+    expect(await Promise.all(accounts.map(async (account) => (await reader.read(account)).token)))
+      .toEqual(["first-fixture", null, "work-fixture"]);
+  });
+
+  it("reads every Claude instance's login with no setting, and none whose config sets usageMeter to false", async () => {
+    const accounts = planAccountsFromInstances({
+      claude: { driver: "claudeAgent" },
+      work: { driver: "claudeAgent", displayName: "Work", config: { configDir: "/tmp/claude-work" } },
+      quiet: { driver: "claudeAgent", displayName: "Quiet", config: { usageMeter: false } },
+      codex: { driver: "codex" },
+    });
+    // Still listed, so a refused turn's hold names the account and fails over.
+    expect(accounts).toEqual([
+      { id: "claude", name: "Claude", driver: "claude", environment: {} },
+      { id: "work", name: "Work", driver: "claude", environment: {}, configDir: "/tmp/claude-work" },
+      { id: "quiet", name: "Quiet", driver: "claude", environment: {}, noUsage: true },
+      { id: "codex", name: "Codex", driver: "codex", environment: {} },
+    ]);
+    const read = vi.fn((_account: PlanAccount) => ({ token: SECRET, accountId: null, expired: false }));
+    const fetchImpl = vi.fn<PlanFetch>(async (url) => jsonResponse(url.includes("anthropic")
+      ? { five_hour: { utilization: 38, resets_at: "2026-10-19T15:40:00Z" } }
+      : { rate_limit: { primary_window: { used_percent: 10 } } }));
+    const report = await fetchPlanUsage(accounts, { fetch: fetchImpl, now: () => NOW, credentials: { read } });
+    expect(read.mock.calls.map(([account]) => account.id)).toEqual(["claude", "work", "codex"]);
+    expect(report.providers.map((row) => [row.id, row.ok])).toEqual([["claude", true], ["work", true], ["codex", true]]);
+    expect(report.providers[0]!.fiveHour.usedPercent).toBe(38);
+    expect(JSON.stringify(report)).not.toContain(SECRET);
+  });
+
+  it("never serves a cached report across a usageMeter change", async () => {
+    const read = vi.fn((_account: PlanAccount) => ({ token: SECRET, accountId: null, expired: false }));
+    const fetchImpl = vi.fn<PlanFetch>(async () => jsonResponse({}));
+    const load = (config: Record<string, unknown>) => loadPlanUsage({
+      accounts: planAccountsFromInstances({ claude: { driver: "claudeAgent", config } }),
+      fetch: fetchImpl, now: NOW, credentials: { read },
+    });
+    expect((await load({})).providers.map((row) => row.id)).toEqual(["claude"]);
+    expect((await load({ usageMeter: false })).providers).toEqual([]);
+    expect((await load({})).providers.map((row) => row.id)).toEqual(["claude"]);
   });
 });

@@ -4,9 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { setLocale } from "@/lib/i18n";
 
+const storeFixture = vi.hoisted(() => ({ config: null as unknown }));
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
-  return { ...original, useStore: () => ({ state: original.initialState, dispatch: vi.fn() }) };
+  return { ...original, useStore: () => ({ state: { ...original.initialState, config: storeFixture.config }, dispatch: vi.fn() }) };
 });
 
 import {
@@ -16,7 +17,6 @@ import {
   LocalVmInventoryCard,
   cloudComputerActionPlan,
   cloudComputerInventoryState,
-  computerInventoryRequest,
   confirmComputerAction,
   localVmInventoryState,
   parseLocalVmIdleTimeoutMinutes,
@@ -30,6 +30,7 @@ import {
   type LocalVmInventoryInstance,
   type VpsComputerInventoryInstance,
 } from "./LocalComputerSection";
+import { computerInventoryRequest } from "@/lib/computer-requests";
 import { VpsComputersCard } from "./VpsComputersCard";
 
 const cloudVm: LocalVmInventoryInstance = {
@@ -560,11 +561,34 @@ describe("VPS computer inventory UI", () => {
   });
 });
 
-describe("Settings → Computers", () => {
+describe("Settings → Computers on an OMB Cloud home", () => {
+  afterEach(() => { storeFixture.config = null; });
   const cards = () => [...renderToStaticMarkup(createElement(LocalComputerSection)).matchAll(/<div class="text-\[16px\] font-semibold text-ink[^"]*">([^<]+)<\/div>/g)].map((match) => match[1]);
 
   it("sets up a Local VM on a desktop or self-hosted server", () => {
     expect(cards()).toEqual(expect.arrayContaining(["Cloud desktops", "Private desktops", "Setup"]));
+  });
+
+  it("shows no Local VM, and no steps to install one, where it cannot exist", () => {
+    storeFixture.config = { cloudHome: true };
+    const titles = cards();
+    expect(titles).toContain("Cloud desktops");
+    expect(titles).not.toContain("Private desktops");
+    expect(titles).not.toContain("Setup");
+  });
+
+  it("disables the isolation choice until the computer's status has loaded", () => {
+    const markup = renderToStaticMarkup(createElement(LocalComputerSection));
+    const isolation = markup.match(/<div role="radiogroup" aria-label="Isolation"[^>]*>(.*?)<\/div>/)?.[1] ?? "";
+    expect([...isolation.matchAll(/<button[^>]*>/g)].map(([button]) => button.includes('disabled=""'))).toEqual([true, true]);
+  });
+
+  it("shows only the private desktop cards inside the private desktop setup's Details", () => {
+    const markup = renderToStaticMarkup(createElement(LocalComputerSection, { privateOnly: true }));
+    const titles = [...markup.matchAll(/<div class="text-\[16px\] font-semibold text-ink[^"]*">([^<]+)<\/div>/g)].map((match) => match[1]);
+    expect(titles).toEqual(expect.arrayContaining(["Private desktops", "Setup"]));
+    expect(titles).not.toContain("Cloud desktops");
+    expect(markup).not.toContain("Self-hosted VPS computers");
   });
 });
 

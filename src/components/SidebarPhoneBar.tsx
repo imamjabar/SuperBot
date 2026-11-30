@@ -1,8 +1,12 @@
-import { LayoutGrid, Puzzle, Search, UsersRound, X, Zap } from "lucide-react";
+import { FolderOpen, Hamburger, LayoutGrid, Puzzle, Rocket, Search, UsersRound, X, Zap } from "lucide-react";
 
+import { useCloudFilesReady } from "@/lib/cloud-files";
 import { t } from "@/lib/i18n";
+import { useFeature } from "@/lib/use-feature";
 import { useStore } from "@/state/store";
 
+import { CloudRoomCard } from "./CloudRoomCard";
+import { CloudUsageCard } from "./CloudUsageMeter";
 import { useAutomationsNeedYou } from "./SidebarFooterNav";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
 import { UpdateIndicator } from "./UpdateIndicator";
@@ -11,7 +15,9 @@ import { UpdateIndicator } from "./UpdateIndicator";
 export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
   const { state, dispatch } = useStore();
   const automationsNeedYou = useAutomationsNeedYou();
-    const items: SidebarMenuItem[] = [
+  const filesReady = useCloudFilesReady();
+  const skillBurger = useFeature("skillBurger");
+  const items: SidebarMenuItem[] = [
     {
       key: "automations",
       label: t("sidebar.nav.automations"),
@@ -27,6 +33,20 @@ export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (q
       active: state.activeView === "team-map",
       onSelect: () => dispatch({ type: "showTeamMap" }),
     },
+    ...(filesReady ? [{
+      key: "files",
+      label: t("sidebar.nav.files"),
+      icon: <FolderOpen size={18} />,
+      active: state.activeView === "files",
+      onSelect: () => dispatch({ type: "showFiles" }),
+    }] : []),
+    {
+      key: "published-apps",
+      label: t("sidebar.nav.publishedApps"),
+      icon: <Rocket size={18} />,
+      active: state.activeView === "published-apps",
+      onSelect: () => dispatch({ type: "showPublishedApps" }),
+    },
     {
       key: "apps",
       label: t("sidebar.nav.apps"),
@@ -34,9 +54,18 @@ export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (q
       active: state.pluginsOpen,
       onSelect: () => dispatch({ type: "togglePlugins", open: true }),
     },
+    ...(skillBurger ? [{
+      key: "skill-burgers",
+      label: t("skillBurger.list.title"),
+      icon: <Hamburger size={18} />,
+      active: state.activeView === "skill-burgers",
+      onSelect: () => dispatch({ type: "showSkillBurgers" }),
+    }] : []),
   ];
   return (
     <div data-sidebar-phone-bar className="px-3 pb-3 pt-1">
+      <CloudRoomCard />
+      <CloudUsageCard />
       <div className="flex items-center gap-2 not-first:mt-2">
         <SidebarPopoverMenu
           items={items}
@@ -59,7 +88,7 @@ export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (q
             placeholder={t("sidebar.search")}
             aria-label={t("sidebar.searchAria")}
             enterKeyHint="search"
-            className="min-w-0 flex-1 bg-transparent text-body text-ink placeholder:text-ink-secondary focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[15px] text-ink placeholder:text-ink-secondary focus:outline-none"
           />
           {query !== "" && (
             <button
