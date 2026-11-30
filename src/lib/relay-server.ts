@@ -33,7 +33,7 @@ export function relayLink(): ServerLink | null {
 }
 
 /** The server's own routes: `/api`, and the environment descriptor that says what this server is. */
-const API = /^\/(?:api(?:[/?#]|$)|\.well-known\/openmausbot\/environment(?:[?#]|$))/;
+const API = /^\/(?:api(?:[/?#]|$)|\.well-known\/(?:superbot|openmausbot)\/environment(?:[?#]|$))/;
 
 /** `path` as a request to this page's own server routes (API): a root path, or an absolute URL on this page's origin
  * (some links are built from `location`); null for anything else. */
