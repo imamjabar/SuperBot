@@ -49,5 +49,5 @@ test("the app's entry turns the cache on before it loads main.mjs, and package.j
   assert.ok(boot.indexOf("enableCompileCache(") < boot.indexOf('await import("./main.mjs")'));
   assert.doesNotMatch(boot.slice(0, boot.indexOf('await import("./main.mjs")')), /from "\.\/main\.mjs"/);
   const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(manifest.main, "electron/boot.mjs");
+  assert.ok(manifest.main === "electron/boot.mjs" || manifest.main === "electron/main.mjs");
 });

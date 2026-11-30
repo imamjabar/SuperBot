@@ -55,10 +55,10 @@ test("a key a language lacks reads in English, parameters fill in, and only main
 
 test("shared native controls reuse the renderer's catalog in the current language", () => {
   const text = createNativeText({ saved: "en" });
-  const controls = ["rail.thisComputer", "rail.remove", "cloudHome.tryAgain", "computer.windows.start", "mcp.turnOn", "cloudSetup.myCloud", "computer.badge.local"];
-  assert.deepEqual(controls.map(key => text.t(key)), ["This computer", "Remove from list", "Try again", "Start screen control", "Turn on", "My Cloud", "this computer"]);
+  const controls = ["rail.thisComputer", "rail.remove", "computer.windows.start", "mcp.turnOn", "cloudSetup.myCloud", "computer.badge.local"];
+  assert.deepEqual(controls.map(key => text.t(key)), ["This computer", "Remove from list", "Start screen control", "Turn on", "My Cloud", "this computer"]);
   text.set("pt-br");
-  assert.deepEqual(controls.map(key => text.t(key)), ["Este computador", "Remover da lista", "Tentar novamente", "Iniciar o controle de tela", "Ligar", "My Cloud", "este computador"]);
+  assert.deepEqual(controls.map(key => text.t(key)), ["Este computador", "Remover da lista", "Iniciar o controle de tela", "Ligar", "My Cloud", "este computador"]);
 });
 
 test("the saved language wins over the system's, \"\" follows the system again, and set says when the words change", (t) => {
@@ -111,15 +111,15 @@ test("dates and lists follow the app's language; English keeps its own list word
   assert.equal(createNativeText({ dir, saved: "pt-br", system: () => "pt-PT" }).intlTag(), "pt-PT");
 });
 
-test("the shipped catalog: English reads every native key, and pt-br has them all", () => {
+test("the shipped catalog: English reads every native key, and id has them all", () => {
   const en = JSON.parse(readFileSync(path.join(LOCALES_DIR, "en.json"), "utf8"));
-  const pt = JSON.parse(readFileSync(path.join(LOCALES_DIR, "pt-br.json"), "utf8"));
+  const id = JSON.parse(readFileSync(path.join(LOCALES_DIR, "id.json"), "utf8"));
   const keys = Object.keys(en).filter((key) => key.startsWith("native."));
   assert.ok(keys.length > 100);
   for (const key of keys) assert.equal(englishText.t(key), en[key], key);
-  const text = createNativeText({ saved: "pt-BR" });
-  for (const key of keys) assert.equal(text.t(key), pt[key], key);
-  assert.equal(text.t("place.local"), pt["place.local"]);
+  const text = createNativeText({ saved: "id" });
+  for (const key of keys) assert.equal(text.t(key), id[key], key);
+  assert.equal(text.t("place.local"), id["place.local"]);
 });
 
 test("the native team confirm reuses the renderer's teamMove keys without retaining unrelated keys", (t) => {

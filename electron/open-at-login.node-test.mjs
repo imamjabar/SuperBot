@@ -84,7 +84,7 @@ test("Linux: the person's autostart entry is written when chosen and removed whe
   const entry = path.join(config, "autostart", "openmausbot.desktop");
   const login = createOpenAtLogin({ app: fakeApp(), platform: "linux", home: dir, env: { XDG_CONFIG_HOME: config, APPIMAGE: "/home/me/SuperBot.AppImage" } });
   login.choose(true);
-  assert.equal(await readFile(entry, "utf8"), autostartEntry("/home/me/SuperBot.AppImage"));
+  assert.equal(await readFile(entry, "utf8"), autostartEntry("/home/me/SuperBot.AppImage", { lending: false }));
   assert.equal(login.chosen(), true);
   login.choose(false);
   assert.equal(existsSync(entry), false);

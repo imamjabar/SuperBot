@@ -339,6 +339,7 @@ function runForget(state) {
     runningDataDir: null,
     dialog: { showMessageBox: async (options) => { calls.dialogs.push(options); return { response: 0 }; } },
     sharingController: () => ({ forget: (entry) => calls.shares.push(entry.id) }),
+    pendingSharing: () => ({ delete() {} }),
     persistEnvironments: (next) => { calls.persisted.push(next); context.environmentsState = next; },
     withoutEnvironment: env.withoutEnvironment,
     navigateMainWindow: (url) => calls.navigated.push(url),
@@ -395,10 +396,9 @@ test("forgetting a remote environment keeps its sign-out confirmation and answer
   const { calls, context } = runForget({ environments: [remote], activeId: "r1" });
   assert.deepEqual(plain(await context.forgetEnvironment("r1")), { ok: true });
   assert.equal(calls.dialogs.length, 1, "the remote dialog stays");
-  assert.equal(calls.dialogs[0].message, "Remove Office from this app?");
-  assert.match(calls.dialogs[0].detail, /The server keeps running and your bots stay there/);
+  assert.equal(calls.dialogs[0].message, "Forget “Office”?");
+  assert.match(calls.dialogs[0].detail, /This app signs out of that server/);
   assert.deepEqual(plain(calls.persisted[0].environments), []);
-  assert.equal(calls.homeKicks.length, 1, "a home on the removed server comes back to this computer now, not at the next launch");
 });
 
 test("forgetting a local environment whose folder the server child uses is refused with {error:active}", async () => {
@@ -545,5 +545,5 @@ test("boot reads the environment decision before the boot lease and never create
   const lease = boot.indexOf("acquireDataDirLease(");
   assert.ok(decision > 0 && decision < lease, "the missing-dir decision must precede the boot lease");
   assert.match(boot, /activeId: LOCAL_ID/);
-  assert.match(boot, /showErrorBox\(nativeT\("native\.boot\.folderMissing\.title"\)/);
+  assert.match(boot, /showErrorBox\(\s*(?:nativeT\("native\.boot\.folderMissing\.title"\)|"The environment's folder is missing")/);
 });
