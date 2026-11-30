@@ -19,10 +19,6 @@ const told = (turn: any): string => {
   return `${turn.system}\n${typeof content === "string" ? content : JSON.stringify(content ?? "")}`;
 };
 
-/** A helper's main chat after a hand-off: what it held before, and one quiet line that opens the thread the work ran in. */
-const withHandedLine = (before: any[], botId: string, threadId: string) => [...before,
-  expect.objectContaining({ role: "bot", kind: "activity", threadRef: expect.objectContaining({ botId, threadId }), tool: expect.objectContaining({ nameCode: "chat.notice.askedMe" }) })];
-
 /** With OMB_TEST_DESKTOP_OWNER_TOKEN it runs as the desktop app runs it, every change carrying the app's owner capability. */
 async function fixture(test: (f: any) => Promise<void>, fakeEnv: NodeJS.ProcessEnv = {}) {
   const desktopOwner = fakeEnv.OMB_TEST_DESKTOP_OWNER_TOKEN;
@@ -197,8 +193,8 @@ it("coordinates a lead and its specialist from ordinary chat, returns to Clive, 
   expect(f.nodes().every((node: any) => !node.groupId && node.status === "completed")).toBe(true);
   expect((await f.api("/api/bots")).groups).toEqual([]);
   const workThread = (botId: string) => f.nodes().find((node: any) => node.botId === botId).threadId;
-  expect(await f.messages(f.lead.activeTaskId)).toEqual(withHandedLine(originalLead, f.lead.id, workThread(f.lead.id)));
-  expect(await f.messages(f.specialist.activeTaskId)).toEqual(withHandedLine(originalSpecialist, f.specialist.id, workThread(f.specialist.id)));
+  expect(await f.messages(f.lead.activeTaskId)).toEqual([...originalLead, expect.objectContaining({ kind: "activity", tool: expect.objectContaining({ name: "Message from Clive" }), threadRef: expect.objectContaining({ botId: f.lead.id, threadId: workThread(f.lead.id) }) })]);
+  expect(await f.messages(f.specialist.activeTaskId)).toEqual([...originalSpecialist, expect.objectContaining({ kind: "activity", tool: expect.objectContaining({ name: "Message from Engineering lead" }), threadRef: expect.objectContaining({ botId: f.specialist.id, threadId: workThread(f.specialist.id) }) })]);
   const receipt = (await f.messages(f.chief.activeTaskId)).find((message: any) => message.tool?.name === "Sent to Engineering lead");
   expect(receipt.threadRef).toMatchObject({ botId: f.lead.id, threadId: f.nodes().find((node: any) => node.botId === f.lead.id).threadId });
   expect(receipt.threadRef.threadId).not.toBe(f.lead.activeTaskId);
@@ -374,7 +370,7 @@ it("opens a fresh thread on a teammate with coordinate_bots thread \"new\" and g
   const lead = (await f.api("/api/bots")).bots.find((bot: any) => bot.id === f.lead.id);
   expect(lead.tasks.find((task: any) => task.threadId === child.threadId)).toMatchObject({ title: "NEW_THREAD_BRIEF verify the CSV export yourself", openedBy: { botId: f.chief.id, name: "Clive" } });
   expect(child.threadId).not.toBe(f.lead.activeTaskId);
-  expect(await f.messages(f.lead.activeTaskId)).toEqual(withHandedLine(originalLead, f.lead.id, child.threadId));
+  expect(await f.messages(f.lead.activeTaskId)).toEqual([...originalLead, expect.objectContaining({ kind: "activity", from: expect.objectContaining({ botId: f.chief.id }), threadRef: expect.objectContaining({ botId: f.lead.id, threadId: child.threadId }) })]);
   expect(f.evidence().map((turn: any) => turn.botId)).toEqual([f.chief.id, f.lead.id, f.chief.id]);
   expect((await f.messages(f.chief.activeTaskId)).some((message: any) => message.tool?.name === "Engineering lead replied" && message.tool.output === "NEW_THREAD_RESULT verified")).toBe(true);
 }), 45_000);
@@ -428,9 +424,8 @@ it("leaves one quiet line in the teammate's main chat for a hand-off, which open
   expect(child.threadId).not.toBe(f.lead.activeTaskId);
   const lines = (await f.messages(f.lead.activeTaskId)).filter((message: any) => message.threadRef?.threadId === child.threadId);
   expect(lines).toHaveLength(1);
-  expect(lines[0]).toMatchObject({ role: "bot", kind: "activity", threadRef: { botId: f.lead.id, threadId: child.threadId, title: "Octopus facts" },
-    tool: { name: "Clive asked me: Octopus facts", ok: true, nameCode: "chat.notice.askedMe", nameParams: { bot: "Clive", title: "Octopus facts" } },
-    askedBy: { botId: f.chief.id, name: "Clive", threadIds: [child.threadId] } });
+  expect(lines[0]).toMatchObject({ role: "bot", kind: "activity", from: { botId: f.chief.id, name: "Clive" }, threadRef: { botId: f.lead.id, threadId: child.threadId },
+    tool: { name: "Message from Clive", ok: true } });
   expect(lines[0].tool).not.toHaveProperty("itemId");
   // A record, not an announcement: the lead's main chat is not marked unread for it.
   const leadBot = (await f.api("/api/bots")).bots.find((bot: any) => bot.id === f.lead.id);

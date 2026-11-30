@@ -1,5 +1,5 @@
 import { RuntimeNoticeError, runtimeErrorText } from "./runtime-notice-error.ts";
-import { createHash } from "node:crypto";
+import { fingerprint, MAX_DELIVERED_THREADS, replayDelivered, type DeliveredUserMessage } from "./openai-chat-replay.ts";
 import type {
   DriverCreateInput,
   ModelCatalog,
@@ -143,51 +143,10 @@ const asError = (value: unknown): Error =>
   value instanceof Error ? value : new Error(String(value));
 
 const MAX_TURN_TOOL_CALLS = 200;
+const MAX_CHAT_ROUNDS = 64;
+const stoppedAfter = (count: string) =>
+  `Stopped after ${count} without a final answer. The steps so far already ran, so ask only for what's left.`;
 const MAX_ANNOUNCEMENT_NUDGES = 3;
-
-interface DeliveredUserMessage {
-  text: string;
-  sent: string;
-  volatile?: string;
-  after: string;
-}
-
-const MAX_REPLAY_EXTRA_BYTES = 24_000;
-const MAX_DELIVERED_THREADS = 256;
-
-const fingerprint = (text: string) => createHash("sha256").update(text).digest("base64url");
-
-function replayDelivered(
-  transcript: ReadonlyArray<{ role: "user" | "assistant"; text: string }>,
-  records: readonly DeliveredUserMessage[],
-): { content: Map<number, string>; matched: DeliveredUserMessage[]; volatile: string | undefined } {
-  const found: Array<{ index: number; record: DeliveredUserMessage }> = [];
-  let next = records.length - 1;
-  for (let index = transcript.length - 1; index >= 0 && next >= 0; index--) {
-    const message = transcript[index]!;
-    if (message.role !== "user" || !message.text) continue;
-    const after = index > 0 ? fingerprint(transcript[index - 1]!.text) : undefined;
-    for (let at = next; at >= 0; at--) {
-      const record = records[at]!;
-      if (record.text !== message.text && !record.text.endsWith("\n\n" + message.text)) continue;
-      if (after !== undefined && record.after !== after) continue;
-      found.unshift({ index, record });
-      next = at - 1;
-      break;
-    }
-  }
-  const content = new Map<number, string>();
-  let volatile: string | undefined;
-  let budget = MAX_REPLAY_EXTRA_BYTES;
-  for (const { index, record } of found) {
-    const extra = Buffer.byteLength(record.sent) - Buffer.byteLength(transcript[index]!.text);
-    if (extra > budget) break;
-    budget -= extra;
-    content.set(index, record.sent);
-    if (record.volatile !== undefined) volatile = record.volatile;
-  }
-  return { content, matched: found.map(({ record }) => record), volatile };
-}
 
 const LOCAL_CORRECTIVE_ROUNDS = 2;
 
@@ -597,6 +556,9 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
       let callsAtNudge = -1;
       const repeats = options.localModel ? new ChatRepeatGuard() : undefined;
       let unreadable = false, askedAgain = false;
+      const toolCallBudget = typeof turn.toolCallBudget === "number" && Number.isInteger(turn.toolCallBudget) && turn.toolCallBudget > 0 ? turn.toolCallBudget : undefined;
+      let dispatchedToolCalls = 0, budgetNoticed = false, budgetPrompted = false;
+      const maxRounds = toolCallBudget === undefined ? Infinity : Math.max(MAX_CHAT_ROUNDS, toolCallBudget);
       try {
         const preparation = options.prepareTurn?.(turn, abort.signal);
         if (preparation) { await preparation; model = turn.model || options.models().default; }
@@ -619,7 +581,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
         if (questionAllowed && !tools.definitions.some((definition) => definition.function.name === ASK_USER_TOOL)) {
           tools.definitions.push(ASK_USER_TOOL_DEFINITION);
         }
-        for (let round = 0; ; round++) {
+        for (let round = 0; round < maxRounds; round++) {
           abort.signal.throwIfAborted();
             // Between rounds, never inside a tool batch.
           unread = turnEntry.asides.splice(0);
@@ -630,14 +592,15 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
           // Servers still starting join between rounds, never once the tools were dropped (none left while ask_user is allowed).
           const joined = !questionAllowed || tools.definitions.length ? await joinLateChatTools(tools, [ASK_USER_TOOL_DEFINITION]) : undefined;
           for (const message of joined ?? []) emit({ ...base(turn.threadId, turnId), type: "runtime.notice", message: safeText(message) });
-          native("out", options.nativeLog.outgoing(turn, messages, model, tools.definitions));
+          const roundTools = toolCallBudget !== undefined && dispatchedToolCalls >= toolCallBudget ? [] : tools.definitions;
+          native("out", options.nativeLog.outgoing(turn, messages, model, roundTools));
           let attempt = 0;
           let resends = 0;
           let completion: Completion, prefix = "", willContinue = false;
           for (;;) {
             let streamed = false;
             let answerStreamed = false;
-            const holdback = options.localModel && tools.definitions.length ? new TextCallHoldback() : undefined;
+            const holdback = options.localModel && roundTools.length ? new TextCallHoldback() : undefined;
             prefix = carried;
             const deltas = new MaskedDeltas(secrets, safeText, (delta, streamKind) => emit({ ...base(turn.threadId, turnId), type: "content.delta", streamKind, delta }));
             deltas.seed("assistant_text", prefix); deltas.seed("reasoning_text", carriedReasoning);
@@ -648,9 +611,9 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
                 if (streamKind === "assistant_text") answerStreamed = true;
                 const shown = holdback && streamKind === "assistant_text" ? holdback.feed(text) : text;
                 if (shown) delta(shown, streamKind);
-              }, tools.definitions, undefined, turn.variant, turn.threadId);
+              }, roundTools, undefined, turn.variant, turn.threadId);
               // A reply cut off at the token limit may be a call cut short; running half of one is worse than saying so.
-              const written = holdback && !completion.toolCalls.length && completion.finishReason !== "length" ? textToolCalls(completion.text, tools.definitions) : null;
+              const written = holdback && !completion.toolCalls.length && completion.finishReason !== "length" ? textToolCalls(completion.text, roundTools) : null;
               unreadable = written?.kind === "unreadable" && !askedAgain;
               if (written?.kind === "calls") {
                 completion = { ...completion, text: written.text, toolCalls: written.calls, finishReason: "tool_calls" };
@@ -761,7 +724,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
               stopReason = "tool_error"; blockedAfterReply = failedCalls.length > 0 && unfloored === 0;
               throw new ChatProtocolError(toolFailureMessage(failedCalls, denials.filter((name) => name !== ASK_USER_TOOL)));
             }
-            if (options.nudgeAnnouncedAction && tools.definitions.length && announcesAction(completion.text)) {
+            if (options.nudgeAnnouncedAction && roundTools.length && announcesAction(completion.text)) {
               if (nudges >= MAX_ANNOUNCEMENT_NUDGES) {
                 stopReason = "incomplete_action";
                 throw new ChatProtocolError(`Stopped after ${MAX_ANNOUNCEMENT_NUDGES} announcement nudges without a verified final answer. Earlier operations may have taken effect; inspect their state and continue only the remaining work.`);
@@ -782,13 +745,14 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
             ok = true;
             break;
           }
-          if (!tools.definitions.length) throw new ChatProtocolError("provider returned tool calls, but no tools are available for this turn");
+          if (toolCallBudget !== undefined && dispatchedToolCalls >= toolCallBudget) throw new ChatProtocolError(stoppedAfter(`${toolCallBudget} tool calls`));
+          if (!roundTools.length) throw new ChatProtocolError("provider returned tool calls, but no tools are available for this turn");
           // Validate IDs for the entire batch before executing any of its calls.
           for (const call of completion.toolCalls) {
             if (seenCalls.has(call.id)) throw new ChatProtocolError("provider reused a tool-call ID; refusing to repeat an operation");
             seenCalls.add(call.id);
           }
-          if (seenCalls.size > MAX_TURN_TOOL_CALLS) throw new ChatProtocolError(`Stopped after ${MAX_TURN_TOOL_CALLS} tool calls without a final answer. The steps so far already ran, so ask only for what's left.`);
+          if (seenCalls.size > MAX_TURN_TOOL_CALLS) throw new ChatProtocolError(stoppedAfter(`${MAX_TURN_TOOL_CALLS} tool calls`));
           messages.push(assistantReply(model, completion, completion.text || null, replayableToolCalls(completion.toolCalls)));
           // A failure stays pending only until the bot runs tools again: one that went on to use more tools has read the error
           // and reacted (a wrong guess, a bad query, then the right call), so its turn is not failed for it, on any model. The
@@ -799,7 +763,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
             abort.signal.throwIfAborted();
             let result: ChatToolResult;
             let started = false;
-            let fatal: Error | undefined, title = call.function.name, skipRepeatCount = false, flooredAfterReply = false;
+            let fatal: Error | undefined, title = call.function.name, skipRepeatCount = false, flooredAfterReply = false, notRun = false;
             try {
               const args = toolArguments(call.function.arguments, safeText);
               const inputPreview = preview(args);
@@ -824,6 +788,10 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
                     result = { ok: true, text: answer };
                   }
                 }
+              } else if (toolCallBudget !== undefined && dispatchedToolCalls >= toolCallBudget) {
+                skipRepeatCount = true;
+                notRun = true;
+                result = { ok: false, text: `[SuperBot: this job has used its ${toolCallBudget} tool calls. This call was not run.]` };
               } else {
                 const refused = repeats?.refuses(call.function.name, call.function.arguments);
                 if (refused) { skipRepeatCount = true; throw new Error(refused); }
@@ -841,6 +809,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
                 });
                 started = true;
                 if (allowed) {
+                  dispatchedToolCalls += 1;
                   result = await tools.execute(call.function.name, args, abort.signal);
                   if (result.images?.length && !seesImages(turn)) {
                     const { images: _dropped, ...rest } = result;
@@ -870,7 +839,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
             const text = safeText(result.text);
             const output = preview({ ok: result.ok, result: text });
             emit({ ...base(turn.threadId, turnId), type: "item.completed", itemType: "tool", itemId: call.id, ok: result.ok, output });
-            if (!result.ok) { toolFailed = true; failedCalls.push(title); if (!flooredAfterReply) unfloored += 1; }
+            if (!result.ok && !notRun) { toolFailed = true; failedCalls.push(title); if (!flooredAfterReply) unfloored += 1; }
             messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify({ ok: result.ok, result: repeatNote ? `${text}\n\n${repeatNote}` : text }) });
             screenshotParts.push(...chatToolImages(call.id, result.images));
             abort.signal.throwIfAborted();
@@ -878,7 +847,21 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
             if (repeats?.stopped) { stopReason = "incomplete_action"; throw new ChatProtocolError(repeats.stopped); }
           }
           if (screenshotParts.length) messages.push({ role: "user", content: screenshotParts });
+          if (toolCallBudget !== undefined && dispatchedToolCalls >= toolCallBudget) {
+            if (!budgetNoticed) {
+              budgetNoticed = true;
+              emit({ ...base(turn.threadId, turnId), type: "runtime.notice", message: `Used this job's ${toolCallBudget} tool calls; writing the answer from what it found.` });
+            }
+            if (!budgetPrompted) {
+              budgetPrompted = true;
+              messages.push({ role: "user", content: `[SuperBot: this job has used its ${toolCallBudget} tool calls. Write your final answer now from what you have gathered; say plainly what is still missing. No more tools.]` });
+            }
+            toolFailed = false;
+            failedCalls.length = 0;
+            unfloored = 0;
+          }
         }
+        if (!ok) throw new ChatProtocolError(stoppedAfter(`${maxRounds} steps`));
       } catch (value) {
         stopReason = abort.signal.aborted ? "interrupted" : stopReason ?? "error";
         failure = safeText(asError(value).message).slice(0, 2_000);
